@@ -1805,8 +1805,8 @@ if ! grep -Fq "AssignmentEventKind::BindAction" <<<"$heal_bind_block" ||
    ! grep -Fq "CoreCommandDirectHealStartIdentity" <<<"$heal_start_dto_block" ||
    ! grep -Fq "assignmentGeneration" <<<"$heal_start_dto_block" ||
    ! grep -Fq "BindInFlightHealAction(" <<<"$heal_engine_prepare_block" ||
-   ! grep -Fq "GroupRosterRegistry::Instance().CopyCurrentComplete" <<<"$heal_engine_prepare_block" ||
-   ! grep -Fq "GroupRaidObservationRegistry::Instance().CopyCurrent" <<<"$heal_engine_prepare_block"; then
+   ! grep -Fq "GroupRaid::CopyCurrentCompleteGroupRoster" <<<"$heal_engine_prepare_block" ||
+   ! grep -Fq "GroupRaid::CopyCurrentGroupRaidObservation" <<<"$heal_engine_prepare_block"; then
     echo "::error::DirectHeal assignment selection/BindAction must remain an atomic Engine/GroupRaid-authority responsibility with a detached Start receipt."
     exit 1
 fi
@@ -2827,8 +2827,8 @@ if ! grep -Fq "CoreCommandDirectDamageStartIdentity const&" <<< "$direct_damage_
    ! grep -Fq "CoreCommandDirectDamageStartIdentity const& identity" <<< "$direct_damage_start_host_block" ||
    ! grep -Fq "CoreCommandDirectDamageStartIdentity const&" <<< "$direct_damage_start_action_block" ||
    ! grep -Fq "AssignmentResponsibility::AddOwnership" <<< "$direct_damage_prepare_block" ||
-   ! grep -Fq "GroupRosterRegistry::Instance().CopyCurrentComplete" <<< "$direct_damage_prepare_block" ||
-   ! grep -Fq "GroupRaidObservationRegistry::Instance().CopyCurrent" <<< "$direct_damage_prepare_block" ||
+   ! grep -Fq "GroupRaid::CopyCurrentCompleteGroupRoster" <<< "$direct_damage_prepare_block" ||
+   ! grep -Fq "GroupRaid::CopyCurrentGroupRaidObservation" <<< "$direct_damage_prepare_block" ||
    ! grep -Fq "AssignmentEventKind::BindAction" <<< "$direct_damage_prepare_block" ||
    ! grep -Fq "boundAssignment = *matchingAssignment;" <<< "$direct_damage_prepare_block" ||
    ! grep -Fq "CoreActionRejected" <<< "$direct_damage_reject_block" ||
@@ -3307,8 +3307,8 @@ if ! grep -Fq "CoreCommandDirectDamageStartIdentity const&" <<< "$direct_damage_
    ! grep -Fq "CoreCommandDirectDamageStartIdentity const& identity" <<< "$direct_damage_start_host_block" ||
    ! grep -Fq "CoreCommandDirectDamageStartIdentity const&" <<< "$direct_damage_start_action_block" ||
    ! grep -Fq "AssignmentResponsibility::AddOwnership" <<< "$direct_damage_prepare_block" ||
-   ! grep -Fq "GroupRosterRegistry::Instance().CopyCurrentComplete" <<< "$direct_damage_prepare_block" ||
-   ! grep -Fq "GroupRaidObservationRegistry::Instance().CopyCurrent" <<< "$direct_damage_prepare_block" ||
+   ! grep -Fq "GroupRaid::CopyCurrentCompleteGroupRoster" <<< "$direct_damage_prepare_block" ||
+   ! grep -Fq "GroupRaid::CopyCurrentGroupRaidObservation" <<< "$direct_damage_prepare_block" ||
    ! grep -Fq "AssignmentEventKind::BindAction" <<< "$direct_damage_prepare_block" ||
    ! grep -Fq "boundAssignment = *matchingAssignment;" <<< "$direct_damage_prepare_block" ||
    ! grep -Fq "CoreActionRejected" <<< "$direct_damage_reject_block" ||
@@ -4526,8 +4526,8 @@ if ! grep -Fq "CoreCommandDirectDamageStartIdentity const&" <<< "$direct_damage_
    ! grep -Fq "CoreCommandDirectDamageStartIdentity const& identity" <<< "$direct_damage_start_host_block" ||
    ! grep -Fq "CoreCommandDirectDamageStartIdentity const&" <<< "$direct_damage_start_action_block" ||
    ! grep -Fq "AssignmentResponsibility::AddOwnership" <<< "$direct_damage_prepare_block" ||
-   ! grep -Fq "GroupRosterRegistry::Instance().CopyCurrentComplete" <<< "$direct_damage_prepare_block" ||
-   ! grep -Fq "GroupRaidObservationRegistry::Instance().CopyCurrent" <<< "$direct_damage_prepare_block" ||
+   ! grep -Fq "GroupRaid::CopyCurrentCompleteGroupRoster" <<< "$direct_damage_prepare_block" ||
+   ! grep -Fq "GroupRaid::CopyCurrentGroupRaidObservation" <<< "$direct_damage_prepare_block" ||
    ! grep -Fq "AssignmentEventKind::BindAction" <<< "$direct_damage_prepare_block" ||
    ! grep -Fq "boundAssignment = *matchingAssignment;" <<< "$direct_damage_prepare_block" ||
    ! grep -Fq "CoreActionRejected" <<< "$direct_damage_reject_block" ||
@@ -5006,8 +5006,8 @@ if ! grep -Fq "CoreCommandDirectDamageStartIdentity const&" <<< "$direct_damage_
    ! grep -Fq "CoreCommandDirectDamageStartIdentity const& identity" <<< "$direct_damage_start_host_block" ||
    ! grep -Fq "CoreCommandDirectDamageStartIdentity const&" <<< "$direct_damage_start_action_block" ||
    ! grep -Fq "AssignmentResponsibility::AddOwnership" <<< "$direct_damage_prepare_block" ||
-   ! grep -Fq "GroupRosterRegistry::Instance().CopyCurrentComplete" <<< "$direct_damage_prepare_block" ||
-   ! grep -Fq "GroupRaidObservationRegistry::Instance().CopyCurrent" <<< "$direct_damage_prepare_block" ||
+   ! grep -Fq "GroupRaid::CopyCurrentCompleteGroupRoster" <<< "$direct_damage_prepare_block" ||
+   ! grep -Fq "GroupRaid::CopyCurrentGroupRaidObservation" <<< "$direct_damage_prepare_block" ||
    ! grep -Fq "AssignmentEventKind::BindAction" <<< "$direct_damage_prepare_block" ||
    ! grep -Fq "boundAssignment = *matchingAssignment;" <<< "$direct_damage_prepare_block" ||
    ! grep -Fq "CoreActionRejected" <<< "$direct_damage_reject_block" ||
@@ -6293,8 +6293,8 @@ if ! grep -Fq "CoreCommandDirectDamageStartIdentity const&" <<< "$direct_damage_
    ! grep -Fq "CoreCommandDirectDamageStartIdentity const& identity" <<< "$direct_damage_start_host_block" ||
    ! grep -Fq "CoreCommandDirectDamageStartIdentity const&" <<< "$direct_damage_start_action_block" ||
    ! grep -Fq "AssignmentResponsibility::AddOwnership" <<< "$direct_damage_prepare_block" ||
-   ! grep -Fq "GroupRosterRegistry::Instance().CopyCurrentComplete" <<< "$direct_damage_prepare_block" ||
-   ! grep -Fq "GroupRaidObservationRegistry::Instance().CopyCurrent" <<< "$direct_damage_prepare_block" ||
+   ! grep -Fq "GroupRaid::CopyCurrentCompleteGroupRoster" <<< "$direct_damage_prepare_block" ||
+   ! grep -Fq "GroupRaid::CopyCurrentGroupRaidObservation" <<< "$direct_damage_prepare_block" ||
    ! grep -Fq "AssignmentEventKind::BindAction" <<< "$direct_damage_prepare_block" ||
    ! grep -Fq "boundAssignment = *matchingAssignment;" <<< "$direct_damage_prepare_block" ||
    ! grep -Fq "CoreActionRejected" <<< "$direct_damage_reject_block" ||
@@ -6773,8 +6773,8 @@ if ! grep -Fq "CoreCommandDirectDamageStartIdentity const&" <<< "$direct_damage_
    ! grep -Fq "CoreCommandDirectDamageStartIdentity const& identity" <<< "$direct_damage_start_host_block" ||
    ! grep -Fq "CoreCommandDirectDamageStartIdentity const&" <<< "$direct_damage_start_action_block" ||
    ! grep -Fq "AssignmentResponsibility::AddOwnership" <<< "$direct_damage_prepare_block" ||
-   ! grep -Fq "GroupRosterRegistry::Instance().CopyCurrentComplete" <<< "$direct_damage_prepare_block" ||
-   ! grep -Fq "GroupRaidObservationRegistry::Instance().CopyCurrent" <<< "$direct_damage_prepare_block" ||
+   ! grep -Fq "GroupRaid::CopyCurrentCompleteGroupRoster" <<< "$direct_damage_prepare_block" ||
+   ! grep -Fq "GroupRaid::CopyCurrentGroupRaidObservation" <<< "$direct_damage_prepare_block" ||
    ! grep -Fq "AssignmentEventKind::BindAction" <<< "$direct_damage_prepare_block" ||
    ! grep -Fq "boundAssignment = *matchingAssignment;" <<< "$direct_damage_prepare_block" ||
    ! grep -Fq "CoreActionRejected" <<< "$direct_damage_reject_block" ||
@@ -8648,8 +8648,8 @@ if grep -Eq 'GroupRosterRegistry|GroupRaidObservationRegistry|CopyCurrentComplet
    ! grep -Fq 'PartyBotEngine::CapturePartySnapshotGroupObservation(' "$party_snapshot_builder_source" ||
    ! grep -Fq 'PartyBotEngine::MatchesPartySnapshotGroupObservation(' "$party_snapshot_builder_source" ||
    ! grep -Fq 'struct PartySnapshotGroupObservationView' "$snapshot_group_observation_header" ||
-   ! grep -Fq 'GroupRosterRegistry::Instance().CopyCurrentComplete(' "$party_snapshot_engine_source" ||
-   ! grep -Fq 'GroupRaidObservationRegistry::Instance().CopyCurrent(' "$party_snapshot_engine_source" ||
+   ! grep -Fq 'GroupRaid::CopyCurrentCompleteGroupRoster(' "$party_snapshot_engine_source" ||
+   ! grep -Fq 'GroupRaid::CopyCurrentGroupRaidObservation(' "$party_snapshot_engine_source" ||
    ! grep -Fq 'bool MatchesPartySnapshotGroupObservation(' "$party_snapshot_engine_source" ||
    ! grep -Fq 'void TestPartySnapshotGroupObservationViewIsEngineOwnedAndFailClosed()' "$party_snapshot_engine_tests" ||
    ! grep -Fq 'TestPartySnapshotGroupObservationViewIsEngineOwnedAndFailClosed();' "$party_snapshot_engine_tests"; then
@@ -8912,8 +8912,7 @@ if grep -Fq '#include "GroupRaidObservationRegistry.h"' "$owner_receipt_api_head
    ! grep -Fq 'bool CopyCurrentGroupRaidOwnerReceiptObservations(' "$owner_receipt_api_header" ||
    ! grep -Fq 'bool CopyPendingGroupRaidAssignmentsForOwner(' "$owner_receipt_api_header" ||
    ! grep -Fq 'bool CopyInFlightGroupRaidAssignmentsForOwner(' "$owner_receipt_api_header" ||
-   ! grep -Fq '#include "GroupRaidObservationRegistry.h"' "$owner_receipt_api_source" ||
-   ! grep -Fq '#include "GroupRosterRegistry.h"' "$owner_receipt_api_source" ||
+   ! grep -Fq '#include "GroupRaidObservationStore.h"' "$owner_receipt_api_source" ||
    ! grep -Fq 'bool CopyCurrentGroupRaidOwnerReceiptObservations(' "$owner_receipt_api_source" ||
    ! grep -Fq 'bool CopyPendingGroupRaidAssignmentsForOwner(' "$owner_receipt_api_source" ||
    ! grep -Fq 'bool CopyInFlightGroupRaidAssignmentsForOwner(' "$owner_receipt_api_source" ||
@@ -9021,7 +9020,7 @@ if grep -Eq 'GroupRosterRegistry|MapMemberPartitionRegistry|::Instance\\(\\)\\.(
    ! grep -Fq '#include "GroupRosterRegistry.h"' "$group_raid_observation_store_source" ||
    ! grep -Fq '#include "MapMemberPartitionRegistry.h"' "$group_raid_observation_store_source" ||
    ! grep -Fq 'GroupRosterRegistry::Instance().PublishFrame(observations)' "$group_raid_observation_store_source" ||
-   ! grep -Fq 'GroupRosterRegistry::Instance().CopyCurrentComplete(group, cursor)' "$group_raid_observation_store_source" ||
+   ! grep -Fq 'GroupRaid::CopyCurrentCompleteGroupRoster(group, cursor)' "$group_raid_observation_store_source" ||
    ! grep -Fq 'MapMemberPartitionRegistry::Instance().ExpireStalePartitions(' "$group_raid_observation_store_source" ||
    ! grep -Fq 'MapMemberPartitionRegistry::Instance().PublishFrame(' "$group_raid_observation_store_source" ||
    ! grep -Fq 'MapMemberPartitionRegistry::Instance().InvalidateMember(' "$group_raid_observation_store_source" ||
@@ -9042,6 +9041,8 @@ storage_consumer_sources=(
     "$ROOT/src/game/PlayerBots/Engine/GroupRaidWorldCoordinator.cpp"
     "$ROOT/src/game/PlayerBots/Engine/PartyBotEngine.cpp"
     "$ROOT/src/game/PlayerBots/Engine/GroupRaidOwnerReceiptEngine.cpp"
+    "$ROOT/src/game/PlayerBots/Engine/PriestDirectHealAction.h"
+    "$ROOT/src/game/PlayerBots/Engine/PriestSmiteDirectDamageAction.h"
 )
 for consumer in "${storage_consumer_sources[@]}"; do
     if grep -Eq '#include ["<](GroupRosterRegistry|MapMemberPartitionRegistry|GroupRaidObservationRegistry)\.h[">]|(GroupRosterRegistry|MapMemberPartitionRegistry|GroupRaidObservationRegistry)::Instance' "$consumer"; then

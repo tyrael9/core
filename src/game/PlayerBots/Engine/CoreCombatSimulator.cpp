@@ -43750,6 +43750,113 @@ bool RunEngineCorePlayerSpellHealSmokeTest(Map& map)
         sLog.Out(LOG_BASIC, LOG_LVL_MINIMAL,
             "[PartyBotSimulator] PASS: F39c Map::Remove(false) invoked the PartyBotAI Map-leave cleanup, retired the pending PointMovement correlation, and ignored a late terminal before Session/MotionMaster destruction.");
 
+    // F39d: Player death clears the MotionMaster through Core's real
+    // SetDeathState path. PointMovement Finalize must publish one Interrupted
+    // terminal while the Player is still in-world, before OnAliveStateChanged.
+    WorldSession f39dSession(730040u, nullptr, SEC_PLAYER, 0, LOCALE_enUS);
+    Player* f39dPlayer = nullptr;
+    bool const f39dPlayerCreated = CreateSimulatorPlayer(
+        map, 1u, f39dSession, f39dPlayer,
+        healer->GetPositionX() + 21.0f, healer->GetPositionY() + 4.0f,
+        healer->GetPositionZ(), CLASS_PRIEST, 0u);
+    PartyBotAI* f39dAI = nullptr;
+    if (f39dPlayerCreated)
+    {
+        f39dAI = new PartyBotAI(
+            f39dPlayer, map.GetId(), map.GetInstanceId(),
+            f39dPlayer->GetPositionX(), f39dPlayer->GetPositionY(),
+            f39dPlayer->GetPositionZ(), f39dPlayer->GetOrientation());
+        f39dAI->SetPlayer(f39dPlayer);
+        f39dPlayer->SetAI(f39dAI);
+    }
+    ObjectGuid const f39dPlayerGuid =
+        f39dPlayer ? f39dPlayer->GetObjectGuid() : ObjectGuid();
+    std::uint64_t const f39dRequestIdentity =
+        f39dPlayer ? MotionMaster::GenerateMovementRequestIdentity() : 0u;
+    std::uint64_t const f39dActionId = 0xF39D001u;
+    std::uint64_t const f39dEncounterId = 0xF39D002u;
+    std::uint32_t const f39dPointId = enginePointId + 5u;
+    std::shared_ptr<CapturePointMovementTerminalListener> f39dTerminalListener(
+        new CapturePointMovementTerminalListener());
+    bool const f39dListenerRegistered = f39dAI &&
+        f39dAI->m_partyBotEngine.AddPointMovementTerminalListener(
+            f39dTerminalListener);
+    PartyBotAI::PendingPointMovementRequest f39dPendingRequest;
+    f39dPendingRequest.actionId = f39dActionId;
+    f39dPendingRequest.encounterId = f39dEncounterId;
+    f39dPendingRequest.pointId = f39dPointId;
+    f39dPendingRequest.arrivalTolerance = movementArrivalTolerance;
+    f39dPendingRequest.mapId = map.GetId();
+    f39dPendingRequest.instanceId = map.GetInstanceId();
+    f39dPendingRequest.mapLifetimeGeneration = map.GetLifetimeGeneration();
+    f39dPendingRequest.ownerBindingGeneration = f39dPlayer
+        ? f39dPlayer->GetMapBindingGeneration() : 0u;
+    bool const f39dPendingRecorded = f39dListenerRegistered &&
+        f39dRequestIdentity && f39dPendingRequest.mapLifetimeGeneration &&
+        f39dPendingRequest.ownerBindingGeneration &&
+        f39dAI->m_pendingPointMovementRequests.emplace(
+            f39dRequestIdentity, f39dPendingRequest).second;
+    bool const f39dNativeMoveStarted = f39dPendingRecorded &&
+        f39dPlayer->GetMotionMaster()->MovePointWithObservation(
+            f39dPointId, f39dPlayer->GetPositionX() + 8.0f,
+            f39dPlayer->GetPositionY(), f39dPlayer->GetPositionZ(),
+            MOVE_NONE, f39dRequestIdentity);
+    MovementGenerator const* const f39dGenerator =
+        f39dPlayer ? f39dPlayer->GetMotionMaster()->GetCurrent() : nullptr;
+    bool const f39dGeneratorIdentityBound = f39dNativeMoveStarted &&
+        f39dGenerator &&
+        f39dGenerator->GetMovementGeneratorType() == POINT_MOTION_TYPE &&
+        static_cast<PointMovementGenerator<Player> const*>(f39dGenerator)
+            ->GetRuntimeRequestIdentity() == f39dRequestIdentity;
+    if (f39dGeneratorIdentityBound)
+        f39dPlayer->SetDeathState(JUST_DIED);
+
+    bool const f39dDeathTransitionApplied = f39dGeneratorIdentityBound &&
+        !f39dPlayer->IsAlive() && f39dPlayer->IsInWorld() &&
+        map.GetUnit(f39dPlayerGuid) == f39dPlayer;
+    bool const f39dGeneratorRetired = f39dDeathTransitionApplied &&
+        f39dPlayer->GetMotionMaster()->GetCurrentMovementGeneratorType() !=
+            POINT_MOTION_TYPE;
+    bool const f39dInterruptedTerminalCaptured =
+        f39dTerminalListener->events.size() == 1u &&
+        f39dTerminalListener->events[0].actionId == f39dActionId &&
+        f39dTerminalListener->events[0].encounterId == f39dEncounterId &&
+        f39dTerminalListener->events[0].moverGuid ==
+            f39dPlayerGuid.GetRawValue() &&
+        f39dTerminalListener->events[0].pointId == f39dPointId &&
+        f39dTerminalListener->events[0].status ==
+            PointMovementTerminalStatus::Interrupted;
+    bool const f39dPendingCleared = f39dAI &&
+        f39dAI->m_pendingPointMovementRequests.empty();
+
+    // Retire the still in-world, now-dead Player after checking the synchronous
+    // death terminal; normal logout then exercises the separate Map-leave edge.
+    if (f39dSession.GetPlayer())
+        f39dSession.LogoutPlayer(false);
+    bool const f39dSessionRetired = !f39dSession.GetPlayer() &&
+        sObjectAccessor.FindPlayer(f39dPlayerGuid) == nullptr;
+    bool const f39PointMovementDeathPassed =
+        f39dPlayerCreated && f39dListenerRegistered && f39dPendingRecorded &&
+        f39dNativeMoveStarted && f39dGeneratorIdentityBound &&
+        f39dDeathTransitionApplied && f39dGeneratorRetired &&
+        f39dInterruptedTerminalCaptured && f39dPendingCleared &&
+        f39dSessionRetired;
+    sLog.Out(LOG_BASIC,
+        f39PointMovementDeathPassed ? LOG_LVL_MINIMAL : LOG_LVL_ERROR,
+        "[PartyBotSimulator] F39d Point movement death cleanup: playerCreated=%u listenerRegistered=%u pendingRecorded=%u nativeMoveStarted=%u generatorIdentityBound=%u deathApplied=%u generatorRetired=%u interruptedTerminal=%u pendingCleared=%u terminalCount=%zu sessionRetired=%u.",
+        f39dPlayerCreated ? 1u : 0u, f39dListenerRegistered ? 1u : 0u,
+        f39dPendingRecorded ? 1u : 0u, f39dNativeMoveStarted ? 1u : 0u,
+        f39dGeneratorIdentityBound ? 1u : 0u,
+        f39dDeathTransitionApplied ? 1u : 0u,
+        f39dGeneratorRetired ? 1u : 0u,
+        f39dInterruptedTerminalCaptured ? 1u : 0u,
+        f39dPendingCleared ? 1u : 0u,
+        f39dTerminalListener->events.size(),
+        f39dSessionRetired ? 1u : 0u);
+    if (f39PointMovementDeathPassed)
+        sLog.Out(LOG_BASIC, LOG_LVL_MINIMAL,
+            "[PartyBotSimulator] PASS: F39d Core Player death finalized the active PointMovementGenerator in-world, delivered exactly one correlated Interrupted terminal, and cleared the owning PartyBotAI request before Session retirement.");
+
     // F43: exercise the reusable resolver-free MovePointAction. It must never
     // overwrite an unrelated active generator, and request acceptance is not
     // considered arrival until the correlated Core terminal says Reached.
@@ -44390,6 +44497,7 @@ bool RunEngineCorePlayerSpellHealSmokeTest(Map& map)
         !f35MultiCoreTerminalsPassed || !f35AlternativeGroupPassed ||
         !f36MixedDependencyPassed || !f39MovementTerminalPassed ||
         !f39PointMovementLeavePassed ||
+        !f39PointMovementDeathPassed ||
         !decisionSummaryTracePassed || !movePointFixturePassed ||
         !stopPointFixturePassed || !cleaned)
     {

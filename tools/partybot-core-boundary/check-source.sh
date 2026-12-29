@@ -2727,6 +2727,39 @@ if ! grep -Fq '!f39PointMovementLeavePassed' "$core_combat_simulator_source"; th
     exit 1
 fi
 
+# Core Player death clears the MotionMaster via DirectClean while the Player
+# remains in-world. The generic point terminal must reach the current PartyBotAI
+# exactly once as Interrupted and retire its bridge request before Session logout.
+point_death_fixture="$(sed -n '/^    \/\/ F39d:/,/^    \/\/ F43:/p' "$core_combat_simulator_source")"
+required_point_death_checks=(
+    'SetDeathState(JUST_DIED)'
+    'AddPointMovementTerminalListener('
+    'PartyBotAI::PendingPointMovementRequest f39dPendingRequest'
+    'm_pendingPointMovementRequests.emplace('
+    'MovePointWithObservation('
+    'GetRuntimeRequestIdentity() == f39dRequestIdentity'
+    'PointMovementTerminalStatus::Interrupted'
+    'f39dTerminalListener->events.size() == 1u'
+    'f39dAI->m_pendingPointMovementRequests.empty()'
+    'bool const f39PointMovementDeathPassed ='
+    'PASS: F39d Core Player death finalized the active PointMovementGenerator'
+)
+if [[ -z "$point_death_fixture" ]]; then
+    echo "::error::The F39d Point Movement death-cleanup fixture is missing."
+    exit 1
+fi
+for expected in "${required_point_death_checks[@]}"; do
+    if ! grep -Fq "$expected" <<<"$point_death_fixture"; then
+        echo "::error::F39d Point Movement death fixture is missing required lifecycle assertion: $expected"
+        exit 1
+    fi
+done
+echo "[CoreBoundary] PASS: Core Player death delivers one correlated Interrupted PointMovement terminal and retires the owning PartyBotAI request."
+if ! grep -Fq '!f39PointMovementDeathPassed' "$core_combat_simulator_source"; then
+    echo "::error::F39d Point Movement death proof must participate in the aggregate Core-backed simulator result."
+    exit 1
+fi
+
 # Exercise MotionMaster's reset=true expiry path with two stacked Engine Point
 # requests. The replaced request must be Interrupted; the resumed request must
 # fail closed on its non-arrival distance rather than being reported Reached.

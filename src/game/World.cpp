@@ -197,6 +197,18 @@ World::~World()
     //TODO free addSessQueue
 }
 
+void World::NotifyWorldMapUpdateStarting()
+{
+    if (m_lifecycleService)
+        m_lifecycleService->OnWorldMapUpdateStarting();
+}
+
+void World::NotifyWorldMapUpdateFinished()
+{
+    if (m_lifecycleService)
+        m_lifecycleService->OnWorldMapUpdateFinished();
+}
+
 void World::Shutdown()
 {
     // WorldRunnable has stopped map updates. Let the optional host retire its

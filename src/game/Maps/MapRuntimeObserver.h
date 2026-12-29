@@ -97,8 +97,6 @@ class MapRuntimeObserver
 {
 public:
     virtual ~MapRuntimeObserver() = default;
-    virtual void OnWorldMapUpdateStarting() {}
-    virtual void OnWorldMapUpdateFinished() {}
     virtual void OnMapUpdateFinished(Map&) {}
     virtual void OnMapDestroying(MapDestroyingObservation const&) {}
     virtual void OnPlayerRemovingFromMap(PlayerRemovingFromMapObservation const&) {}
@@ -118,8 +116,6 @@ public:
 };
 bool RegisterMapRuntimeObserver(MapRuntimeObserver* observer);
 bool UnregisterMapRuntimeObserver(MapRuntimeObserver* observer);
-void NotifyWorldMapUpdateStarting();
-void NotifyWorldMapUpdateFinished();
 void NotifyMapUpdateFinished(Map& map);
 void NotifyMapDestroying(MapDestroyingObservation const& observation);
 void NotifyPlayerRemovingFromMap(PlayerRemovingFromMapObservation const& observation);

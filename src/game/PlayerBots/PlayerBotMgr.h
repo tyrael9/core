@@ -86,6 +86,8 @@ class PlayerBotMgr : public WorldSessionPolicy, public WorldLifecycleService
         void OnWorldConfigLoaded() override;
         void OnWorldDataLoaded() override;
         void OnWorldUpdate(uint32 diff) override;
+        void OnWorldMapUpdateStarting() override;
+        void OnWorldMapUpdateFinished() override;
         void OnWorldShutdown() override;
 
         void Update(uint32 diff);

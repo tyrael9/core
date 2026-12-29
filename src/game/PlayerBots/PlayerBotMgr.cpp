@@ -4,6 +4,7 @@
 #include "RandomBotRefreshSchedule.h"
 #include "PartyBotDamageObserver.h"
 #include "PartyBotMapObserver.h"
+#include "PartyBotWorldLifecycle.h"
 #include "ObjectMgr.h"
 #include "World.h"
 #include "WorldSession.h"
@@ -124,6 +125,16 @@ void PlayerBotMgr::OnWorldDataLoaded()
 void PlayerBotMgr::OnWorldUpdate(uint32 diff)
 {
     Update(diff);
+}
+
+void PlayerBotMgr::OnWorldMapUpdateStarting()
+{
+    PartyBotHost::OnPartyBotWorldMapUpdateStarting();
+}
+
+void PlayerBotMgr::OnWorldMapUpdateFinished()
+{
+    PartyBotHost::OnPartyBotWorldMapUpdateFinished();
 }
 
 void PlayerBotMgr::OnWorldShutdown()

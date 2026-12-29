@@ -18,6 +18,9 @@ class WorldLifecycleService
         virtual void OnWorldConfigLoaded() {}
         virtual void OnWorldDataLoaded() {}
         virtual void OnWorldUpdate(std::uint32_t) {}
+        // MapManager invokes these on the World thread around Map worker fan-out.
+        virtual void OnWorldMapUpdateStarting() {}
+        virtual void OnWorldMapUpdateFinished() {}
         virtual void OnWorldShutdown() {}
 };
 

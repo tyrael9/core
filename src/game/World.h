@@ -745,6 +745,9 @@ class World
 
         // The host installs process-lifetime services before initial configuration.
         void SetLifecycleService(WorldLifecycleService* service) { m_lifecycleService = service; }
+        // Forward MapManager's World-thread phase boundaries to the optional host.
+        void NotifyWorldMapUpdateStarting();
+        void NotifyWorldMapUpdateFinished();
         void SetSessionPolicyProvider(WorldSessionPolicy const* policy) { m_sessionPolicyProvider = policy; }
         void SetInitialWorldSettings();
         void LoadConfigSettings(bool reload = false);

@@ -1,7 +1,6 @@
 #include "Common.h"
 #include "PartyBotMapObserver.h"
 #include "PartyBotMapObservationCapture.h"
-#include "PartyBotWorldRosterObservationCapture.h"
 #include "PartyBotSpellActionCorrelationStore.h"
 #include "PartyBotItemUseCorrelationStore.h"
 #include "Maps/MapRuntimeObserver.h"
@@ -11,7 +10,6 @@
 #include "World.h"
 #include "PartyBotAI.h"
 #include "Engine/GroupRaidObservationStore.h"
-#include "Engine/GroupRaidWorldCoordinator.h"
 #include <algorithm>
 #include <unordered_map>
 #include <utility>
@@ -194,17 +192,6 @@ public:
                 event.beforeCount,event.afterCount,event.beforeCharges,event.afterCharges,event.itemExistsAfter);
     }
 
-    void OnWorldMapUpdateStarting() override
-    {
-        // Capture detached roster values before Map workers fan out. Keep the
-        // expiry fence after the previous fan-out has joined and before this one.
-        std::uint32_t const rosterSampledAtMs = WorldTimer::getMSTime();
-        std::vector<PartyBotEngine::GroupRaid::GroupRosterObservation> const groupRosterFrame =
-            PartyBotHost::CapturePartyBotWorldRosterObservationFrame(rosterSampledAtMs);
-        PartyBotEngine::GroupRaid::PublishGroupRosterObservationFrame(groupRosterFrame);
-        PartyBotEngine::GroupRaid::ExpireStaleMapMemberPartitions(
-            rosterSampledAtMs, 5000u);
-    }
     void OnMapUpdateFinished(Map& map) override
     {
         PartyBotHost::MapMemberPartitionFrame const frame =
@@ -283,16 +270,6 @@ public:
             observation.mapLifetimeGeneration };
         PartyBotEngine::GroupRaid::RetireMapMemberPartition(
             partition);
-    }
-    void OnWorldMapUpdateFinished() override
-    {
-        // All Map workers have joined. The generic Core bridge supplies only
-        // detached clock values; Engine owns Group/Raid reduction, candidate
-        // production, Heal coverage composition and global arbitration.
-        std::uint32_t const observationSampledAtMs = WorldTimer::getMSTime();
-        std::uint32_t const arbitrationNowMs = WorldTimer::getMSTime();
-        PartyBotEngine::GroupRaid::ProcessGroupRaidWorldFrame(
-            observationSampledAtMs, arbitrationNowMs);
     }
 private:
     template<class Correlation>

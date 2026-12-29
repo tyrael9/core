@@ -9163,3 +9163,38 @@ if ! grep -Fq '#include "PartyBotWorldRosterObservationCapture.h"' "$partybot_ma
     exit 1
 fi
 echo "[CoreBoundary] PASS: World-thread Group roster capture is isolated from Observer routing and publishes detached values before Map fan-out."
+
+
+# World Map-update phase notifications belong to the generic World lifecycle
+# host, not the Map/actor observer registry. Preserve the World thread and the
+# exact pre-fan-out / post-worker callback points.
+world_lifecycle_service_header="$ROOT/src/game/Server/WorldLifecycleService.h"
+world_source="$ROOT/src/game/World.cpp"
+map_manager_source="$ROOT/src/game/Maps/MapManager.cpp"
+map_runtime_observer_header="$ROOT/src/game/Maps/MapRuntimeObserver.h"
+map_runtime_observer_source="$ROOT/src/game/Maps/MapRuntimeObserver.cpp"
+playerbot_mgr_header="$ROOT/src/game/PlayerBots/PlayerBotMgr.h"
+playerbot_mgr_source="$ROOT/src/game/PlayerBots/PlayerBotMgr.cpp"
+partybot_world_lifecycle_source="$ROOT/src/game/PlayerBots/PartyBotWorldLifecycle.cpp"
+partybot_world_lifecycle_header="$ROOT/src/game/PlayerBots/PartyBotWorldLifecycle.h"
+if ! grep -Fq 'virtual void OnWorldMapUpdateStarting() {}' "$world_lifecycle_service_header" ||
+   ! grep -Fq 'virtual void OnWorldMapUpdateFinished() {}' "$world_lifecycle_service_header" ||
+   ! grep -Fq 'm_lifecycleService->OnWorldMapUpdateStarting()' "$world_source" ||
+   ! grep -Fq 'm_lifecycleService->OnWorldMapUpdateFinished()' "$world_source" ||
+   [[ "$(grep -Fc 'sWorld.NotifyWorldMapUpdateStarting();' "$map_manager_source" || true)" != "1" ]] ||
+   [[ "$(grep -Fc 'sWorld.NotifyWorldMapUpdateFinished();' "$map_manager_source" || true)" != "1" ]] ||
+   grep -Eq 'OnWorldMapUpdate(Starting|Finished)|NotifyWorldMapUpdate(Starting|Finished)' "$map_runtime_observer_header" "$map_runtime_observer_source" ||
+   ! grep -Fq 'void OnWorldMapUpdateStarting() override;' "$playerbot_mgr_header" ||
+   ! grep -Fq 'void OnWorldMapUpdateFinished() override;' "$playerbot_mgr_header" ||
+   ! grep -Fq 'PartyBotHost::OnPartyBotWorldMapUpdateStarting();' "$playerbot_mgr_source" ||
+   ! grep -Fq 'PartyBotHost::OnPartyBotWorldMapUpdateFinished();' "$playerbot_mgr_source" ||
+   ! grep -Fq 'CapturePartyBotWorldRosterObservationFrame(sampledAtMs)' "$partybot_world_lifecycle_source" ||
+   ! grep -Fq 'PublishGroupRosterObservationFrame(frame)' "$partybot_world_lifecycle_source" ||
+   ! grep -Fq 'ExpireStaleMapMemberPartitions(sampledAtMs, 5000u)' "$partybot_world_lifecycle_source" ||
+   ! grep -Fq 'ProcessGroupRaidWorldFrame(' "$partybot_world_lifecycle_source" ||
+   grep -Eq '(Player|Group)[[:space:]]*\*' "$partybot_world_lifecycle_header" ||
+   [[ "$(grep -Fc 'PlayerBots/PartyBotWorldLifecycle.cpp' "$game_cmake" || true)" != "1" ]]; then
+    echo "::error::World Map-update phases must route through WorldLifecycleService on the original World-thread boundaries; MapRuntimeObserver remains Map/actor scoped."
+    exit 1
+fi
+echo "[CoreBoundary] PASS: World Map-update phase callbacks route through WorldLifecycleService and PartyBot Host preserves roster publication, 5000ms expiry, and post-worker arbitration."

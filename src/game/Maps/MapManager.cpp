@@ -38,7 +38,6 @@
 
 #include "ZoneScriptMgr.h"
 #include "Map.h"
-#include "Maps/MapRuntimeObserver.h"
 #include "BattleGround.h"
 #include "ThreadPool.h"
 #include "IO/Multithreading/CreateThread.h"
@@ -310,7 +309,7 @@ void MapManager::Update(uint32 diff)
     // eg. area triggers, world port acks
     ExecuteDelayedPlayerTeleports();
 
-    NotifyWorldMapUpdateStarting();
+    sWorld.NotifyWorldMapUpdateStarting();
 
     uint32 mapsDiff = (uint32)i_timer.GetCurrent();
     asyncMapUpdating = true;
@@ -421,7 +420,7 @@ void MapManager::Update(uint32 diff)
             ++iter;
     }
 
-    NotifyWorldMapUpdateFinished();
+    sWorld.NotifyWorldMapUpdateFinished();
 
     i_timer.SetCurrent(0);
 }

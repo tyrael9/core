@@ -44,14 +44,6 @@ bool UnregisterMapRuntimeObserver(MapRuntimeObserver* observer)
     }
     return false;
 }
-void NotifyWorldMapUpdateStarting()
-{
-    NotifyObservers([](MapRuntimeObserver& o){ o.OnWorldMapUpdateStarting(); });
-}
-void NotifyWorldMapUpdateFinished()
-{
-    NotifyObservers([](MapRuntimeObserver& o){ o.OnWorldMapUpdateFinished(); });
-}
 void NotifyMapUpdateFinished(Map& map)
 {
     NotifyObservers([&map](MapRuntimeObserver& o){ o.OnMapUpdateFinished(map); });

@@ -2074,8 +2074,15 @@ The source ratchet requires the fixed-underlying enum forward declaration, prohi
 The source ratchet rejects `AI/PlayerAI.h` in `PartyBotAI.h` and requires the explicit include in `PartyBotAI.cpp`. This is a translation-unit dependency cleanup only: the helper, runtime preflight, admission result, simulator diagnostics and all Bot behavior are unchanged. Trusted push [#52796648072](https://github.com/tyrael9/core/actions/runs/52796648072) and PR-safe [#52796657449](https://github.com/tyrael9/core/actions/runs/52796657449) passed the Linux ARM64 / Vanilla 5875 build, pure Engine tests and Core Boundary ratchet. Trusted also passed fixture-secret preflight and Core-backed simulator (aggregate Runtime PASS); PR-safe skipped only private fixture/runtime steps by policy. Generic CI Build was path-filter skipped, not failed.
 
 
-## 110. 2026-12-30 PT — audit CharacterHandler async login and neutral Session policy boundary (source-integrated; CI pending)
+## 110. 2026-12-30 PT — audit CharacterHandler async login and neutral Session policy boundary (Trusted-runtime and PR-safe-build accepted)
 
 The function-level CBA-0 ledger now traces CharacterHandler's account-addressed asynchronous callbacks, `LoginPlayer()` query-holder initialization/queue-acceptance result, `HandlePlayerLogin()` neutral save-policy gate and `Player::LoadFromDB()` account authorization as one flow. The source ratchet requires callback-time Session reacquisition by account ID, holder cleanup if the Session disappeared, and explicit success/failure on Manager-facing async queue submission. It rejects concrete Bot types, PlayerBotMgr access and Bot identity predicates from CharacterHandler.
 
-This is a source and ownership-contract audit only. It does not change login ordering, packet handling, persistence, replacement-Session transfer, save policy or gameplay. Trusted and PR-safe validation are pending.
+This is a source and ownership-contract audit only. It does not change login ordering, packet handling, persistence, replacement-Session transfer, save policy or gameplay. Trusted [#8295](https://github.com/tyrael9/core/actions/runs/52802127295) and PR-safe [#8296](https://github.com/tyrael9/core/actions/runs/52802139433) both passed; Trusted also completed the Core-backed simulator with aggregate Runtime PASS. The docs-only follow-up at HEAD b483b69 passed [#8297](https://github.com/tyrael9/core/actions/runs/52802342553).
+
+
+## 111. 2026-12-30 PT — keep Coordinator terminal-dispatch declarations implementation-local (source-integrated; CI pending)
+
+The public PartyBotEngine.h no longer includes PartyCoordinatorTerminalDispatch.h, because the interface does not use its declarations. PartyBotEngine.cpp includes it directly for the three terminal-release helper definitions/calls. The source ratchet requires the implementation-local include and prevents the public-header dependency from returning.
+
+This changes only include ownership. Terminal listener timing, exact shard routing, reservation-release behavior and Engine policy are unchanged. Trusted and PR-safe validation are pending.

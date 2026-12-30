@@ -1,4 +1,5 @@
 #include "PartyBotEngine.h"
+#include "PartyCoordinatorTerminalDispatch.h"
 #include "PartyCoordinator.h"
 #include "HealReservationTerminalListener.h"
 #include "ControlReservationTerminalListener.h"

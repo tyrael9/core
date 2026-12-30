@@ -9831,3 +9831,19 @@ if grep -nE 'PlayerBot(Mgr|AI|Entry)|sPlayerBotMgr|IsSavingAllowed|IsBot[[:space
     exit 1
 fi
 echo "[CoreBoundary] PASS: Character login async handoff and neutral Session save/account capability boundaries remain Bot-identity-free."
+
+
+# Coordinator terminal-dispatch declarations are consumed only by the Engine
+# implementation, not by the public PartyBotEngine interface. Keep the header
+# dependency local to its implementation translation unit.
+partybot_engine_header="$ROOT/src/game/PlayerBots/Engine/PartyBotEngine.h"
+partybot_engine_source="$ROOT/src/game/PlayerBots/Engine/PartyBotEngine.cpp"
+if grep -Fq '#include "PartyCoordinatorTerminalDispatch.h"' "$partybot_engine_header" ||
+   ! grep -Fq '#include "PartyCoordinatorTerminalDispatch.h"' "$partybot_engine_source" ||
+   ! grep -Fq 'void ReleasePartyCoordinatorThreatActionOnTerminal(' "$partybot_engine_source" ||
+   ! grep -Fq 'void ReleasePartyCoordinatorHealReservationOnTerminal(' "$partybot_engine_source" ||
+   ! grep -Fq 'void ReleasePartyCoordinatorControlReservationsOnTerminal(' "$partybot_engine_source"; then
+    echo "::error::Coordinator terminal-dispatch declarations must remain implementation-local to PartyBotEngine.cpp."
+    exit 1
+fi
+echo "[CoreBoundary] PASS: PartyBotEngine public header no longer imports implementation-only Coordinator terminal-dispatch declarations."

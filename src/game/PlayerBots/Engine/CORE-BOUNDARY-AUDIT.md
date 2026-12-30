@@ -371,6 +371,10 @@ The provider is a non-owning, process-lifetime host pointer. Master::Run() first
 
 **Acceptance boundary:** this is a source-derived function/callback slice for the generic character-login bridge, not a new runtime feature or full network-login acceptance. Keep the broader CBA-0 inventory, residual Host-policy ownership audit, Engine-to-Core dependency audit and Architecture Gate OPEN.
 
+### 3.4I — implementation-local Coordinator terminal-dispatch declaration
+
+PartyBotEngine.h does not declare or inline-use any function from PartyCoordinatorTerminalDispatch.h. The three ReleasePartyCoordinator*OnTerminal() functions are implementation-side helpers called and defined in PartyBotEngine.cpp; that translation unit now includes the declaration header directly. Removing the unused include from the public Engine header narrows the interface include graph without changing listener dispatch, Coordinator mutation, event identity, timing or runtime behavior. The source ratchet rejects the include from PartyBotEngine.h and requires it in PartyBotEngine.cpp alongside all three implementation definitions.
+
 ## 4. First-pass findings
 
 The following are already confirmed by the branch diff:
@@ -1015,7 +1019,7 @@ PR-safe [#52604300376](https://github.com/tyrael9/core/actions/runs/52604300376)
 
 **Acceptance boundary:** this accepts the full scalar WorldSessionPolicy capability replacement/withdrawal matrix and the named neutral fallback semantics only. It does not prove authenticated external TCP login, arbitrary network disconnect/reconnect, crash recovery or every Session/provider/Map teardown permutation. The 31 semantic CBA-0 touchpoints, residual Host-policy ownership audit and Architecture Gate remain OPEN. Combat feature tracks remain paused.
 
-**Current focus (§109; project-wide roadmap §110):** the MapRuntimeObserver, reservation-listener, ObjectAccessor, Group-header and PlayerAI implementation-include dependency slices (§104–§108 in this audit; corresponding project-wide roadmap entries §105–§109) are Trusted-runtime and PR-safe-build accepted. The next bounded CBA-0 slice source-checks CharacterHandler's account-addressed async login callback, LoginPlayer queue-submission result, neutral save-policy gate and Player::LoadFromDB account authorization as one traced flow. A final source ratchet now protects those handoff points and forbids PlayerBot identity/manager dependencies from CharacterHandler. Continue the remaining current-tree function/callback inventory, residual Host-policy ownership review and Engine-to-Core dependency audit. External TCP/reconnect/crash recovery, untested Session/Map teardown and the Architecture Gate remain OPEN.
+**Current focus (§110; project-wide roadmap §111):** the MapRuntimeObserver, reservation-listener, ObjectAccessor, Group-header and PlayerAI implementation-include slices (§104–§108 in this audit; corresponding project-wide roadmap entries §105–§109) are accepted. The CharacterHandler async-login / neutral Session capability trace (§109; project-wide roadmap §110) is now Trusted-runtime and PR-safe-build accepted. The next bounded Engine-to-Core dependency slice removes the implementation-only Coordinator terminal-dispatch declaration include from the public PartyBotEngine.h interface and requires it directly in PartyBotEngine.cpp. Continue the remaining current-tree function/callback inventory, residual Host-policy ownership review and broader Engine-to-Core dependency audit. External TCP/reconnect/crash recovery, untested Session/Map teardown and the Architecture Gate remain OPEN.
 
 
 ### Temporary-control Session-owned observer routing (§93; Trusted-runtime and PR-safe build accepted)
@@ -1093,8 +1097,15 @@ The source ratchet requires the exact enum forward declaration, rejects both com
 The source ratchet now rejects `AI/PlayerAI.h` in `PartyBotAI.h` and requires the direct include in `PartyBotAI.cpp`. This changes only include ownership; Heal preflight, runtime authority checks, simulator diagnostics, callback order and Bot lifecycle remain unchanged. Trusted push [#52796648072](https://github.com/tyrael9/core/actions/runs/52796648072) and PR-safe [#52796657449](https://github.com/tyrael9/core/actions/runs/52796657449) both passed ARM64/Vanilla 5875 build and public tests/ratchet. Trusted also passed fixture-secret preflight and the Core-backed simulator (aggregate Runtime PASS); PR-safe skipped only private fixture/runtime steps by policy. Generic CI Build was path-filter skipped, not failed.
 
 
-## 109. 2026-12-30 PT — audit the CharacterHandler async login and neutral Session policy bridge (source-integrated; CI pending)
+## 109. 2026-12-30 PT — audit the CharacterHandler async login and neutral Session policy bridge (Trusted-runtime and PR-safe-build accepted)
 
 The new §3.4H ledger traces the account-addressed asynchronous callbacks, holder ownership, Manager-facing `LoginPlayer()` queue-acceptance result, `CanSavePlayerData()` pre-load gate and `Player::LoadFromDB()` account authorization. The source ratchet requires callback-time Session reacquisition by account ID, holder cleanup when the Session is gone, and explicit success/failure on Manager-facing async queue submission. It rejects `PlayerBotMgr`, `PlayerBotEntry`, `PlayerBotAI`, `sPlayerBotMgr`, `IsBot()`, `GetBot()` and `SetBot()` dependencies from CharacterHandler.
 
-This is a source-derived ownership/contract audit; no Core login timing, packet handling, persistence, replacement-Session ordering or Bot policy changes. Trusted and PR-safe validation are pending.
+This is a source-derived ownership/contract audit; no Core login timing, packet handling, persistence, replacement-Session ordering or Bot policy changes. Trusted push [#8295](https://github.com/tyrael9/core/actions/runs/52802127295) and PR-safe [#8296](https://github.com/tyrael9/core/actions/runs/52802139433) both passed. Trusted completed the ARM64 / Vanilla 5875 server+realm build and Core-backed simulator (aggregate Runtime PASS); PR-safe passed public validation/build with private fixture runtime skipped by policy. The docs-only follow-up at HEAD b483b69 passed [#8297](https://github.com/tyrael9/core/actions/runs/52802342553).
+
+
+## 110. 2026-12-30 PT — keep Coordinator terminal-dispatch declarations implementation-local (source-integrated; CI pending)
+
+PartyBotEngine.h no longer imports PartyCoordinatorTerminalDispatch.h, which contributes no public declaration or inline implementation to that interface. PartyBotEngine.cpp now includes the declaration header directly, where the three terminal-release helpers are called and defined. The source ratchet locks this include ownership.
+
+This is an include-graph boundary change only. Reservation release scope, exact Group/Map/instance shard routing, listener identity, callback timing and Bot behavior are unchanged. Trusted and PR-safe validation are pending.

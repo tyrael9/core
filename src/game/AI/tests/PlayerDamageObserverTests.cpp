@@ -3,6 +3,7 @@
 #include "Server/WorldLifecycleService.h"
 #include <cassert>
 #include <cstdint>
+#include <stdexcept>
 #include <type_traits>
 static_assert(std::is_standard_layout<PointMovementFinishedObservation>::value,
               "Point-movement observer payload must remain a standard-layout value type");
@@ -85,6 +86,17 @@ public:
     std::uint32_t calls = 0;
     PlayerDamageObservation last;
 };
+
+class ThrowingObserver final : public PlayerDamageObserver
+{
+public:
+    void OnPlayerDamageObserved(PlayerDamageObservation const&) override
+    {
+        ++calls;
+        throw std::runtime_error("observer failure");
+    }
+    std::uint32_t calls = 0;
+};
 }
 int main()
 {
@@ -128,6 +140,32 @@ int main()
     assert(!UnregisterPlayerDamageObserver(&second));
     NotifyPlayerDamageObservers(event);
     assert(second.calls == 2);
+
+    // Optional telemetry must isolate one broken subscriber and continue to
+    // deliver the same authoritative damage fact to later subscribers.
+    ThrowingObserver throwing;
+    RecordingObserver afterThrow;
+    assert(RegisterPlayerDamageObserver(&throwing));
+    assert(RegisterPlayerDamageObserver(&afterThrow));
+    NotifyPlayerDamageObservers(event);
+    assert(throwing.calls == 1 && afterThrow.calls == 1);
+    assert(UnregisterPlayerDamageObserver(&throwing));
+    assert(UnregisterPlayerDamageObserver(&afterThrow));
+
+    // The generic registry is deliberately bounded. A ninth distinct
+    // observer fails closed, while duplicate registration remains idempotent.
+    RecordingObserver capacityObservers[8];
+    RecordingObserver overflow;
+    for (unsigned i = 0; i < 8; ++i)
+        assert(RegisterPlayerDamageObserver(&capacityObservers[i]));
+    assert(RegisterPlayerDamageObserver(&capacityObservers[0]));
+    assert(!RegisterPlayerDamageObserver(&overflow));
+    NotifyPlayerDamageObservers(event);
+    for (unsigned i = 0; i < 8; ++i)
+        assert(capacityObservers[i].calls == 1);
+    assert(overflow.calls == 0);
+    for (unsigned i = 0; i < 8; ++i)
+        assert(UnregisterPlayerDamageObserver(&capacityObservers[i]));
 
     RecordingMapObserver mapObserver;
     RecordingMapObserver mapObserverSecond;

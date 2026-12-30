@@ -9709,3 +9709,25 @@ if ! grep -Fq 'providerA.RegisterChatBot(noPolicyPlayerGuid);' <<<"$socketless_p
     exit 1
 fi
 echo "[CoreBoundary] PASS: socketless Session packet eligibility immediately follows provider A/B/A replacement and null-detach; queued packets are consumed or retained accordingly."
+
+
+# Keep the generic PlayerDamageObserver registry passive, exception-isolated
+# and bounded. These tests protect the contract without introducing Bot policy
+# into generic Core and ensure a failed subscriber cannot suppress later ones.
+damage_observer_source="$ROOT/src/game/AI/PlayerDamageObserver.cpp"
+damage_observer_header="$ROOT/src/game/AI/PlayerDamageObserver.h"
+damage_observer_test="$ROOT/src/game/AI/tests/PlayerDamageObserverTests.cpp"
+damage_observer_runner="$ROOT/src/game/PlayerBots/Engine/tests/run_tests.sh"
+if ! grep -Fq 'constexpr std::size_t MaxPlayerDamageObservers = 8;' "$damage_observer_source" ||
+   ! grep -Fq 'catch (...)' "$damage_observer_source" ||
+   ! grep -Fq 'class ThrowingObserver final : public PlayerDamageObserver' "$damage_observer_test" ||
+   ! grep -Fq 'throw std::runtime_error("observer failure");' "$damage_observer_test" ||
+   ! grep -Fq 'assert(throwing.calls == 1 && afterThrow.calls == 1);' "$damage_observer_test" ||
+   ! grep -Fq 'RecordingObserver capacityObservers[8];' "$damage_observer_test" ||
+   ! grep -Fq 'assert(!RegisterPlayerDamageObserver(&overflow));' "$damage_observer_test" ||
+   ! grep -Fq 'assert(capacityObservers[i].calls == 1);' "$damage_observer_test" ||
+   ! grep -Fq 'src/game/AI/tests/PlayerDamageObserverTests.cpp' "$damage_observer_runner"; then
+    echo "::error::PlayerDamageObserver must remain an eight-slot passive registry that isolates throwing subscribers, continues delivery and rejects overflow; the regression must run in the pure test suite."
+    exit 1
+fi
+echo "[CoreBoundary] PASS: generic damage observer is bounded, exception-isolated and regression-tested for continued delivery and overflow rejection."

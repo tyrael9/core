@@ -2019,3 +2019,10 @@ CORE-BOUNDARY-AUDIT.md §3.4F now documents the four-step Group-wide damage rout
 The generic registry remains synchronous on the victim's owning Map thread, bounded to eight atomic observer slots, idempotent on registration and exception-isolated. The Host registers during PlayerBotMgr::Load() and unregisters during orderly shutdown after map workers stop. Engine rejects zero/missing identity, zero damage, non-decreasing health and non-existing/inactive/wrong Group/Map/Instance encounter shards; it records only historical facts and does not dispatch combat actions.
 
 Trusted #51254072415 and PR-safe #51254082360 accepted this bounded passive telemetry route, with F22 per-actor damage trace and F58b grouped-human capture separately exercised at Trusted #52007814612. This is source/ownership inventory backed by existing evidence, not a change to damage or proc behavior. CBA-0 and Architecture Gate remain OPEN.
+
+
+## 103. 2026-12-30 PT — passive damage observer failure-isolation and bounded capacity
+
+The generic `PlayerDamageObserver` contract is now guarded by explicit regressions for both failure cases that were previously only promised by comments/implementation: a throwing subscriber must not prevent later subscribers from receiving the same event, and the fixed eight-slot registry must reject a ninth distinct observer while preserving idempotent duplicate registration. Every admitted observer is required to receive exactly one callback and be cleanly unregistered.
+
+The Core Boundary source ratchet now requires the eight-slot constant, catch-all isolation, the throwing-subscriber and overflow assertions, and the test runner entry. This remains passive telemetry infrastructure; no new Bot combat behavior, damage calculation or policy was added. CI is pending, so this slice is source-integrated but not yet accepted.

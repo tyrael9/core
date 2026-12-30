@@ -1061,8 +1061,8 @@ PartyBotAI.h no longer includes the three concrete listener headers; it forward-
 This is an include-graph refactor only. Spell terminal timing, Action/target/spell identity, reservation release, callback order and Bot lifecycle are unchanged. The new source ratchet protects the opaque headers and implementation ownership. Trusted push [#52696225487](https://github.com/tyrael9/core/actions/runs/52696225487) passed the full ARM64/Vanilla 5875 build and Core-backed simulator (aggregate Runtime PASS); PR-safe [#52696232145](https://github.com/tyrael9/core/actions/runs/52696232145) passed public validation/build, with the private simulator skipped by policy.
 
 
-## 106. 2026-12-30 PT — narrow PartyBotAI public-header Core includes (source-integrated; CI pending)
+## 106. 2026-12-30 PT — remove unused ObjectAccessor include from PartyBotAI public header (source-integrated; CI pending)
 
-`PartyBotAI.h` contained no declarations or inline implementation uses of `Group` or `ObjectAccessor`; their includes were transitive dependencies only. The public header now omits both, and `PartyBotAI.cpp` includes the concrete headers directly for its implementation use. No Host API, Engine contract, callback, runtime behavior or lifecycle ordering changes.
+`PartyBotAI.h` exposes `RaidTargetIcon` in its public declarations, so `Group.h` remains a required header dependency. The header has no declaration or inline use of `ObjectAccessor`; its `ObjectAccessor.h` include was transitive only. That include is removed from the public header, and `PartyBotAI.cpp` includes it directly for implementation use. No Host API, Engine contract, callback, runtime behavior or lifecycle ordering changes.
 
-The source ratchet checks that neither header is re-exported from `PartyBotAI.h` and that both remain explicit in `PartyBotAI.cpp`. This is a bounded include-graph cleanup; Trusted and PR-safe validation are pending.
+The source ratchet requires `Group.h` to remain in `PartyBotAI.h`, rejects `ObjectAccessor.h` there, and requires the explicit `ObjectAccessor.h` include in `PartyBotAI.cpp`. This bounded include-graph cleanup has no runtime scope; Trusted and PR-safe validation are pending.

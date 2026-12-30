@@ -9816,7 +9816,7 @@ echo "[CoreBoundary] PASS: CoreCombatSimulator explicitly includes each concrete
 # if the Session disappeared, and keep Bot identity/policy outside this Core path.
 character_login_callback_block="$(sed -n '/void HandlePlayerLoginCallback(/,/^    }/p' "$character_handler_source")"
 login_player_submit_block="$(sed -n '/^bool WorldSession::LoginPlayer(/,/^}/p' "$character_handler_source")"
-if grep -nE 'PlayerBot(Mgr|AI|Entry)|sPlayerBotMgr|IsSavingAllowed|IsBot[[:space:]]*\\(|GetBot[[:space:]]*\\(|SetBot[[:space:]]*\\(' "$character_handler_source" ||
+if grep -nE 'PlayerBot(Mgr|AI|Entry)|sPlayerBotMgr|IsSavingAllowed|IsBot[[:space:]]*\(|GetBot[[:space:]]*\(|SetBot[[:space:]]*\(' "$character_handler_source" ||
    ! grep -Fq 'sWorld.FindSession(((LoginQueryHolder*)holder)->GetAccountId())' <<<"$character_login_callback_block" ||
    ! grep -Fq 'delete holder;' <<<"$character_login_callback_block" ||
    ! grep -Fq 'session->HandlePlayerLogin((LoginQueryHolder*)holder);' <<<"$character_login_callback_block" ||

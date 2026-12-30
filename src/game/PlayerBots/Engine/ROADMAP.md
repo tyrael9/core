@@ -2035,10 +2035,19 @@ The Core boundary ledger §3.4G now traces the complete Group identity path: Cor
 The invariant is that numeric Group ID alone is not a stable object identity. The generation distinguishes a newly created Group after the earlier object has been destroyed, preventing stale roster state from attaching to a successor. The existing atomic/exhaustion/concurrency tests and source ratchet are already in the Trusted/PR-safe accepted Group-lifetime slice (#50704856920 / #50704862478). This is an ownership/source audit of an accepted primitive, not a new runtime behavior or blanket Group/Session lifecycle acceptance.
 
 
-## 105. 2026-12-30 PT — harden MapRuntimeObserver failure isolation and bounded capacity
+## 105. 2026-12-30 PT — harden MapRuntimeObserver failure isolation and bounded capacity (Trusted-runtime and PR-safe build accepted)
 
 The existing generic MapRuntimeObserver registry is eight-slot and catches exceptions around each individual subscriber callback. Its previous regression covered passive event projection and registration lifecycle, but not the failure-isolation and overflow guarantees relied on by every Map/Spell/ItemUse/PointMovement observer.
 
 The pure Core observer test now registers a throwing subscriber before a normal subscriber and proves NotifyMapDestroying() still reaches the latter. It then fills all eight slots, proves duplicate registration is idempotent, rejects a ninth observer, checks one delivery to every admitted observer and unregisters all eight. The Core boundary ratchet pins the implementation shape and requires the same test file in the pure runner.
 
-This changes no production callback semantics, ordering, payloads, thread ownership or Bot policy. Trusted Core-backed simulator and PR-safe validation are pending; do not treat this slice as accepted until both are complete.
+This changes no production callback semantics, ordering, payloads, thread ownership or Bot policy. Trusted push [#52696225487](https://github.com/tyrael9/core/actions/runs/52696225487) passed pure Engine tests, the complete Core Boundary ratchet, report collector, Configure, Linux ARM64 / Vanilla 5875 server+realm build and the Core-backed simulator (aggregate Runtime PASS). PR-safe [#52696232145](https://github.com/tyrael9/core/actions/runs/52696232145) passed public validation/build; its private simulator was skipped by policy. This accepts only the generic observer failure-isolation/capacity regression.
+
+
+## 106. 2026-12-30 PT — make reservation terminal listener headers Coordinator-opaque (Trusted-runtime and PR-safe build accepted)
+
+The Threat, Heal and Control reservation terminal listener headers no longer include the full PartyCoordinator definition. They forward-declare the type and retain only scalar shard identity plus weak/shared pointer declarations required by the simulator compatibility path. Their legacy terminal callback bodies move to PartyBotEngine.cpp, which already includes PartyCoordinator.h for Engine-owned shard resolution.
+
+PartyBotAI.h no longer includes the three concrete listener headers; it forward-declares the listener types and stores shared_ptr handles. PartyBotAI.cpp includes the concrete headers at construction and shard-binding callsites. Production still constructs listeners from owner GUID and uses SetShard(Group, Map, Instance). The legacy SetCoordinator/weak_ptr fallback preserves its exact encounter validation and reservation release semantics.
+
+This is an include-graph refactor only. Spell terminal timing, Action/target/spell identity, reservation release, callback order and Bot lifecycle are unchanged. The source ratchet protects the opaque headers and implementation ownership. Trusted push [#52696225487](https://github.com/tyrael9/core/actions/runs/52696225487) passed the full ARM64/Vanilla 5875 build and Core-backed simulator; PR-safe [#52696232145](https://github.com/tyrael9/core/actions/runs/52696232145) passed public validation/build, skipping only the private simulator by policy.

@@ -44092,7 +44092,9 @@ bool RunEngineCorePlayerSpellHealSmokeTest(Map& map)
     }
     SpellActionCorrelation f39fSpellValue;
     bool const f39fSpellPrepared =
-        PartyBotHost::CopyPartyBotSpellActionCorrelationValue(f39fSpell, f39fSpellValue) &&
+        PartyBotHost::CopyPartyBotSpellActionCorrelationValue(
+            f39fSpell, f39fGuid.GetRawValue(), map.GetId(), map.GetInstanceId(),
+            map.GetLifetimeGeneration(), f39fSpellValue) &&
         f39fSpellValue.actionId == f39fAction &&
         f39fSpellValue.encounterId == f39fEncounter &&
         f39fSpellValue.engineAction;
@@ -44130,7 +44132,8 @@ bool RunEngineCorePlayerSpellHealSmokeTest(Map& map)
         f39fAI->m_partyBotEngine.GetPendingItemUseCount() == 1u;
     bool const f39fNewSpellRejected = f39fControlActive &&
         !PartyBotHost::CopyPartyBotSpellActionCorrelationValue(
-            f39fNewSpell, unexpectedSpell) &&
+            f39fNewSpell, f39fGuid.GetRawValue(), map.GetId(), map.GetInstanceId(),
+            map.GetLifetimeGeneration(), unexpectedSpell) &&
         f39fAI->m_activeEngineActionSpellBound;
 
     bool f39fChildPrepared = false;
@@ -44204,9 +44207,12 @@ bool RunEngineCorePlayerSpellHealSmokeTest(Map& map)
         f39fSpells->events[0].targetGuid == f39fGuid.GetRawValue() &&
         f39fSpells->events[0].status == CoreSpellTerminalStatus::Succeeded &&
         !PartyBotHost::CopyPartyBotSpellActionCorrelationValue(
-            f39fSpell, unexpectedSpell);
+            f39fSpell, f39fGuid.GetRawValue(), map.GetId(), map.GetInstanceId(),
+            map.GetLifetimeGeneration(), unexpectedSpell);
     bool const f39fNewSpellRowAbsent =
-        !PartyBotHost::CopyPartyBotSpellActionCorrelationValue(f39fNewSpell, unexpectedSpell);
+        !PartyBotHost::CopyPartyBotSpellActionCorrelationValue(
+            f39fNewSpell, f39fGuid.GetRawValue(), map.GetId(), map.GetInstanceId(),
+            map.GetLifetimeGeneration(), unexpectedSpell);
 
     f39fAI->m_activeEngineActionId = 0;
     f39fAI->m_activeEngineActionEncounterId = 0;

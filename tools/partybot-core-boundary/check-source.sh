@@ -2848,6 +2848,8 @@ for expected in \
     'CopyPartyBotItemUseDispatchCorrelation(' \
     'CopyPartyBotItemUseChildCorrelation(' \
     'CopyPartyBotSpellActionCorrelationValue(' \
+    'f39fGuid.GetRawValue(), map.GetId(), map.GetInstanceId(),' \
+    'map.GetLifetimeGeneration(), f39fSpellValue)' \
     'f39fNewItemRejected' \
     'f39fNewSpellRejected' \
     'f39fAI->m_activeEngineActionSpellBound;' \

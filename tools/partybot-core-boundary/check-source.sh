@@ -2842,6 +2842,8 @@ for expected in \
     'NotifyPlayerItemUseDispatchFinished(' \
     'NotifyPlayerItemUseMutation(' \
     'NotifyPlayerItemUseChildFinished(' \
+    'NotifyPlayerItemUseSlotSkipped(' \
+    'skippedSlotCount == 1u' \
     'NotifyPlayerSpellPreparing(preparing)' \
     'NotifyPlayerSpellPreparing(newPreparing)' \
     'NotifyPlayerSpellFinished(terminal)' \

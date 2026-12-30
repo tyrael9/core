@@ -44149,6 +44149,10 @@ bool RunEngineCorePlayerSpellHealSmokeTest(Map& map)
             childValue.mapBindingGeneration == f39fPlayer->GetMapBindingGeneration();
         if (f39fChildPrepared)
         {
+            // A skipped prototype slot is still an ItemUse continuation and
+            // must be delivered to the retained Session-owned AI.
+            NotifyPlayerItemUseSlotSkipped(
+                f39fGuid.GetRawValue(), f39fDispatch, 1u);
             NotifyPlayerItemUseDispatchFinished(f39fGuid.GetRawValue(), f39fDispatch);
             PlayerItemUseMutationObservation mutation;
             mutation.itemGuid = f39fItemGuid;
@@ -44185,6 +44189,7 @@ bool RunEngineCorePlayerSpellHealSmokeTest(Map& map)
         f39fItems->events[0].childCount == 1u &&
         f39fItems->events[0].completedChildCount == 1u &&
         f39fItems->events[0].observedMutationCount == 1u &&
+        f39fItems->events[0].skippedSlotCount == 1u &&
         f39fItems->events[0].children[0].status ==
             ItemUseChildStatus::Succeeded &&
         f39fMutationCaptured &&

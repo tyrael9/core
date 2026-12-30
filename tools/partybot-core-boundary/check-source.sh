@@ -9731,3 +9731,23 @@ if ! grep -Fq 'constexpr std::size_t MaxPlayerDamageObservers = 8;' "$damage_obs
     exit 1
 fi
 echo "[CoreBoundary] PASS: generic damage observer is bounded, exception-isolated and regression-tested for continued delivery and overflow rejection."
+
+# Keep the generic MapRuntimeObserver registry passive, exception-isolated and
+# bounded. A failed Map/Spell/ItemUse/movement observer must not suppress later
+# subscribers, and overflow must fail closed instead of silently replacing one.
+map_runtime_observer_source="$ROOT/src/game/Maps/MapRuntimeObserver.cpp"
+map_runtime_observer_test="$ROOT/src/game/AI/tests/PlayerDamageObserverTests.cpp"
+map_runtime_observer_runner="$ROOT/src/game/PlayerBots/Engine/tests/run_tests.sh"
+if ! grep -Fq 'constexpr std::size_t MaxMapRuntimeObservers = 8;' "$map_runtime_observer_source" ||
+   ! grep -Fq 'catch (...) { /* passive observer */ }' "$map_runtime_observer_source" ||
+   ! grep -Fq 'class ThrowingMapObserver final : public MapRuntimeObserver' "$map_runtime_observer_test" ||
+   ! grep -Fq 'throw std::runtime_error("map observer failure");' "$map_runtime_observer_test" ||
+   ! grep -Fq 'afterThrowMapObserver.mapDestroyed == 1' "$map_runtime_observer_test" ||
+   ! grep -Fq 'RecordingMapObserver mapCapacityObservers[8];' "$map_runtime_observer_test" ||
+   ! grep -Fq 'assert(!RegisterMapRuntimeObserver(&mapOverflow));' "$map_runtime_observer_test" ||
+   ! grep -Fq 'assert(mapCapacityObservers[i].mapDestroyed == 1);' "$map_runtime_observer_test" ||
+   ! grep -Fq 'src/game/AI/tests/PlayerDamageObserverTests.cpp' "$map_runtime_observer_runner"; then
+    echo "::error::MapRuntimeObserver must remain an eight-slot passive registry that isolates throwing subscribers, continues delivery and rejects overflow; the regression must run in the pure test suite."
+    exit 1
+fi
+echo "[CoreBoundary] PASS: generic MapRuntimeObserver is bounded, exception-isolated and regression-tested for continued delivery and overflow rejection."

@@ -66,6 +66,17 @@ public:
     PlayerItemUseMutationObservation lastMutation;
 };
 
+class ThrowingMapObserver final : public MapRuntimeObserver
+{
+public:
+    void OnMapDestroying(MapDestroyingObservation const&) override
+    {
+        ++calls;
+        throw std::runtime_error("map observer failure");
+    }
+    unsigned calls = 0;
+};
+
 class RecordingWorldLifecycleProbe final : public WorldLifecycleService
 {
 public:
@@ -330,5 +341,35 @@ int main()
     assert(!mapObserverSecond.lastMovement.naturalCompletion &&
            mapObserverSecond.lastMovement.finalDistance==4.5f);
     assert(UnregisterMapRuntimeObserver(&mapObserverSecond));
+
+    // A throwing passive Map observer must not suppress delivery to later
+    // subscribers for the same Map lifecycle event.
+    ThrowingMapObserver throwingMapObserver;
+    RecordingMapObserver afterThrowMapObserver;
+    assert(RegisterMapRuntimeObserver(&throwingMapObserver));
+    assert(RegisterMapRuntimeObserver(&afterThrowMapObserver));
+    NotifyMapDestroying(mapDestroying);
+    assert(throwingMapObserver.calls == 1 &&
+           afterThrowMapObserver.mapDestroyed == 1);
+    assert(afterThrowMapObserver.lastMapDestroying.mapId == 44);
+    assert(UnregisterMapRuntimeObserver(&throwingMapObserver));
+    assert(UnregisterMapRuntimeObserver(&afterThrowMapObserver));
+
+    // The Map observer registry is bounded to eight slots, just like the
+    // damage observer. Duplicate registration is idempotent; overflow fails
+    // closed and every admitted observer still receives exactly one event.
+    RecordingMapObserver mapCapacityObservers[8];
+    RecordingMapObserver mapOverflow;
+    for (unsigned i = 0; i < 8; ++i)
+        assert(RegisterMapRuntimeObserver(&mapCapacityObservers[i]));
+    assert(RegisterMapRuntimeObserver(&mapCapacityObservers[0]));
+    assert(!RegisterMapRuntimeObserver(&mapOverflow));
+    NotifyMapDestroying(mapDestroying);
+    for (unsigned i = 0; i < 8; ++i)
+        assert(mapCapacityObservers[i].mapDestroyed == 1);
+    assert(mapOverflow.mapDestroyed == 0);
+    for (unsigned i = 0; i < 8; ++i)
+        assert(UnregisterMapRuntimeObserver(&mapCapacityObservers[i]));
+
     return 0;
 }

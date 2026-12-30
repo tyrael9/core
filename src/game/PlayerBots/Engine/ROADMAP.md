@@ -2021,11 +2021,11 @@ The generic registry remains synchronous on the victim's owning Map thread, boun
 Trusted #51254072415 and PR-safe #51254082360 accepted this bounded passive telemetry route, with F22 per-actor damage trace and F58b grouped-human capture separately exercised at Trusted #52007814612. This is source/ownership inventory backed by existing evidence, not a change to damage or proc behavior. CBA-0 and Architecture Gate remain OPEN.
 
 
-## 103. 2026-12-30 PT — passive damage observer failure-isolation and bounded capacity
+## 103. 2026-12-30 PT — passive damage observer failure-isolation and bounded capacity (Trusted-runtime and PR-safe build accepted)
 
 The generic `PlayerDamageObserver` contract is now guarded by explicit regressions for both failure cases that were previously only promised by comments/implementation: a throwing subscriber must not prevent later subscribers from receiving the same event, and the fixed eight-slot registry must reject a ninth distinct observer while preserving idempotent duplicate registration. Every admitted observer is required to receive exactly one callback and be cleanly unregistered.
 
-The Core Boundary source ratchet now requires the eight-slot constant, catch-all isolation, the throwing-subscriber and overflow assertions, and the test runner entry. This remains passive telemetry infrastructure; no new Bot combat behavior, damage calculation or policy was added. CI is pending, so this slice is source-integrated but not yet accepted.
+The Core Boundary source ratchet requires the eight-slot constant, catch-all isolation, the throwing-subscriber and overflow assertions, and the pure test runner entry. Trusted push [#52692006209](https://github.com/tyrael9/core/actions/runs/52692006209) passed ARM64/Vanilla 5875 and the Core-backed simulator; matching PR-safe [#52692012207](https://github.com/tyrael9/core/actions/runs/52692012207) passed public validation/build with the private simulator skipped by policy. This accepts only passive telemetry infrastructure; no Bot combat behavior, damage calculation or policy changed.
 
 
 ## 104. 2026-12-30 PT — audit Group lifetime generation through roster publication
@@ -2033,3 +2033,12 @@ The Core Boundary source ratchet now requires the eight-slot constant, catch-all
 The Core boundary ledger §3.4G now traces the complete Group identity path: Core allocates a nonzero, non-wrapping lifetime token in `Group::Group()`; the World Host skips invalid/Battleground Groups and copies `(coreGroupId, generation)` into a detached `GroupRosterObservation`; Engine `GroupRosterRegistry::PublishFrame()` rejects invalid identities and resets an existing numeric Group ID's cursor when its generation changes.
 
 The invariant is that numeric Group ID alone is not a stable object identity. The generation distinguishes a newly created Group after the earlier object has been destroyed, preventing stale roster state from attaching to a successor. The existing atomic/exhaustion/concurrency tests and source ratchet are already in the Trusted/PR-safe accepted Group-lifetime slice (#50704856920 / #50704862478). This is an ownership/source audit of an accepted primitive, not a new runtime behavior or blanket Group/Session lifecycle acceptance.
+
+
+## 105. 2026-12-30 PT — harden MapRuntimeObserver failure isolation and bounded capacity
+
+The existing generic MapRuntimeObserver registry is eight-slot and catches exceptions around each individual subscriber callback. Its previous regression covered passive event projection and registration lifecycle, but not the failure-isolation and overflow guarantees relied on by every Map/Spell/ItemUse/PointMovement observer.
+
+The pure Core observer test now registers a throwing subscriber before a normal subscriber and proves NotifyMapDestroying() still reaches the latter. It then fills all eight slots, proves duplicate registration is idempotent, rejects a ninth observer, checks one delivery to every admitted observer and unregisters all eight. The Core boundary ratchet pins the implementation shape and requires the same test file in the pure runner.
+
+This changes no production callback semantics, ordering, payloads, thread ownership or Bot policy. Trusted Core-backed simulator and PR-safe validation are pending; do not treat this slice as accepted until both are complete.

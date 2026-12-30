@@ -1004,7 +1004,7 @@ PR-safe [#52604300376](https://github.com/tyrael9/core/actions/runs/52604300376)
 
 **Acceptance boundary:** this accepts the full scalar WorldSessionPolicy capability replacement/withdrawal matrix and the named neutral fallback semantics only. It does not prove authenticated external TCP login, arbitrary network disconnect/reconnect, crash recovery or every Session/provider/Map teardown permutation. The 31 semantic CBA-0 touchpoints, residual Host-policy ownership audit and Architecture Gate remain OPEN. Combat feature tracks remain paused.
 
-**Current focus (§104):** continue the source-derived function-level CBA-0 inventory from the verified 42 changed `src/game` paths plus `src/mangosd/Master.cpp`; do not reconstruct a 31-row semantic target. §3.4A–G now record PlayerAI lifecycle callbacks, MapRuntimeObserver producers, World lifecycle hooks, WorldSessionPolicy capabilities, ItemUse packet/fan-out, Group-wide damage observation and Group lifetime/roster identity. Remaining work is the other current-tree functions, residual Host-policy methods, the Engine-to-Core dependency audit and external Session lifecycle gaps. §103's throwing-observer and eight-slot overflow regressions are source-integrated; the Trusted simulator run remains the acceptance gate. Architecture Gate remains OPEN.
+**Current focus (§105):** §103's generic damage-observer isolation/capacity contract is Trusted-runtime and PR-safe accepted; §104's MapRuntimeObserver throw/overflow regression and source ratchet are source-integrated with CI pending. Continue the source-derived function-level CBA-0 inventory across the verified 42 changed `src/game` paths plus `src/mangosd/Master.cpp`, residual method-level Host-policy ownership and Engine-to-Core dependency review; do not reconstruct a 31-row semantic target. External TCP/reconnect/crash recovery, untested Session/Map teardown and the Architecture Gate remain OPEN.
 
 
 ### Temporary-control Session-owned observer routing (§93; Trusted-runtime and PR-safe build accepted)
@@ -1034,10 +1034,19 @@ This corrects the audit model:
 **Evidence boundary:** the tree counts are source-inventory facts only. They do not accept any new behavior, prove all hook lifecycles, or close CBA-0. Existing bounded acceptance records remain valid only at their stated fixture scopes. Residual method-level Host-policy ownership, external TCP/reconnect/crash recovery, untested Session/Map teardown and the overall Architecture Gate remain OPEN. Combat-feature tracks remain paused.
 
 
-## 103. 2026-12-30 PT — harden the generic passive damage-observer contract (source-integrated; CI pending)
+## 103. 2026-12-30 PT — harden the generic passive damage-observer contract (Trusted-runtime and PR-safe build accepted)
 
 The generic `PlayerDamageObserver` registry has a fixed capacity of eight and catches each subscriber exception so optional telemetry cannot abort Core damage processing. The existing regression covered no-subscriber no-op, idempotent registration, delivery and unregister, but did not prove either exception isolation or the full-capacity failure mode.
 
 The pure Core observer regression now registers a throwing observer before a normal observer and requires delivery to continue to the later subscriber. It then fills all eight slots, verifies duplicate registration remains idempotent, requires a ninth distinct observer to be rejected, verifies every admitted observer receives the event once, and unregisters every test observer. The source ratchet requires the capacity constant, catch-all isolation, both focused assertions and inclusion in the pure test runner.
 
-This changes no production Core behavior, damage semantics, Bot policy or observer payload. It strengthens the tested contract of the optional generic observer only. The new regression and ratchet are source-integrated; Trusted ARM64/Vanilla 5875 plus Core-backed simulator and PR-safe validation are pending. Do not mark §103 accepted until both workflows report their documented results.
+This changes no production Core behavior, damage semantics, Bot policy or observer payload. It strengthens the tested contract of the optional generic observer only. Trusted push [#52692006209](https://github.com/tyrael9/core/actions/runs/52692006209) passed pure Engine tests, the Core Boundary ratchet, Linux ARM64 / Vanilla 5875 build and the private Core-backed simulator. Matching PR-safe [#52692012207](https://github.com/tyrael9/core/actions/runs/52692012207) passed public validation/build; its private fixture-backed simulator was skipped by policy. This accepts only the generic passive damage-observer failure-isolation/capacity contract, not any new damage behavior or Bot policy.
+
+
+## 104. 2026-12-30 PT — harden generic MapRuntimeObserver failure isolation and bounded capacity (source-integrated; CI pending)
+
+The generic MapRuntimeObserver registry already uses eight atomic observer slots and isolates each callback with its own catch-all handler. Before this slice, the pure regression covered no-subscriber behavior, idempotent registration/unregistration and value delivery across Map, Spell, ItemUse and PointMovement events, but did not prove exception isolation or full-capacity rejection.
+
+The pure Core regression now registers a throwing Map observer before a normal observer, sends NotifyMapDestroying(), and requires the later subscriber to receive the same event. It then fills all eight slots, verifies duplicate registration remains idempotent, requires a ninth distinct observer to be rejected, verifies all eight admitted observers receive the event exactly once, and unregisters every test observer. The Core boundary ratchet requires the eight-slot constant, per-subscriber catch-all, both focused assertions and inclusion in the pure test runner.
+
+No production Map/Spell/ItemUse/PointMovement notification, callback ordering, payload, Map-thread ownership or Bot behavior changed. This is a regression/ratchet hardening of the existing optional observer contract only; Trusted Core-backed simulator and PR-safe validation are pending.

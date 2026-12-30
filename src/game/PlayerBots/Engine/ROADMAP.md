@@ -2011,3 +2011,11 @@ CORE-BOUNDARY-AUDIT.md §3.4E records the exact generic HandleUseItemOpcode vali
 The requested spell slot is preserved as client-origin/dispatch provenance; it is not a server-side selector that narrows the historical fan-out to a single child. Host observers correlate detached values and Engine owns aggregate ItemUse interpretation. Existing §24/#51517340041/#51517348206 and §82/#52483282008 evidence covers the named adapter and lifecycle scope; §94–95 additionally cover temporary-control continuation routing.
 
 This is a source/ownership clarification, not a gameplay change. CBA-0 and the Architecture Gate remain OPEN; residual Host-policy and remaining current-tree function inventory stay active.
+
+## 102. 2026-12-30 PT — source-check Group-wide passive damage observation and per-actor callback separation
+
+CORE-BOUNDARY-AUDIT.md §3.4F now documents the four-step Group-wide damage route: Unit::DealDamage post-health-delta projection, optional generic PlayerDamageObserver registry, PartyBot Host event conversion/registration, and Engine exact active-encounter shard recording. It explicitly distinguishes this stream from PlayerAI::OnDamageTaken: the Group-wide observation fires for any Player victim with an actual health loss, including grouped humans without an AI, while the per-actor callback fires only when the victim has an attached AI.
+
+The generic registry remains synchronous on the victim's owning Map thread, bounded to eight atomic observer slots, idempotent on registration and exception-isolated. The Host registers during PlayerBotMgr::Load() and unregisters during orderly shutdown after map workers stop. Engine rejects zero/missing identity, zero damage, non-decreasing health and non-existing/inactive/wrong Group/Map/Instance encounter shards; it records only historical facts and does not dispatch combat actions.
+
+Trusted #51254072415 and PR-safe #51254082360 accepted this bounded passive telemetry route, with F22 per-actor damage trace and F58b grouped-human capture separately exercised at Trusted #52007814612. This is source/ownership inventory backed by existing evidence, not a change to damage or proc behavior. CBA-0 and Architecture Gate remain OPEN.

@@ -1880,6 +1880,20 @@ public:
     std::vector<PointMovementTerminalEvent> events;
 };
 
+class SimulatorPartyBotSessionOwnedContext final : public SessionOwnedAIContext
+{
+public:
+    explicit SimulatorPartyBotSessionOwnedContext(PlayerAI* ai)
+        : m_ai(ai), m_removalRequested(false) {}
+    PlayerAI* GetPlayerAI() const override { return m_ai; }
+    bool IsOffline() const override { return false; }
+    void RequestRemoval() override { m_removalRequested = true; }
+
+private:
+    PlayerAI* m_ai;
+    bool m_removalRequested;
+};
+
 class SimulatorCoreSpellContinuationAction final : public Action
 {
 public:
@@ -43868,8 +43882,8 @@ bool RunEngineCorePlayerSpellHealSmokeTest(Map& map)
     std::shared_ptr<PartyBotAI> f39eAI(new PartyBotAI(
         healer, map.GetId(), map.GetInstanceId(), f39eX, f39eY,
         f39eZ, healer->GetOrientation()));
-    std::shared_ptr<SimulatorSessionOwnedContextProbe> f39eContext(
-        new SimulatorSessionOwnedContextProbe(f39eAI.get(), false));
+    std::shared_ptr<SimulatorPartyBotSessionOwnedContext> f39eContext(
+        new SimulatorPartyBotSessionOwnedContext(f39eAI.get()));
     f39eSession.SetSessionOwnedContext(f39eContext);
     Player* f39ePlayer = nullptr;
     bool const f39ePlayerCreated = CreateSimulatorPlayer(

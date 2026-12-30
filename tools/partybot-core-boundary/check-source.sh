@@ -2765,7 +2765,7 @@ fi
 # request; the Host observer must route that terminal to the retained Session AI.
 point_control_fixture="$(sed -n '/^    \/\/ F39e:/,/^    \/\/ F43:/p' "$core_combat_simulator_source")"
 required_point_control_checks=(
-    'std::shared_ptr<SimulatorSessionOwnedContextProbe> f39eContext'
+    'std::shared_ptr<SimulatorPartyBotSessionOwnedContext> f39eContext'
     'f39eSession.SetSessionOwnedContext(f39eContext)'
     'CreateSimulatorPlayer('
     'f39ePlayer->SetControlledBy(healer)'
@@ -2788,6 +2788,10 @@ for expected in "${required_point_control_checks[@]}"; do
         exit 1
     fi
 done
+if ! grep -Fq 'class SimulatorPartyBotSessionOwnedContext final : public SessionOwnedAIContext' "$core_combat_simulator_source"; then
+    echo "::error::F39e must use an explicit SessionOwnedAIContext fixture adapter for the retained PartyBotAI."
+    exit 1
+fi
 if ! grep -Fq 'player->GetSession()->GetSessionOwnedAI()' "$point_movement_observer_source"; then
     echo "::error::Point-movement observer must fall back to the retained Session-owned AI during temporary control."
     exit 1

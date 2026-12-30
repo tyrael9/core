@@ -1,5 +1,8 @@
 #include "PartyBotEngine.h"
 #include "PartyCoordinator.h"
+#include "HealReservationTerminalListener.h"
+#include "ControlReservationTerminalListener.h"
+#include "ThreatReservationTerminalListener.h"
 #include "PartyCoordinatorCommandAccess.h"
 #include "PartySnapshot.h"
 #include "GroupRaidOwnerReceiptEngine.h"
@@ -53,6 +56,71 @@ bool SameGroupRosterProjection(
     }
     return true;
 }
+}
+
+void HealReservationTerminalListener::OnCoreSpellTerminal(
+    CoreSpellTerminalEvent const& event)
+{
+    if (!m_ownerGuid || !event.actionId || !event.targetGuid || !event.spellId)
+        return;
+    if (m_groupId)
+    {
+        ReleasePartyCoordinatorHealReservationOnTerminal(
+            m_groupId, m_mapId, m_instanceId, event.targetGuid,
+            m_ownerGuid, event.actionId, event.spellId, event.encounterId);
+        return;
+    }
+    std::shared_ptr<PartyCoordinator> coordinator = m_legacyCoordinator.lock();
+    if (!coordinator || (event.encounterId &&
+        coordinator->GetEncounterId() != event.encounterId))
+        return;
+    coordinator->ReleaseReservation(ReservationType::Heal, event.targetGuid,
+        m_ownerGuid, event.actionId, event.spellId);
+}
+
+void ControlReservationTerminalListener::OnCoreSpellTerminal(
+    CoreSpellTerminalEvent const& event)
+{
+    if (!m_ownerGuid || !event.actionId || !event.targetGuid || !event.spellId)
+        return;
+    if (m_groupId)
+    {
+        ReleasePartyCoordinatorControlReservationsOnTerminal(
+            m_groupId, m_mapId, m_instanceId, event.targetGuid,
+            m_ownerGuid, event.actionId, event.spellId, event.encounterId);
+        return;
+    }
+    std::shared_ptr<PartyCoordinator> coordinator = m_legacyCoordinator.lock();
+    if (!coordinator || (event.encounterId &&
+        coordinator->GetEncounterId() != event.encounterId))
+        return;
+    coordinator->ReleaseReservation(ReservationType::CrowdControl,
+        event.targetGuid, m_ownerGuid, event.actionId, event.spellId);
+    coordinator->ReleaseReservation(ReservationType::Interrupt,
+        event.targetGuid, m_ownerGuid, event.actionId, event.spellId);
+    coordinator->ReleaseReservation(ReservationType::Dispel,
+        event.targetGuid, m_ownerGuid, event.actionId, event.spellId);
+}
+
+void ThreatReservationTerminalListener::OnCoreSpellTerminal(
+    CoreSpellTerminalEvent const& event)
+{
+    if (!m_ownerGuid || !event.actionId)
+        return;
+    if (m_groupId)
+    {
+        ReleasePartyCoordinatorThreatActionOnTerminal(
+            m_groupId, m_mapId, m_instanceId, event.actionId,
+            m_ownerGuid, event.encounterId);
+        return;
+    }
+    std::shared_ptr<PartyCoordinator> coordinator = m_legacyCoordinator.lock();
+    if (!coordinator)
+        return;
+    // Out-of-combat actions legitimately finish with encounterId=0.
+    if (event.encounterId && coordinator->GetEncounterId() != event.encounterId)
+        return;
+    coordinator->ReleaseThreatAction(event.actionId, m_ownerGuid);
 }
 
 PartyCoordinatorCommandAccess::PartyCoordinatorCommandAccess(

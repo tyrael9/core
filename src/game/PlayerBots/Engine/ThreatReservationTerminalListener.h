@@ -3,11 +3,12 @@
 
 #include "CoreSpellTerminalListener.h"
 #include "PartyCoordinatorTerminalDispatch.h"
-#include "PartyCoordinator.h"
 #include <memory>
 
 namespace PartyBotEngine
 {
+class PartyCoordinator;
+
 // Production listeners retain only exact shard identity. The legacy weak
 // Coordinator overload remains for standalone Core-backed simulator fixtures.
 class ThreatReservationTerminalListener final : public CoreSpellTerminalListener
@@ -39,28 +40,7 @@ public:
         m_legacyCoordinator = coordinator;
     }
 
-    void OnCoreSpellTerminal(CoreSpellTerminalEvent const& event) override
-    {
-        if (!m_ownerGuid || !event.actionId)
-            return;
-
-        if (m_groupId)
-        {
-            ReleasePartyCoordinatorThreatActionOnTerminal(
-                m_groupId, m_mapId, m_instanceId, event.actionId,
-                m_ownerGuid, event.encounterId);
-            return;
-        }
-
-        std::shared_ptr<PartyCoordinator> coordinator = m_legacyCoordinator.lock();
-        if (!coordinator)
-            return;
-        // Out-of-combat actions legitimately finish with encounterId=0.
-        if (event.encounterId && coordinator->GetEncounterId() != event.encounterId)
-            return;
-        coordinator->ReleaseThreatAction(event.actionId, m_ownerGuid);
-    }
-
+    void OnCoreSpellTerminal(CoreSpellTerminalEvent const& event) override;
 private:
     Guid m_ownerGuid = 0;
     std::uint32_t m_groupId = 0;

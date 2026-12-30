@@ -3,11 +3,12 @@
 
 #include "CoreSpellTerminalListener.h"
 #include "PartyCoordinatorTerminalDispatch.h"
-#include "PartyCoordinator.h"
 #include <memory>
 
 namespace PartyBotEngine
 {
+class PartyCoordinator;
+
 class HealReservationTerminalListener final : public CoreSpellTerminalListener
 {
 public:
@@ -37,27 +38,7 @@ public:
         m_legacyCoordinator = coordinator;
     }
 
-    void OnCoreSpellTerminal(CoreSpellTerminalEvent const& event) override
-    {
-        if (!m_ownerGuid || !event.actionId || !event.targetGuid || !event.spellId)
-            return;
-
-        if (m_groupId)
-        {
-            ReleasePartyCoordinatorHealReservationOnTerminal(
-                m_groupId, m_mapId, m_instanceId, event.targetGuid,
-                m_ownerGuid, event.actionId, event.spellId, event.encounterId);
-            return;
-        }
-
-        std::shared_ptr<PartyCoordinator> coordinator = m_legacyCoordinator.lock();
-        if (!coordinator || (event.encounterId &&
-            coordinator->GetEncounterId() != event.encounterId))
-            return;
-        coordinator->ReleaseReservation(ReservationType::Heal, event.targetGuid,
-            m_ownerGuid, event.actionId, event.spellId);
-    }
-
+    void OnCoreSpellTerminal(CoreSpellTerminalEvent const& event) override;
 private:
     Guid m_ownerGuid = 0;
     std::uint32_t m_groupId = 0;

@@ -25,11 +25,16 @@
 #include "Engine/PartyBotEngine.h"
 #include "Engine/BotBehaviorState.h"
 #include "Engine/CoreCommandRuntime.h"
-#include "Engine/ThreatReservationTerminalListener.h"
-#include "Engine/HealReservationTerminalListener.h"
-#include "Engine/ControlReservationTerminalListener.h"
 #include <map>
+#include <memory>
 #include <tuple>
+
+namespace PartyBotEngine
+{
+class ThreatReservationTerminalListener;
+class HealReservationTerminalListener;
+class ControlReservationTerminalListener;
+}
 
 class PartyBotAI : public CombatBotBaseAI, public PartyBotEngine::EngineActionObserver,
                    public PartyBotEngine::CoreCommandRuntime

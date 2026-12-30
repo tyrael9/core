@@ -3,11 +3,12 @@
 
 #include "CoreSpellTerminalListener.h"
 #include "PartyCoordinatorTerminalDispatch.h"
-#include "PartyCoordinator.h"
 #include <memory>
 
 namespace PartyBotEngine
 {
+class PartyCoordinator;
+
 // Control reservations are exclusive per target/type and action-scoped.
 // A Core Spell terminal releases only the exact action/spell rows.
 class ControlReservationTerminalListener final : public CoreSpellTerminalListener
@@ -39,31 +40,7 @@ public:
         m_legacyCoordinator = coordinator;
     }
 
-    void OnCoreSpellTerminal(CoreSpellTerminalEvent const& event) override
-    {
-        if (!m_ownerGuid || !event.actionId || !event.targetGuid || !event.spellId)
-            return;
-
-        if (m_groupId)
-        {
-            ReleasePartyCoordinatorControlReservationsOnTerminal(
-                m_groupId, m_mapId, m_instanceId, event.targetGuid,
-                m_ownerGuid, event.actionId, event.spellId, event.encounterId);
-            return;
-        }
-
-        std::shared_ptr<PartyCoordinator> coordinator = m_legacyCoordinator.lock();
-        if (!coordinator || (event.encounterId &&
-            coordinator->GetEncounterId() != event.encounterId))
-            return;
-        coordinator->ReleaseReservation(ReservationType::CrowdControl,
-            event.targetGuid, m_ownerGuid, event.actionId, event.spellId);
-        coordinator->ReleaseReservation(ReservationType::Interrupt,
-            event.targetGuid, m_ownerGuid, event.actionId, event.spellId);
-        coordinator->ReleaseReservation(ReservationType::Dispel,
-            event.targetGuid, m_ownerGuid, event.actionId, event.spellId);
-    }
-
+    void OnCoreSpellTerminal(CoreSpellTerminalEvent const& event) override;
 private:
     Guid m_ownerGuid = 0;
     std::uint32_t m_groupId = 0;

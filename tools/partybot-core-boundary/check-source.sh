@@ -9751,3 +9751,37 @@ if ! grep -Fq 'constexpr std::size_t MaxMapRuntimeObservers = 8;' "$map_runtime_
     exit 1
 fi
 echo "[CoreBoundary] PASS: generic MapRuntimeObserver is bounded, exception-isolated and regression-tested for continued delivery and overflow rejection."
+
+# Reservation listener public headers keep PartyCoordinator opaque. The legacy
+# weak-Coordinator simulator path is implemented out-of-line in PartyBotEngine.
+reservation_listener_headers=(
+    "$ROOT/src/game/PlayerBots/Engine/HealReservationTerminalListener.h"
+    "$ROOT/src/game/PlayerBots/Engine/ControlReservationTerminalListener.h"
+    "$ROOT/src/game/PlayerBots/Engine/ThreatReservationTerminalListener.h"
+)
+for listener_header in "${reservation_listener_headers[@]}"; do
+    if grep -Fq '#include "PartyCoordinator.h"' "$listener_header" ||
+       ! grep -Fq 'class PartyCoordinator;' "$listener_header" ||
+       ! grep -Fq 'void OnCoreSpellTerminal(CoreSpellTerminalEvent const& event) override;' "$listener_header"; then
+        echo "::error::Reservation listener headers must forward-declare PartyCoordinator and keep terminal callback bodies out-of-line."
+        exit 1
+    fi
+done
+partybot_ai_header="$ROOT/src/game/PlayerBots/PartyBotAI.h"
+partybot_ai_source="$ROOT/src/game/PlayerBots/PartyBotAI.cpp"
+partybot_engine_source="$ROOT/src/game/PlayerBots/Engine/PartyBotEngine.cpp"
+for listener in ThreatReservationTerminalListener HealReservationTerminalListener ControlReservationTerminalListener; do
+    if grep -Fq "#include \"Engine/${listener}.h\"" "$partybot_ai_header" ||
+       ! grep -Fq "#include \"Engine/${listener}.h\"" "$partybot_ai_source" ||
+       ! grep -Fq "${listener}::OnCoreSpellTerminal(" "$partybot_engine_source"; then
+        echo "::error::Concrete reservation listeners must be included by implementation files, not PartyBotAI.h."
+        exit 1
+    fi
+done
+if ! grep -Fq '#include "HealReservationTerminalListener.h"' "$partybot_engine_source" ||
+   ! grep -Fq '#include "ControlReservationTerminalListener.h"' "$partybot_engine_source" ||
+   ! grep -Fq '#include "ThreatReservationTerminalListener.h"' "$partybot_engine_source"; then
+    echo "::error::PartyBotEngine.cpp must own complete listener implementations."
+    exit 1
+fi
+echo "[CoreBoundary] PASS: reservation listener and PartyBotAI public headers no longer include PartyCoordinator.h; legacy simulator callbacks remain in Engine implementation."

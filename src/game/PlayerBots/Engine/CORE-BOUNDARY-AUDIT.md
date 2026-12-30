@@ -1004,7 +1004,7 @@ PR-safe [#52604300376](https://github.com/tyrael9/core/actions/runs/52604300376)
 
 **Acceptance boundary:** this accepts the full scalar WorldSessionPolicy capability replacement/withdrawal matrix and the named neutral fallback semantics only. It does not prove authenticated external TCP login, arbitrary network disconnect/reconnect, crash recovery or every Session/provider/Map teardown permutation. The 31 semantic CBA-0 touchpoints, residual Host-policy ownership audit and Architecture Gate remain OPEN. Combat feature tracks remain paused.
 
-**Current focus (§105):** §103's generic damage-observer isolation/capacity contract is Trusted-runtime and PR-safe accepted; §104's MapRuntimeObserver throw/overflow regression and source ratchet are source-integrated with CI pending. Continue the source-derived function-level CBA-0 inventory across the verified 42 changed `src/game` paths plus `src/mangosd/Master.cpp`, residual method-level Host-policy ownership and Engine-to-Core dependency review; do not reconstruct a 31-row semantic target. External TCP/reconnect/crash recovery, untested Session/Map teardown and the Architecture Gate remain OPEN.
+**Current focus (§106):** §103 passive damage-observer and §104 MapRuntimeObserver failure-isolation/capacity contracts are Trusted-runtime and PR-safe accepted; §3.4G Group lifetime generation is source-audited against the accepted primitive. §105 narrows three reservation terminal listener/Host public headers by moving legacy weak-Coordinator callbacks out-of-line; source and ratchet are integrated and CI is pending. Continue remaining function-level CBA-0 inventory, Host-policy ownership and Engine-to-Core dependency review. External TCP/reconnect/crash recovery, untested Session/Map teardown and the Architecture Gate remain OPEN.
 
 
 ### Temporary-control Session-owned observer routing (§93; Trusted-runtime and PR-safe build accepted)
@@ -1043,10 +1043,19 @@ The pure Core observer regression now registers a throwing observer before a nor
 This changes no production Core behavior, damage semantics, Bot policy or observer payload. It strengthens the tested contract of the optional generic observer only. Trusted push [#52692006209](https://github.com/tyrael9/core/actions/runs/52692006209) passed pure Engine tests, the Core Boundary ratchet, Linux ARM64 / Vanilla 5875 build and the private Core-backed simulator. Matching PR-safe [#52692012207](https://github.com/tyrael9/core/actions/runs/52692012207) passed public validation/build; its private fixture-backed simulator was skipped by policy. This accepts only the generic passive damage-observer failure-isolation/capacity contract, not any new damage behavior or Bot policy.
 
 
-## 104. 2026-12-30 PT — harden generic MapRuntimeObserver failure isolation and bounded capacity (source-integrated; CI pending)
+## 104. 2026-12-30 PT — harden generic MapRuntimeObserver failure isolation and bounded capacity (Trusted-runtime and PR-safe build accepted)
 
 The generic MapRuntimeObserver registry already uses eight atomic observer slots and isolates each callback with its own catch-all handler. Before this slice, the pure regression covered no-subscriber behavior, idempotent registration/unregistration and value delivery across Map, Spell, ItemUse and PointMovement events, but did not prove exception isolation or full-capacity rejection.
 
 The pure Core regression now registers a throwing Map observer before a normal observer, sends NotifyMapDestroying(), and requires the later subscriber to receive the same event. It then fills all eight slots, verifies duplicate registration remains idempotent, requires a ninth distinct observer to be rejected, verifies all eight admitted observers receive the event exactly once, and unregisters every test observer. The Core boundary ratchet requires the eight-slot constant, per-subscriber catch-all, both focused assertions and inclusion in the pure test runner.
 
-No production Map/Spell/ItemUse/PointMovement notification, callback ordering, payload, Map-thread ownership or Bot behavior changed. This is a regression/ratchet hardening of the existing optional observer contract only; Trusted Core-backed simulator and PR-safe validation are pending.
+No production Map/Spell/ItemUse/PointMovement notification, callback ordering, payload, Map-thread ownership or Bot behavior changed. This is a regression/ratchet hardening of the existing optional observer contract only. Trusted push [#52693951532](https://github.com/tyrael9/core/actions/runs/52693951532) and PR-safe [#52693959171](https://github.com/tyrael9/core/actions/runs/52693959171) both passed pure tests, Core Boundary ratchet, Configure and ARM64/Vanilla 5875 build; Trusted additionally passed the private Core-backed simulator (aggregate Runtime PASS).
+
+
+## 105. 2026-12-30 PT — make reservation terminal listener headers Coordinator-opaque (source-integrated; CI pending)
+
+The Threat, Heal and Control reservation terminal listener headers no longer include the full PartyCoordinator definition. They forward-declare the type and retain only scalar shard identity plus weak/shared pointer declarations required by the simulator compatibility path. Their legacy terminal callback bodies move to PartyBotEngine.cpp, which already includes PartyCoordinator.h for Engine-owned shard resolution.
+
+PartyBotAI.h no longer includes the three concrete listener headers; it forward-declares the listener types and stores shared_ptr handles. PartyBotAI.cpp includes the concrete headers at construction and shard-binding callsites. Production still constructs listeners from owner GUID and uses SetShard(Group, Map, Instance). The legacy SetCoordinator/weak_ptr fallback preserves its exact encounter validation and reservation release semantics.
+
+This is an include-graph refactor only. Spell terminal timing, Action/target/spell identity, reservation release, callback order and Bot lifecycle are unchanged. The new source ratchet protects the opaque headers and implementation ownership. Trusted and PR-safe CI are pending.

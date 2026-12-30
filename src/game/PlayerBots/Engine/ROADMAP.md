@@ -2053,8 +2053,15 @@ PartyBotAI.h no longer includes the three concrete listener headers; it forward-
 This is an include-graph refactor only. Spell terminal timing, Action/target/spell identity, reservation release, callback order and Bot lifecycle are unchanged. The source ratchet protects the opaque headers and implementation ownership. Trusted push [#52696225487](https://github.com/tyrael9/core/actions/runs/52696225487) passed the full ARM64/Vanilla 5875 build and Core-backed simulator; PR-safe [#52696232145](https://github.com/tyrael9/core/actions/runs/52696232145) passed public validation/build, skipping only the private simulator by policy.
 
 
-## 107. 2026-12-30 PT — remove unused ObjectAccessor include from the PartyBotAI public API (source-integrated; CI pending)
+## 107. 2026-12-30 PT — remove unused ObjectAccessor include from the PartyBotAI public API (Trusted-runtime and PR-safe build accepted)
 
-`PartyBotAI.h` uses `RaidTargetIcon` in its public method/member declarations, so `Group.h` is a required public dependency and remains included. The header has no `ObjectAccessor` declarations or inline uses; that unused Core header is removed from `PartyBotAI.h` and included explicitly by `PartyBotAI.cpp`, where ObjectAccessor APIs are used. This reduces transitive include fan-out without changing the public API or runtime behavior.
+`PartyBotAI.h` has no `ObjectAccessor` declaration or inline use, so its `ObjectAccessor.h` include is removed; `PartyBotAI.cpp` now includes that dependency directly. The first attempt also removed `Group.h` and correctly failed because `RaidTargetIcon` had no declaration in the public header; the follow-up retains the enum declaration and narrows the complete Group dependency in §108.
 
-The Core Boundary ratchet now requires `Group.h` to remain for `RaidTargetIcon`, rejects `ObjectAccessor.h` in `PartyBotAI.h`, and requires the explicit implementation include. Trusted and PR-safe validation are pending.
+Trusted push [#52784487192](https://github.com/tyrael9/core/actions/runs/52784487192) passed pure tests, Core Boundary ratchet, report collector, Configure, ARM64/Vanilla 5875 server+realm build and Core-backed simulator (aggregate Runtime PASS). PR-safe [#52784497843](https://github.com/tyrael9/core/actions/runs/52784497843) passed public tests, ratchet, Configure, ARM64/5875 build and harness syntax; private simulator was skipped by policy.
+
+
+## 108. 2026-12-30 PT — move the complete Group header behind the PartyBotAI implementation boundary (source-integrated; CI pending)
+
+`PartyBotAI.h` only exposes the `RaidTargetIcon` enum in a method signature and two vector members; it does not use the `Group` class or any inline Group API. The header now forward-declares `enum RaidTargetIcon : uint8` (matching the fixed underlying type in `Group.h`) and no longer includes the complete Group header. `PartyBotAI.cpp` explicitly includes `Group.h` for the concrete Group methods used by the implementation. The separate `ObjectAccessor.h` dependency remains implementation-local.
+
+The source ratchet requires the fixed-underlying enum forward declaration, prohibits both complete headers in the public Host header, and requires both explicit implementation includes. This is an include-graph-only refactor; no API signatures, callback timing, runtime behavior or lifecycle semantics change. Trusted and PR-safe validation are pending.

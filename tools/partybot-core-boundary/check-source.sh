@@ -9883,6 +9883,8 @@ partybot_engine_header="$ROOT/src/game/PlayerBots/Engine/PartyBotEngine.h"
 partybot_engine_source="$ROOT/src/game/PlayerBots/Engine/PartyBotEngine.cpp"
 partybot_engine_tests="$ROOT/src/game/PlayerBots/Engine/tests/PartyBotEngineTests.cpp"
 core_combat_simulator_source="$ROOT/src/game/PlayerBots/Engine/CoreCombatSimulator.cpp"
+shadow_strategy_source="$ROOT/src/game/PlayerBots/Engine/ShadowStrategies.cpp"
+production_strategy_source="$ROOT/src/game/PlayerBots/Engine/ProductionStrategies.cpp"
 if grep -Fq '#include "Multiplier.h"' "$partybot_engine_header" ||
    grep -Fq '#include "Strategy.h"' "$partybot_engine_header" ||
    ! grep -Fq 'class Multiplier;' "$partybot_engine_header" ||
@@ -9891,8 +9893,13 @@ if grep -Fq '#include "Multiplier.h"' "$partybot_engine_header" ||
    ! grep -Fq '#include "Strategy.h"' "$partybot_engine_source" ||
    ! grep -Fq '#include "Multiplier.h"' "$partybot_engine_tests" ||
    ! grep -Fq '#include "Strategy.h"' "$partybot_engine_tests" ||
-   ! grep -Fq '#include "PlayerBots/Engine/Strategy.h"' "$core_combat_simulator_source"; then
-    echo "::error::PartyBotEngine must forward-declare Strategy/Multiplier; each implementation consumer must include the complete type directly."
+   ! grep -Fq '#include "PlayerBots/Engine/Strategy.h"' "$core_combat_simulator_source" ||
+   ! grep -Fq '#include "PlayerBots/Engine/Trigger.h"' "$core_combat_simulator_source" ||
+   ! grep -Fq '#include "Strategy.h"' "$shadow_strategy_source" ||
+   ! grep -Fq '#include "Trigger.h"' "$shadow_strategy_source" ||
+   ! grep -Fq '#include "Strategy.h"' "$production_strategy_source" ||
+   ! grep -Fq '#include "Trigger.h"' "$production_strategy_source"; then
+    echo "::error::PartyBotEngine must forward-declare Strategy/Multiplier; each implementation consumer must directly include the complete Strategy and Trigger types it uses."
     exit 1
 fi
-echo "[CoreBoundary] PASS: PartyBotEngine public header keeps Strategy and Multiplier opaque; Engine, tests and simulator own required definitions."
+echo "[CoreBoundary] PASS: PartyBotEngine public header keeps Strategy and Multiplier opaque; Engine, tests and all concrete Strategy/Trigger consumers own required definitions."

@@ -8,6 +8,8 @@
 #include "StopFollowingAction.h"
 #include "StopFollowingUnsafeTrigger.h"
 #include "PartyBotEngine.h"
+#include "Strategy.h"
+#include "Trigger.h"
 #include <memory>
 namespace PartyBotEngine
 {

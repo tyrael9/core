@@ -1994,3 +1994,13 @@ The six generic WorldLifecycleService callbacks are now mapped to their exact Co
 The key frame invariant is verified against MapManager::Update(): start runs after delayed teleports but before Map worker fan-out; finish runs after continent/instance futures and worker joins, instance switching, delayed teleports and crash/unload processing. Host roster capture/publication is before Map workers; stale partition expiry follows publication; Group/Raid reduction and global arbitration execute once on the World thread after workers finish.
 
 This records source order and existing bounded Trusted/PR-safe evidence; it adds no runtime behavior. The six callbacks remain optional no-op-capable host notifications. CBA-0 and the Architecture Gate remain OPEN; feature work stays paused.
+
+
+## 100. 2026-12-30 PT — source-check the eight WorldSessionPolicy capabilities
+
+CORE-BOUNDARY-AUDIT.md §3.4D now maps all eight generic Session policy capabilities to their exact callers, provider implementations and no-provider defaults: save, keep-alive, socketless packet eligibility, ItemUse client-origin, character/account authorization, Race Change, Battleground rewards and Who List visibility. It also records the non-owning provider injection path from Master::Run through World::SetSessionPolicyProvider and World::AddSession_ into every admitted WorldSession.
+
+The main ownership findings are that PlayerBotMgr overrides only the Bot-specific policy decisions it actually owns; ItemUse-origin and Race Change deliberately inherit neutral base defaults. Socketless ChatBot packets are allowed only through the provider branch for registered ChatBots, while live non-Offline SessionOwned context has its own generic branch. Who List visibility is sampled into an async value task before dispatch; the worker consumes no policy provider or Session pointer. The exact registered non-Offline GUID/account test remains the only mismatch authorization exception.
+
+Existing acceptance is bounded to §§29–30, 86–88 and the Who List tests; no new runtime behavior is claimed. Authenticated external TCP/client login, arbitrary disconnect/reconnect, crash recovery and untested Session/Map teardown remain open. CBA-0 and the Architecture Gate remain OPEN; combat features remain paused.
+

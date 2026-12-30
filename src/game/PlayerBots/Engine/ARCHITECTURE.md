@@ -438,7 +438,7 @@ One Session retains the same generic SessionOwnedAIContext/AI while its optional
 
 Trusted [#52568385777](https://github.com/tyrael9/core/actions/runs/52568385777) passed pure Engine tests, the Core Boundary ratchet, Linux ARM64/Vanilla 5875 build and the full Core-backed simulator (`providerSwapMatrix=1`, `noPolicyContextDefaults=1`, `CoreMapLifecycle=1`, `passed=1 exitCode=0`, aggregate Runtime PASS). PR-safe [#52568395089](https://github.com/tyrael9/core/actions/runs/52568395089) passed public validation/build and skipped only the private simulator by policy. Generic CI Build was path-filter skipped, not failed.
 
-**Current focus (§98):** source-check detached MapRuntimeObserver producer events. CORE-BOUNDARY-AUDIT.md §3.4B now records 13 exact rows for Map lifecycle, PointMovement finalization, Spell prepare/finish, ItemUse dispatch/slot/child events and item/reagent mutation; the first seven PlayerAI callbacks remain in §3.4A. Next: WorldLifecycleService dispatch and MapManager frame timing, then continue across the verified 42+1 path register. The count correction remains in §96 and the Architecture Gate remains OPEN.
+**Current focus (§99):** source-check the six WorldLifecycleService callback dispatches and MapManager frame ordering, now recorded in CORE-BOUNDARY-AUDIT.md §3.4C. Start is before Map worker fan-out; Finish is after all worker futures/joins and transfer/unload work, with Group/Raid reduction once on the World thread. The 13 detached MapRuntimeObserver rows are in §3.4B and the seven PlayerAI callbacks in §3.4A. Continue through the verified 42+1 path register; the §96 count correction and OPEN Architecture Gate remain in force.
 
 **2026-12-29 Host inventory checkpoint:** the bounded review of all 47 C++ source/header files under `src/game/PlayerBots/` outside `Engine/` found no Host-side direct GroupRoster/MapMemberPartition/GroupRaid registry use. The only `PartyCoordinator&` Host API is the explicitly simulator-only legacy snapshot-builder overload; production uses the immutable Coordinator incarnation ID. See `CORE-BOUNDARY-AUDIT.md` §3.2. This does not close the method-level Host-policy audit.
 
@@ -487,3 +487,10 @@ The next source-level inventory slice covers detached MapRuntimeObserver and Wor
 CORE-BOUNDARY-AUDIT.md §3.4B records 13 producer dispatches with exact source locations and event order. The important separation is that generic Core only publishes copied identities and scalar outcomes; PartyBot Host observers re-resolve actors and validate Map/binding ownership; Engine owns ItemUse aggregates, action correlation and strategy policy. In particular, `OnPlayerItemUseChildFinished` is not the same event as `OnPlayerSpellFinished`, and per-actor `PlayerAI::OnDamageTaken` is not the Group-wide `PlayerDamageObserver` stream.
 
 This slice documents source ownership and existing test evidence only. It does not add new Core behavior or claim full lifecycle closure.
+
+
+### WorldLifecycleService frame-order hook slice (§99)
+
+CORE-BOUNDARY-AUDIT.md §3.4C records all six generic callbacks, exact source locations and the World/MapManager sequence. The important boundary is the Map-frame pair: pre-fan-out roster capture/publication on the World thread, Map-local facts on each Map owner thread, then post-join Group/Raid reduction/arbitration on the World thread. The lifecycle service remains optional, non-owning and default no-op; no World or Map pointer is passed to Host policy.
+
+This is a source-order and existing evidence audit, not new runtime behavior. Preserve the same ordering and worker join boundary.

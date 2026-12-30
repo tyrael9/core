@@ -1985,3 +1985,12 @@ The first 13 producer dispatch rows for the generic MapRuntimeObserver surface a
 The review preserves the core ownership rule: Core publishes values and never retains Bot state or decides whether an action is permitted; Host observers re-resolve actors, validate Map/binding identities and own correlation stores; Engine consumes detached facts and owns ItemUse aggregation/assignment policy. The six ItemUse observer methods remain separate from ordinary Spell Action prepare/terminal and from per-actor PlayerAI callbacks. Map destruction, Player removal, root Spell retention and PointMovement interruption remain distinct lifecycle edges.
 
 This is source inventory plus cross-check against existing bounded test records, not new code or blanket lifecycle acceptance. §§82–84 and §§90–95 retain their stated acceptance scopes; CBA-0 and the Architecture Gate remain OPEN. Next slice: WorldLifecycleService event dispatch and MapManager frame ordering, then the remaining current-tree file owners.
+
+
+## 99. 2026-12-30 PT — source-check WorldLifecycleService and MapManager frame-order hooks (6 callbacks)
+
+The six generic WorldLifecycleService callbacks are now mapped to their exact Core dispatch sites in CORE-BOUNDARY-AUDIT.md §3.4C. The ledger distinguishes config load, post-CharacterDatabaseCache data load, World update, Map-update start, Map-update finish and shutdown. It records the PlayerBotMgr adapter/current owner and the value-only/no-World-pointer boundary.
+
+The key frame invariant is verified against MapManager::Update(): start runs after delayed teleports but before Map worker fan-out; finish runs after continent/instance futures and worker joins, instance switching, delayed teleports and crash/unload processing. Host roster capture/publication is before Map workers; stale partition expiry follows publication; Group/Raid reduction and global arbitration execute once on the World thread after workers finish.
+
+This records source order and existing bounded Trusted/PR-safe evidence; it adds no runtime behavior. The six callbacks remain optional no-op-capable host notifications. CBA-0 and the Architecture Gate remain OPEN; feature work stays paused.

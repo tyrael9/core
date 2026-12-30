@@ -2060,8 +2060,15 @@ This is an include-graph refactor only. Spell terminal timing, Action/target/spe
 Trusted push [#52784487192](https://github.com/tyrael9/core/actions/runs/52784487192) passed pure tests, Core Boundary ratchet, report collector, Configure, ARM64/Vanilla 5875 server+realm build and Core-backed simulator (aggregate Runtime PASS). PR-safe [#52784497843](https://github.com/tyrael9/core/actions/runs/52784497843) passed public tests, ratchet, Configure, ARM64/5875 build and harness syntax; private simulator was skipped by policy.
 
 
-## 108. 2026-12-30 PT — move the complete Group header behind the PartyBotAI implementation boundary (source-integrated; CI pending)
+## 108. 2026-12-30 PT — move the complete Group header behind the PartyBotAI implementation boundary (Trusted-runtime and PR-safe build accepted)
 
 `PartyBotAI.h` only exposes the `RaidTargetIcon` enum in a method signature and two vector members; it does not use the `Group` class or any inline Group API. The header now forward-declares `enum RaidTargetIcon : uint8` (matching the fixed underlying type in `Group.h`) and no longer includes the complete Group header. `PartyBotAI.cpp` explicitly includes `Group.h` for the concrete Group methods used by the implementation. The separate `ObjectAccessor.h` dependency remains implementation-local.
 
-The source ratchet requires the fixed-underlying enum forward declaration, prohibits both complete headers in the public Host header, and requires both explicit implementation includes. This is an include-graph-only refactor; no API signatures, callback timing, runtime behavior or lifecycle semantics change. Trusted and PR-safe validation are pending.
+The source ratchet requires the fixed-underlying enum forward declaration, prohibits both complete headers in the public Host header, and requires both explicit implementation includes. This is an include-graph-only refactor; no API signatures, callback timing, runtime behavior or lifecycle semantics change. Trusted push [#52788603474](https://github.com/tyrael9/core/actions/runs/52788603474) passed pure Engine tests, the Core Boundary ratchet, report collector, Configure, Linux ARM64 / Vanilla 5875 server+realm build and the Core-backed simulator (aggregate Runtime PASS). PR-safe [#52788614658](https://github.com/tyrael9/core/actions/runs/52788614658) passed public validation/build and skipped only private fixture-secret/runtime steps by policy. Generic CI Build was path-filter skipped, not failed.
+
+
+## 109. 2026-12-30 PT — move the PlayerAI dependency out of the PartyBotAI public header (source-integrated; CI pending)
+
+`PartyBotAI.h` does not declare, derive from or otherwise use `PlayerAI`; its only direct include of `AI/PlayerAI.h` existed for the implementation-only `PlayerAI*` parameter and cast in the anonymous-namespace `RunOwnerHealCorePreflight()` helper in `PartyBotAI.cpp`. The include is now moved to `PartyBotAI.cpp`, next to the helper that needs the complete type.
+
+The source ratchet now rejects `AI/PlayerAI.h` in `PartyBotAI.h` and requires the explicit include in `PartyBotAI.cpp`. This is a translation-unit dependency cleanup only: the helper, runtime preflight, admission result, simulator diagnostics and all Bot behavior are unchanged. Trusted and PR-safe validation are pending.

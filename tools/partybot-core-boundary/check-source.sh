@@ -9770,16 +9770,18 @@ done
 partybot_ai_header="$ROOT/src/game/PlayerBots/PartyBotAI.h"
 partybot_ai_source="$ROOT/src/game/PlayerBots/PartyBotAI.cpp"
 partybot_engine_source="$ROOT/src/game/PlayerBots/Engine/PartyBotEngine.cpp"
-if grep -Fq '#include "Group.h"' "$partybot_ai_header" ||
+if grep -Fq '#include "AI/PlayerAI.h"' "$partybot_ai_header" ||
+   grep -Fq '#include "Group.h"' "$partybot_ai_header" ||
    grep -Fq '#include "ObjectAccessor.h"' "$partybot_ai_header" ||
    ! grep -Fq 'enum RaidTargetIcon : uint8;' "$partybot_ai_header" ||
+   ! grep -Fq '#include "AI/PlayerAI.h"' "$partybot_ai_source" ||
    ! grep -Fq '#include "Group.h"' "$partybot_ai_source" ||
    ! grep -Fq '#include "ObjectAccessor.h"' "$partybot_ai_source" ||
    ! grep -Fq 'enum RaidTargetIcon : uint8' "$ROOT/src/game/Group/Group.h"; then
-    echo "::error::PartyBotAI.h must forward-declare RaidTargetIcon and keep complete Group/ObjectAccessor headers in PartyBotAI.cpp."
+    echo "::error::PartyBotAI.h must keep PlayerAI/Group/ObjectAccessor implementation dependencies local to PartyBotAI.cpp and forward-declare RaidTargetIcon."
     exit 1
 fi
-echo "[CoreBoundary] PASS: PartyBotAI public header keeps Group opaque via a fixed-underlying RaidTargetIcon declaration; concrete headers are implementation-local."
+echo "[CoreBoundary] PASS: PartyBotAI public header keeps PlayerAI, Group and ObjectAccessor implementation dependencies local; RaidTargetIcon remains forward-declared.
 for listener in ThreatReservationTerminalListener HealReservationTerminalListener ControlReservationTerminalListener; do
     if grep -Fq "#include \"Engine/${listener}.h\"" "$partybot_ai_header" ||
        ! grep -Fq "#include \"Engine/${listener}.h\"" "$partybot_ai_source" ||

@@ -18,7 +18,6 @@
 #define MANGOS_PARTYBOTAI_H
 
 #include "CombatBotBaseAI.h"
-#include "AI/PlayerAI.h"
 #include "Engine/DecisionTrace.h"
 #include "Engine/PartyBotEngine.h"
 #include "Engine/BotBehaviorState.h"

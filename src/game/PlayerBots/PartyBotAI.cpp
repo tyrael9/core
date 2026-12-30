@@ -15,6 +15,7 @@
 */
 
 #include "PartyBotAI.h"
+#include "AI/PlayerAI.h"
 #include "Group.h"
 #include "ObjectAccessor.h"
 #include "Engine/ThreatReservationTerminalListener.h"

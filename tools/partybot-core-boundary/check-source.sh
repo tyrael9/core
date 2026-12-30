@@ -9785,3 +9785,15 @@ if ! grep -Fq '#include "HealReservationTerminalListener.h"' "$partybot_engine_s
     exit 1
 fi
 echo "[CoreBoundary] PASS: reservation listener and PartyBotAI public headers no longer include PartyCoordinator.h; legacy simulator callbacks remain in Engine implementation."
+
+# CoreCombatSimulator is a separate implementation consumer of all three
+# reservation listener concrete types; PartyBotAI.h intentionally only
+# forward-declares them, so the simulator must include what it constructs.
+core_combat_simulator_source="$ROOT/src/game/PlayerBots/Engine/CoreCombatSimulator.cpp"
+for listener in HealReservationTerminalListener ControlReservationTerminalListener ThreatReservationTerminalListener; do
+    if ! grep -Fq "#include \"PlayerBots/Engine/${listener}.h\"" "$core_combat_simulator_source"; then
+        echo "::error::CoreCombatSimulator must explicitly include the concrete listener type it constructs: ${listener}."
+        exit 1
+    fi
+done
+echo "[CoreBoundary] PASS: CoreCombatSimulator explicitly includes each concrete reservation listener it constructs."

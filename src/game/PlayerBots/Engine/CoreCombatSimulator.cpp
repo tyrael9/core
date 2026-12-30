@@ -80,6 +80,7 @@
 #include "PlayerBots/Engine/PriestDirectHealAction.h"
 #include "PlayerBots/Engine/PriestSmiteDirectDamageAction.h"
 #include "PlayerBots/Engine/MagePolymorphCrowdControlAction.h"
+#include "PlayerBots/Engine/HealReservationTerminalListener.h"
 #include "PlayerBots/Engine/ControlReservationTerminalListener.h"
 #include "PlayerBots/Engine/ThreatReservationTerminalListener.h"
 #include "PlayerBots/Engine/DirectHealImpactContract.h"

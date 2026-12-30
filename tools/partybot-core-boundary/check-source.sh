@@ -9048,7 +9048,8 @@ decision_context_engine_header="$ROOT/src/game/PlayerBots/Engine/PartyBotEngine.
 decision_context_tests="$ROOT/src/game/PlayerBots/Engine/tests/PartyBotEngineTests.cpp"
 decision_context_block="$(sed -n '/^struct DecisionContext {/,/^};/p' "$decision_context_header")"
 if ! grep -Fq '#include "PartyCoordinatorEncounterView.h"' "$decision_context_header" ||
-   ! grep -Fq '#include "PartyCoordinatorEncounterView.h"' "$decision_context_engine_header" ||
+   grep -Fq '#include "PartyCoordinatorEncounterView.h"' "$decision_context_engine_header" ||
+   ! grep -Fq 'struct PartyCoordinatorEncounterView;' "$decision_context_engine_header" ||
    ! grep -Fq 'struct PartyCoordinatorEncounterView' "$ROOT/src/game/PlayerBots/Engine/PartyCoordinatorEncounterView.h" ||
    ! grep -Fq 'bool active = false;' "$ROOT/src/game/PlayerBots/Engine/PartyCoordinatorEncounterView.h" ||
    ! grep -Fq 'PartyCoordinatorEncounterView encounter;' <<<"$decision_context_block" ||

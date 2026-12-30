@@ -3,7 +3,9 @@
 
 #include "ActionQueue.h"
 #include "ActionContinuation.h"
-#include "ActionResultListener.h"
+#include "ActionResultEvent.h"
+#include "CoreSpellTerminalEvent.h"
+#include "PointMovementTerminalEvent.h"
 #include "ItemUseAggregate.h"
 #include <algorithm>
 #include <cstddef>

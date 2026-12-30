@@ -1,5 +1,8 @@
 #include "PartyBotEngine.h"
 #include "ItemUseTerminalListener.h"
+#include "ActionResultListener.h"
+#include "CoreSpellTerminalListener.h"
+#include "PointMovementTerminalListener.h"
 #include "Multiplier.h"
 #include "Strategy.h"
 #include "PartyCoordinatorTerminalDispatch.h"

@@ -1,9 +1,9 @@
 #ifndef MANGOS_PARTYBOT_PARTYBOT_ENGINE_H
 #define MANGOS_PARTYBOT_PARTYBOT_ENGINE_H
 #include "Action.h"
-#include "ActionResultListener.h"
-#include "CoreSpellTerminalListener.h"
-#include "PointMovementTerminalListener.h"
+#include "ActionResultEvent.h"
+#include "CoreSpellTerminalEvent.h"
+#include "PointMovementTerminalEvent.h"
 #include "ItemUseAggregate.h"
 #include "ActionContinuationQueue.h"
 #include "ActionQueue.h"
@@ -17,6 +17,9 @@ namespace PartyBotEngine {
 class Multiplier;
 class PartyCoordinator;
 class Strategy;
+class ActionResultListener;
+class CoreSpellTerminalListener;
+class PointMovementTerminalListener;
 class ItemUseTerminalListener;
 class PartyCoordinatorLease;
 struct PartyCoordinatorEncounterView;

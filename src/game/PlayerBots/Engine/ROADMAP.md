@@ -1976,3 +1976,12 @@ The first exact function-level CBA-0 hook slice is recorded in CORE-BOUNDARY-AUD
 Important classification corrections: `OnDamageTaken` is a per-actor callback and remains distinct from the Group-wide passive `PlayerDamageObserver`; `OnServerShutdown` is dispatched by the PlayerBotMgr Host through generic WorldLifecycleService ordering, not directly by generic Core. All seven remain narrow Keep dispositions; they do not authorize Core policy decisions or move Host tactical policy into generic Core.
 
 The historic checklist’s “31” count remains retired as a semantic inventory; §96 documents the tree discrepancy and §3.1B records the verified 42+1 current path inventory. The next source-check slice is the detached `MapRuntimeObserver` family—Map-update/destroy/removal, Spell prepare/finish, six ItemUse events and PointMovement terminal callbacks—plus WorldLifecycleService frame callbacks. CBA-0 and the Architecture Gate remain OPEN; combat feature work remains paused.
+
+
+## 98. 2026-12-30 PT — source-check detached MapRuntimeObserver producer hooks (first 13 dispatch rows)
+
+The first 13 producer dispatch rows for the generic MapRuntimeObserver surface are now recorded in CORE-BOUNDARY-AUDIT.md §3.4B: Map update/destroy/Player removal, PointMovement finalization, Spell prepare/finish, five Player::CastItemUseSpell dispatch/slot events, ItemUse child finish, cast-item mutations and reagent mutations. Each row records the actual producer function, exact call site, event order, copied facts, current Host consumer and bounded validation evidence.
+
+The review preserves the core ownership rule: Core publishes values and never retains Bot state or decides whether an action is permitted; Host observers re-resolve actors, validate Map/binding identities and own correlation stores; Engine consumes detached facts and owns ItemUse aggregation/assignment policy. The six ItemUse observer methods remain separate from ordinary Spell Action prepare/terminal and from per-actor PlayerAI callbacks. Map destruction, Player removal, root Spell retention and PointMovement interruption remain distinct lifecycle edges.
+
+This is source inventory plus cross-check against existing bounded test records, not new code or blanket lifecycle acceptance. §§82–84 and §§90–95 retain their stated acceptance scopes; CBA-0 and the Architecture Gate remain OPEN. Next slice: WorldLifecycleService event dispatch and MapManager frame ordering, then the remaining current-tree file owners.

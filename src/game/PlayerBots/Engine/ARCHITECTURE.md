@@ -438,7 +438,7 @@ One Session retains the same generic SessionOwnedAIContext/AI while its optional
 
 Trusted [#52568385777](https://github.com/tyrael9/core/actions/runs/52568385777) passed pure Engine tests, the Core Boundary ratchet, Linux ARM64/Vanilla 5875 build and the full Core-backed simulator (`providerSwapMatrix=1`, `noPolicyContextDefaults=1`, `CoreMapLifecycle=1`, `passed=1 exitCode=0`, aggregate Runtime PASS). PR-safe [#52568395089](https://github.com/tyrael9/core/actions/runs/52568395089) passed public validation/build and skipped only the private simulator by policy. Generic CI Build was path-filter skipped, not failed.
 
-**Current focus (§100):** source-check all eight WorldSessionPolicy capabilities, now recorded in CORE-BOUNDARY-AUDIT.md §3.4D with exact consumers, default/no-provider behavior, PlayerBotMgr overrides and async snapshot rules. Preserve the non-owning process-lifetime provider injection and A→B→A→null lifetime fence. The earlier seven PlayerAI hooks, 13 MapRuntimeObserver producers and six WorldLifecycle callbacks remain in §§3.4A–C. Authenticated external TCP login, arbitrary reconnect and crash recovery remain open; Architecture Gate remains OPEN.
+**Current focus (§101):** source-check the generic SpellHandler ItemUse packet adapter and Player::CastItemUseSpell fan-out, recorded in CORE-BOUNDARY-AUDIT.md §3.4E. Preserve exact packet metadata forwarding, Bot-free protocol validation and Vanilla all-ON_USE prototype-slot execution in Core. The 8 SessionPolicy capabilities are recorded in §3.4D. Continue the remaining 42+1 path functions and Host policy review; external TCP/reconnect/crash recovery and Architecture Gate remain OPEN.
 
 **2026-12-29 Host inventory checkpoint:** the bounded review of all 47 C++ source/header files under `src/game/PlayerBots/` outside `Engine/` found no Host-side direct GroupRoster/MapMemberPartition/GroupRaid registry use. The only `PartyCoordinator&` Host API is the explicitly simulator-only legacy snapshot-builder overload; production uses the immutable Coordinator incarnation ID. See `CORE-BOUNDARY-AUDIT.md` §3.2. This does not close the method-level Host-policy audit.
 
@@ -501,3 +501,9 @@ This is a source-order and existing evidence audit, not new runtime behavior. Pr
 CORE-BOUNDARY-AUDIT.md §3.4D records all eight policy methods and their exact generic consumers. The provider is injected once by the World composition root but may be replaced/detached while every provider outlives the attached Session; the no-provider defaults are explicit. Keep Bot identity and Manager registry access out of generic Player, WorldSession, Handler and Battleground code. Keep the Who List worker on a copied scalar and never re-enter the provider from async work.
 
 This accepts no new behavior. It records existing bounded evidence while leaving external network login/reconnect/crash-recovery and broader Session/Map teardown gates open.
+
+### SpellHandler ItemUse protocol adapter slice (§101)
+
+CORE-BOUNDARY-AUDIT.md §3.4E separates generic packet validation from Core item execution. The packet's bagIndex/slot/spellSlot tuple is validated and forwarded unchanged; Player::CastItemUseSpell preserves the Vanilla all-ON_USE fan-out and first-child trigger behavior. The selected client slot is provenance, not a server-side single-child command. No Bot or Engine policy is permitted in SpellHandler.
+
+This is a source-level clarification backed by §24 and §82 Trusted evidence; it changes no packet or gameplay behavior.

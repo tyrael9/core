@@ -2003,3 +2003,11 @@ CORE-BOUNDARY-AUDIT.md §3.4D now maps all eight generic Session policy capabili
 The main ownership findings are that PlayerBotMgr overrides only the Bot-specific policy decisions it actually owns; ItemUse-origin and Race Change deliberately inherit neutral base defaults. Socketless ChatBot packets are allowed only through the provider branch for registered ChatBots, while live non-Offline SessionOwned context has its own generic branch. Who List visibility is sampled into an async value task before dispatch; the worker consumes no policy provider or Session pointer. The exact registered non-Offline GUID/account test remains the only mismatch authorization exception.
 
 Existing acceptance is bounded to §§29–30, 86–88 and the Who List tests; no new runtime behavior is claimed. Authenticated external TCP/client login, arbitrary disconnect/reconnect, crash recovery and untested Session/Map teardown remain open. CBA-0 and the Architecture Gate remain OPEN; combat features remain paused.
+
+## 101. 2026-12-30 PT — source-check SpellHandler ItemUse protocol adapter and Core fan-out
+
+CORE-BOUNDARY-AUDIT.md §3.4E records the exact generic HandleUseItemOpcode validation sequence and the unchanged bag/slot/spellSlot metadata forwarded to Player::CastItemUseSpell(). The protocol adapter remains Bot/Engine-free. Player::CastItemUseSpell() remains the owner of Vanilla's all-ON_USE prototype-slot fan-out, skipped-slot reporting, first-child non-triggered / later-child triggered semantics, child Spell construction and ordinary Spell::prepare() lifecycle.
+
+The requested spell slot is preserved as client-origin/dispatch provenance; it is not a server-side selector that narrows the historical fan-out to a single child. Host observers correlate detached values and Engine owns aggregate ItemUse interpretation. Existing §24/#51517340041/#51517348206 and §82/#52483282008 evidence covers the named adapter and lifecycle scope; §94–95 additionally cover temporary-control continuation routing.
+
+This is a source/ownership clarification, not a gameplay change. CBA-0 and the Architecture Gate remain OPEN; residual Host-policy and remaining current-tree function inventory stay active.

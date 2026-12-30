@@ -5,7 +5,6 @@
 #include "CoreSpellTerminalListener.h"
 #include "PointMovementTerminalListener.h"
 #include "ItemUseAggregate.h"
-#include "ItemUseTerminalListener.h"
 #include "ActionContinuationQueue.h"
 #include "ActionQueue.h"
 #include "TriggerScheduler.h"
@@ -18,6 +17,7 @@ namespace PartyBotEngine {
 class Multiplier;
 class PartyCoordinator;
 class Strategy;
+class ItemUseTerminalListener;
 class PartyCoordinatorLease;
 struct PartyCoordinatorEncounterView;
 struct PartySnapshot;

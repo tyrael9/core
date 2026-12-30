@@ -9903,3 +9903,22 @@ if grep -Fq '#include "Multiplier.h"' "$partybot_engine_header" ||
     exit 1
 fi
 echo "[CoreBoundary] PASS: PartyBotEngine public header keeps Strategy and Multiplier opaque; Engine, tests and all concrete Strategy/Trigger consumers own required definitions."
+
+
+# The Engine interface stores ItemUseTerminalListener behind shared_ptr only.
+# ActionContinuationQueue consumes the detached terminal event value, not the
+# listener interface; only implementation/tests own the concrete listener type.
+partybot_engine_header="$ROOT/src/game/PlayerBots/Engine/PartyBotEngine.h"
+partybot_engine_source="$ROOT/src/game/PlayerBots/Engine/PartyBotEngine.cpp"
+partybot_engine_tests="$ROOT/src/game/PlayerBots/Engine/tests/PartyBotEngineTests.cpp"
+action_continuation_queue="$ROOT/src/game/PlayerBots/Engine/ActionContinuationQueue.h"
+if grep -Fq '#include "ItemUseTerminalListener.h"' "$partybot_engine_header" ||
+   ! grep -Fq 'class ItemUseTerminalListener;' "$partybot_engine_header" ||
+   ! grep -Fq '#include "ItemUseTerminalListener.h"' "$partybot_engine_source" ||
+   ! grep -Fq '#include "ItemUseTerminalListener.h"' "$partybot_engine_tests" ||
+   grep -Fq '#include "ItemUseTerminalListener.h"' "$action_continuation_queue" ||
+   ! grep -Fq '#include "ItemUseAggregate.h"' "$action_continuation_queue"; then
+    echo "::error::ItemUseTerminalListener must remain opaque in PartyBotEngine.h and out of ActionContinuationQueue; direct consumers own its definition and the queue owns ItemUseAggregate."
+    exit 1
+fi
+echo "[CoreBoundary] PASS: ItemUse terminal listener interface is implementation/test-local; ActionContinuationQueue depends only on the aggregate event contract."

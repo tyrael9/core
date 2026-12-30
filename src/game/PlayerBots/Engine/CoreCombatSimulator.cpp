@@ -102,6 +102,7 @@
 #include "IO/Networking/SocketDescriptor.h"
 #include "AI/PlayerAI.h"
 #include "PlayerBots/PartyBotAI.h"
+#include "PlayerBots/PartyBotItemUseCorrelationStore.h"
 #include "PlayerBots/PlayerBotAI.h"
 #include "PlayerBots/PartyBotSpellActionCorrelationStore.h"
 #include "PlayerBots/PartyBotMapObserver.h"
@@ -44007,6 +44008,249 @@ bool RunEngineCorePlayerSpellHealSmokeTest(Map& map)
         sLog.Out(LOG_BASIC, LOG_LVL_MINIMAL,
             "[PartyBotSimulator] PASS: charm-style temporary Player control routed the interrupted PointMovement terminal to the retained Session-owned PartyBotAI, cleared its exact pending request, and restored that AI before Session retirement.");
 
+    // F39f: pre-control ItemUse/Spell transactions must finish on the retained Session AI.
+    WorldSession f39fSession(730042u, nullptr, SEC_PLAYER, 0, LOCALE_enUS);
+    float const f39fX = healer->GetPositionX() + 30.0f;
+    float const f39fY = healer->GetPositionY() + 7.0f;
+    float const f39fZ = healer->GetPositionZ();
+    std::shared_ptr<PartyBotAI> f39fAI(new PartyBotAI(
+        healer, map.GetId(), map.GetInstanceId(), f39fX, f39fY,
+        f39fZ, healer->GetOrientation()));
+    std::shared_ptr<SimulatorPartyBotSessionOwnedContext> f39fContext(
+        new SimulatorPartyBotSessionOwnedContext(f39fAI.get()));
+    f39fSession.SetSessionOwnedContext(f39fContext);
+    Player* f39fPlayer = nullptr;
+    bool const f39fPlayerCreated = CreateSimulatorPlayer(
+        map, 1u, f39fSession, f39fPlayer, f39fX, f39fY, f39fZ, CLASS_PRIEST, 0u);
+    ObjectGuid const f39fGuid = f39fPlayer
+        ? f39fPlayer->GetObjectGuid() : ObjectGuid();
+    bool const f39fAIInstalled = f39fPlayerCreated &&
+        f39fPlayer->AI() == f39fAI.get() &&
+        f39fSession.GetSessionOwnedAI() == f39fAI.get() &&
+        f39fAI->me == f39fPlayer;
+    if (f39fAIInstalled)
+        f39fAI->m_updateTimer.Reset(600000);
+
+    class F39fItemCapture final : public PartyBotEngine::ItemUseTerminalListener
+    {
+    public:
+        void OnItemUseTerminal(PartyBotEngine::ItemUseTerminalEvent const& event) override
+        {
+            events.push_back(event);
+        }
+        std::vector<PartyBotEngine::ItemUseTerminalEvent> events;
+    };
+    std::shared_ptr<F39fItemCapture> f39fItems(new F39fItemCapture());
+    std::shared_ptr<CaptureCoreSpellTerminalListener> f39fSpells(
+        new CaptureCoreSpellTerminalListener());
+    bool const f39fItemListener = f39fAIInstalled &&
+        f39fAI->m_partyBotEngine.AddItemUseTerminalListener(f39fItems);
+    bool const f39fSpellListener = f39fAIInstalled &&
+        f39fAI->m_partyBotEngine.AddCoreSpellTerminalListener(f39fSpells);
+
+    CoreRuntime::ItemUseDispatchId const f39fDispatch(NextCoreRuntimeIdentityGeneration());
+    CoreRuntime::ItemUseDispatchId const f39fNewDispatch(NextCoreRuntimeIdentityGeneration());
+    CoreRuntime::SpellRuntimeId const f39fChild(NextCoreRuntimeIdentityGeneration());
+    CoreRuntime::SpellRuntimeId const f39fSpell(NextCoreRuntimeIdentityGeneration());
+    CoreRuntime::SpellRuntimeId const f39fNewSpell(NextCoreRuntimeIdentityGeneration());
+    std::uint32_t const f39fSpellId = 585u;
+    std::uint64_t const f39fItemGuid = f39fGuid.GetRawValue() + 0x39f00u;
+    std::uint32_t const f39fEntry = 118u;
+
+    bool f39fDispatchStarted = false;
+    PartyBotHost::ItemUseDispatchCorrelation f39fDispatchValue;
+    if (f39fAIInstalled && f39fItemListener && f39fDispatch && f39fChild)
+    {
+        NotifyPlayerItemUseStarted(f39fGuid.GetRawValue(), f39fDispatch,
+            f39fItemGuid, f39fEntry, 1u, 0u, 0u, 0u);
+        f39fDispatchStarted = PartyBotHost::CopyPartyBotItemUseDispatchCorrelation(
+            f39fDispatch, f39fDispatchValue) &&
+            f39fDispatchValue.actorGuid == f39fGuid.GetRawValue() &&
+            f39fDispatchValue.mapId == map.GetId() &&
+            f39fDispatchValue.mapLifetimeGeneration == map.GetLifetimeGeneration() &&
+            f39fAI->m_partyBotEngine.GetPendingItemUseCount() == 1u;
+    }
+
+    std::uint64_t const f39fAction = 0xF39F001u;
+    std::uint64_t const f39fEncounter = 0xF39F002u;
+    if (f39fAIInstalled && f39fSpellListener && f39fSpell)
+    {
+        f39fAI->m_activeEngineActionId = f39fAction;
+        f39fAI->m_activeEngineActionEncounterId = f39fEncounter;
+        f39fAI->m_activeEngineActionTargetGuid = f39fGuid.GetRawValue();
+        f39fAI->m_activeEngineActionSpellId = f39fSpellId;
+        f39fAI->m_activeEngineActionSpellBound = false;
+        PlayerSpellPreparingObservation preparing;
+        preparing.spellRuntimeId = f39fSpell;
+        preparing.actorGuid = f39fGuid.GetRawValue();
+        preparing.mapId = map.GetId();
+        preparing.instanceId = map.GetInstanceId();
+        preparing.mapLifetimeGeneration = map.GetLifetimeGeneration();
+        preparing.spellId = f39fSpellId;
+        preparing.targetGuid = f39fGuid.GetRawValue();
+        NotifyPlayerSpellPreparing(preparing);
+    }
+    PartyBotEngine::SpellActionCorrelation f39fSpellValue;
+    bool const f39fSpellPrepared =
+        PartyBotHost::CopyPartyBotSpellActionCorrelationValue(f39fSpell, f39fSpellValue) &&
+        f39fSpellValue.actionId == f39fAction &&
+        f39fSpellValue.encounterId == f39fEncounter &&
+        f39fSpellValue.engineAction;
+
+    if (f39fPlayerCreated)
+    {
+        f39fPlayer->SetControlledBy(healer);
+        f39fPlayer->UpdateControl();
+        f39fPlayer->GetMotionMaster()->MoveFollow(healer, 1.0f, 0.0f);
+    }
+    bool const f39fControlActive = f39fPlayerCreated &&
+        dynamic_cast<PlayerControlledAI*>(f39fPlayer->AI()) != nullptr &&
+        f39fSession.GetSessionOwnedAI() == f39fAI.get() && f39fAI->me == f39fPlayer;
+
+    if (f39fControlActive)
+    {
+        // These new starts must not attach to the sidelined Session-owned Bot.
+        NotifyPlayerItemUseStarted(f39fGuid.GetRawValue(), f39fNewDispatch,
+            f39fItemGuid + 1u, f39fEntry, 1u, 0u, 1u, 0u);
+        f39fAI->m_activeEngineActionSpellBound = false;
+        PlayerSpellPreparingObservation newPreparing;
+        newPreparing.spellRuntimeId = f39fNewSpell;
+        newPreparing.actorGuid = f39fGuid.GetRawValue();
+        newPreparing.mapId = map.GetId();
+        newPreparing.instanceId = map.GetInstanceId();
+        newPreparing.mapLifetimeGeneration = map.GetLifetimeGeneration();
+        newPreparing.spellId = f39fSpellId;
+        newPreparing.targetGuid = f39fGuid.GetRawValue();
+        NotifyPlayerSpellPreparing(newPreparing);
+    }
+    PartyBotHost::ItemUseDispatchCorrelation unexpectedDispatch;
+    PartyBotEngine::SpellActionCorrelation unexpectedSpell;
+    bool const f39fNewItemRejected = f39fControlActive &&
+        !PartyBotHost::CopyPartyBotItemUseDispatchCorrelation(
+            f39fNewDispatch, unexpectedDispatch) &&
+        f39fAI->m_partyBotEngine.GetPendingItemUseCount() == 1u;
+    bool const f39fNewSpellRejected = f39fControlActive &&
+        !PartyBotHost::CopyPartyBotSpellActionCorrelationValue(
+            f39fNewSpell, unexpectedSpell) &&
+        !f39fAI->m_activeEngineActionSpellBound;
+
+    bool f39fChildPrepared = false;
+    PartyBotHost::ItemUseChildCorrelation childValue;
+    if (f39fControlActive && f39fDispatchStarted)
+    {
+        NotifyPlayerItemUseChildPreparing(f39fGuid.GetRawValue(), f39fDispatch,
+            f39fChild, 0u, f39fSpellId, false);
+        f39fChildPrepared = PartyBotHost::CopyPartyBotItemUseChildCorrelation(
+            f39fChild, childValue) &&
+            childValue.actorGuid == f39fGuid.GetRawValue() &&
+            childValue.itemUseId == f39fDispatchValue.itemUseId &&
+            childValue.mapBindingGeneration == f39fPlayer->GetMapBindingGeneration();
+        if (f39fChildPrepared)
+        {
+            NotifyPlayerItemUseDispatchFinished(f39fGuid.GetRawValue(), f39fDispatch);
+            PlayerItemUseMutationObservation mutation;
+            mutation.itemGuid = f39fItemGuid;
+            mutation.itemEntry = f39fEntry;
+            mutation.kind = PlayerItemUseMutationKind::StackCountChanged;
+            mutation.phase = PlayerItemUseMutationPhase::AfterEffects;
+            mutation.slotIndex = 0u;
+            mutation.beforeCount = 1u;
+            mutation.afterCount = 0u;
+            mutation.itemExistsAfter = true;
+            NotifyPlayerItemUseMutation(f39fGuid.GetRawValue(), f39fChild, mutation);
+            NotifyPlayerItemUseChildFinished(
+                f39fGuid.GetRawValue(), f39fChild, f39fSpellId, true, false);
+        }
+    }
+
+    PlayerSpellTerminalObservation terminal;
+    terminal.spellRuntimeId = f39fSpell;
+    terminal.actorGuid = f39fGuid.GetRawValue();
+    terminal.spellId = f39fSpellId;
+    terminal.success = true;
+    PlayerSpellTargetResultObservation targetResult;
+    targetResult.targetGuid = f39fGuid.GetRawValue();
+    targetResult.processed = true;
+    terminal.targetResults.push_back(targetResult);
+    if (f39fControlActive && f39fSpellPrepared)
+        NotifyPlayerSpellFinished(terminal);
+
+    PartyBotEngine::ItemUseMutationEvent mutationValue;
+    bool const f39fMutationCaptured = f39fAI->m_partyBotEngine.PopItemUseMutationEvent(
+        mutationValue);
+    bool const f39fItemTerminal = f39fItems->events.size() == 1u &&
+        f39fItems->events[0].status == PartyBotEngine::ItemUseAggregateStatus::AllSucceeded &&
+        f39fItems->events[0].childCount == 1u &&
+        f39fItems->events[0].completedChildCount == 1u &&
+        f39fItems->events[0].observedMutationCount == 1u &&
+        f39fItems->events[0].children[0].status ==
+            PartyBotEngine::ItemUseChildStatus::Succeeded &&
+        f39fMutationCaptured &&
+        mutationValue.itemUseId == f39fDispatchValue.itemUseId &&
+        mutationValue.childId == childValue.childId &&
+        mutationValue.itemGuid == f39fItemGuid &&
+        mutationValue.kind == PartyBotEngine::ItemUseMutationKind::CountChanged &&
+        mutationValue.phase == PartyBotEngine::ItemUseMutationPhase::AfterEffects &&
+        mutationValue.beforeCount == 1u && mutationValue.afterCount == 0u &&
+        f39fAI->m_partyBotEngine.GetPendingItemUseCount() == 0u;
+    bool const f39fItemRowsRetired =
+        !PartyBotHost::CopyPartyBotItemUseDispatchCorrelation(
+            f39fDispatch, unexpectedDispatch) &&
+        !PartyBotHost::CopyPartyBotItemUseChildCorrelation(f39fChild, childValue);
+    bool const f39fSpellTerminal =
+        f39fSpells->events.size() == 1u &&
+        f39fSpells->events[0].actionId == f39fAction &&
+        f39fSpells->events[0].encounterId == f39fEncounter &&
+        f39fSpells->events[0].spellId == f39fSpellId &&
+        f39fSpells->events[0].targetGuid == f39fGuid.GetRawValue() &&
+        f39fSpells->events[0].status == PartyBotEngine::CoreSpellTerminalStatus::Succeeded &&
+        !PartyBotHost::CopyPartyBotSpellActionCorrelationValue(
+            f39fSpell, unexpectedSpell);
+    bool const f39fNewSpellRowAbsent =
+        !PartyBotHost::CopyPartyBotSpellActionCorrelationValue(f39fNewSpell, unexpectedSpell);
+
+    f39fAI->m_activeEngineActionId = 0;
+    f39fAI->m_activeEngineActionEncounterId = 0;
+    f39fAI->m_activeEngineActionTargetGuid = 0;
+    f39fAI->m_activeEngineActionSpellId = 0;
+    f39fAI->m_activeEngineActionSpellBound = false;
+    if (f39fControlActive)
+    {
+        f39fPlayer->GetMotionMaster()->Clear(false);
+        f39fPlayer->GetMotionMaster()->MoveIdle();
+        f39fPlayer->RemoveTemporaryAI();
+    }
+    bool const f39fResumed = f39fPlayer && f39fPlayer->AI() == f39fAI.get() &&
+        f39fSession.GetSessionOwnedAI() == f39fAI.get() && f39fAI->me == f39fPlayer;
+    if (f39fSession.GetPlayer())
+        f39fSession.LogoutPlayer(false);
+    bool const f39fRetired = !f39fSession.GetPlayer() &&
+        sObjectAccessor.FindPlayer(f39fGuid) == nullptr;
+    f39fAI->SetPlayer(nullptr);
+    f39fSession.SetSessionOwnedContext(std::shared_ptr<SessionOwnedAIContext>());
+    f39fContext.reset();
+    f39fAI.reset();
+
+    bool const f39fTemporaryControlObserverPassed =
+        f39fPlayerCreated && f39fAIInstalled && f39fItemListener && f39fSpellListener &&
+        f39fDispatchStarted && f39fSpellPrepared && f39fControlActive &&
+        f39fNewItemRejected && f39fNewSpellRejected && f39fChildPrepared &&
+        f39fItemTerminal && f39fItemRowsRetired && f39fSpellTerminal &&
+        f39fNewSpellRowAbsent && f39fResumed && f39fRetired;
+    sLog.Out(LOG_BASIC,
+        f39fTemporaryControlObserverPassed ? LOG_LVL_MINIMAL : LOG_LVL_ERROR,
+        "[PartyBotSimulator] F39f temporary-control observer routing: player=%u bot=%u itemListener=%u spellListener=%u dispatch=%u spellPrepared=%u control=%u newItemRejected=%u newSpellRejected=%u child=%u itemTerminal=%u itemRowsRetired=%u spellTerminal=%u newSpellAbsent=%u resumed=%u retired=%u.",
+        f39fPlayerCreated ? 1u : 0u, f39fAIInstalled ? 1u : 0u,
+        f39fItemListener ? 1u : 0u, f39fSpellListener ? 1u : 0u,
+        f39fDispatchStarted ? 1u : 0u, f39fSpellPrepared ? 1u : 0u,
+        f39fControlActive ? 1u : 0u, f39fNewItemRejected ? 1u : 0u,
+        f39fNewSpellRejected ? 1u : 0u, f39fChildPrepared ? 1u : 0u,
+        f39fItemTerminal ? 1u : 0u, f39fItemRowsRetired ? 1u : 0u,
+        f39fSpellTerminal ? 1u : 0u, f39fNewSpellRowAbsent ? 1u : 0u,
+        f39fResumed ? 1u : 0u, f39fRetired ? 1u : 0u);
+    if (f39fTemporaryControlObserverPassed)
+        sLog.Out(LOG_BASIC, LOG_LVL_MINIMAL,
+            "[PartyBotSimulator] PASS: correlated ItemUse and Spell terminals reached the retained Session-owned PartyBotAI; new starts stayed with the active controller.");
     // F43: exercise the reusable resolver-free MovePointAction. It must never
     // overwrite an unrelated active generator, and request acceptance is not
     // considered arrival until the correlated Core terminal says Reached.
@@ -44649,6 +44893,7 @@ bool RunEngineCorePlayerSpellHealSmokeTest(Map& map)
         !f39PointMovementLeavePassed ||
         !f39PointMovementDeathPassed ||
         !f39PointMovementControlPassed ||
+        !f39fTemporaryControlObserverPassed ||
         !decisionSummaryTracePassed || !movePointFixturePassed ||
         !stopPointFixturePassed || !cleaned)
     {

@@ -2067,8 +2067,15 @@ Trusted push [#52784487192](https://github.com/tyrael9/core/actions/runs/5278448
 The source ratchet requires the fixed-underlying enum forward declaration, prohibits both complete headers in the public Host header, and requires both explicit implementation includes. This is an include-graph-only refactor; no API signatures, callback timing, runtime behavior or lifecycle semantics change. Trusted push [#52788603474](https://github.com/tyrael9/core/actions/runs/52788603474) passed pure Engine tests, the Core Boundary ratchet, report collector, Configure, Linux ARM64 / Vanilla 5875 server+realm build and the Core-backed simulator (aggregate Runtime PASS). PR-safe [#52788614658](https://github.com/tyrael9/core/actions/runs/52788614658) passed public validation/build and skipped only private fixture-secret/runtime steps by policy. Generic CI Build was path-filter skipped, not failed.
 
 
-## 109. 2026-12-30 PT — move the PlayerAI dependency out of the PartyBotAI public header (source-integrated; CI pending)
+## 109. 2026-12-30 PT — move the PlayerAI dependency out of the PartyBotAI public header (Trusted-runtime and PR-safe build accepted)
 
 `PartyBotAI.h` does not declare, derive from or otherwise use `PlayerAI`; its only direct include of `AI/PlayerAI.h` existed for the implementation-only `PlayerAI*` parameter and cast in the anonymous-namespace `RunOwnerHealCorePreflight()` helper in `PartyBotAI.cpp`. The include is now moved to `PartyBotAI.cpp`, next to the helper that needs the complete type.
 
-The source ratchet now rejects `AI/PlayerAI.h` in `PartyBotAI.h` and requires the explicit include in `PartyBotAI.cpp`. This is a translation-unit dependency cleanup only: the helper, runtime preflight, admission result, simulator diagnostics and all Bot behavior are unchanged. Trusted and PR-safe validation are pending.
+The source ratchet rejects `AI/PlayerAI.h` in `PartyBotAI.h` and requires the explicit include in `PartyBotAI.cpp`. This is a translation-unit dependency cleanup only: the helper, runtime preflight, admission result, simulator diagnostics and all Bot behavior are unchanged. Trusted push [#52796648072](https://github.com/tyrael9/core/actions/runs/52796648072) and PR-safe [#52796657449](https://github.com/tyrael9/core/actions/runs/52796657449) passed the Linux ARM64 / Vanilla 5875 build, pure Engine tests and Core Boundary ratchet. Trusted also passed fixture-secret preflight and Core-backed simulator (aggregate Runtime PASS); PR-safe skipped only private fixture/runtime steps by policy. Generic CI Build was path-filter skipped, not failed.
+
+
+## 110. 2026-12-30 PT — audit CharacterHandler async login and neutral Session policy boundary (source-integrated; CI pending)
+
+The function-level CBA-0 ledger now traces CharacterHandler's account-addressed asynchronous callbacks, `LoginPlayer()` query-holder initialization/queue-acceptance result, `HandlePlayerLogin()` neutral save-policy gate and `Player::LoadFromDB()` account authorization as one flow. The source ratchet requires callback-time Session reacquisition by account ID, holder cleanup if the Session disappeared, and explicit success/failure on Manager-facing async queue submission. It rejects concrete Bot types, PlayerBotMgr access and Bot identity predicates from CharacterHandler.
+
+This is a source and ownership-contract audit only. It does not change login ordering, packet handling, persistence, replacement-Session transfer, save policy or gameplay. Trusted and PR-safe validation are pending.

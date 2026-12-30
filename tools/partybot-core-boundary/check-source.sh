@@ -9809,3 +9809,25 @@ for listener in HealReservationTerminalListener ControlReservationTerminalListen
     fi
 done
 echo "[CoreBoundary] PASS: CoreCombatSimulator explicitly includes each concrete reservation listener it constructs."
+
+
+# Character login remains an account-addressed async bridge. The callback
+# must resolve the live Session only after query completion, release the holder
+# if the Session disappeared, and keep Bot identity/policy outside this Core path.
+character_login_callback_block="$(sed -n '/void HandlePlayerLoginCallback(/,/^    }/p' "$character_handler_source")"
+login_player_submit_block="$(sed -n '/^bool WorldSession::LoginPlayer(/,/^}/p' "$character_handler_source")"
+if grep -nE 'PlayerBot(Mgr|AI|Entry)|sPlayerBotMgr|IsSavingAllowed|IsBot[[:space:]]*\\(|GetBot[[:space:]]*\\(|SetBot[[:space:]]*\\(' "$character_handler_source" ||
+   ! grep -Fq 'sWorld.FindSession(((LoginQueryHolder*)holder)->GetAccountId())' <<<"$character_login_callback_block" ||
+   ! grep -Fq 'delete holder;' <<<"$character_login_callback_block" ||
+   ! grep -Fq 'session->HandlePlayerLogin((LoginQueryHolder*)holder);' <<<"$character_login_callback_block" ||
+   ! grep -Fq 'if (!holder->Initialize())' <<<"$login_player_submit_block" ||
+   ! grep -Fq 'return false;' <<<"$login_player_submit_block" ||
+   ! grep -Fq 'if (!CharacterDatabase.DelayQueryHolderUnsafe(&chrHandler, &CharacterHandler::HandlePlayerLoginCallback, holder))' <<<"$login_player_submit_block" ||
+   ! grep -Fq 'm_playerLoading = false;' <<<"$login_player_submit_block" ||
+   ! grep -Fq 'return true;' <<<"$login_player_submit_block" ||
+   ! grep -Fq 'if (!CanSavePlayerData())' "$character_handler_source" ||
+   ! grep -Fq 'CanLoadCharacterForSession(guid.GetCounter(), dbAccountId)' "$ROOT/src/game/Objects/Player.cpp"; then
+    echo "::error::Character login must retain account-addressed async Session reacquisition, holder cleanup, explicit LoginPlayer queue success/failure, and neutral Session save/account capabilities without Bot identity."
+    exit 1
+fi
+echo "[CoreBoundary] PASS: Character login async handoff and neutral Session save/account capability boundaries remain Bot-identity-free."

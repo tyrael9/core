@@ -7723,7 +7723,7 @@ echo "[CoreBoundary] PASS: World observer only triggers a Core-independent Engin
 # Group authority and applies the exact terminal outcome before continuations.
 spell_terminal_host_block="$(sed -n '/^void PartyBotAI::OnSpellCastFinished(/,/^std::uint32_t PartyBotAI::GetResurrectionSpellId/p' "$partybot_ai_source")"
 spell_terminal_engine_block="$(sed -n '/^void PartyBotEngine::NotifyCoreSpellTerminal(/,/^bool PartyBotEngine::AddItemUseTerminalListener/p' "$partybot_engine_source")"
-core_spell_terminal_header="$ROOT/src/game/PlayerBots/Engine/CoreSpellTerminalListener.h"
+core_spell_terminal_header="$ROOT/src/game/PlayerBots/Engine/CoreSpellTerminalEvent.h"
 if grep -nE 'GroupRaidAssignmentAuthorityRegistry|AssignmentEvent|ApplyEvent\(' <<<"$spell_terminal_host_block"; then
     echo "::error::PartyBotAI::OnSpellCastFinished must not resolve GroupRaid authority or mutate assignment lifecycle."
     exit 1
@@ -9966,3 +9966,18 @@ if grep -Fq '#include "ActionResultListener.h"' "$partybot_engine_header" ||
     exit 1
 fi
 echo "[CoreBoundary] PASS: ActionResult/CoreSpell/PointMovement event DTOs are decoupled from listener interfaces and DecisionContext implementation dependencies."
+
+# ActionContinuation itself consumes prerequisite status/value types only. Keep
+# listener interfaces out of this lower-level cross-tick contract as well.
+action_continuation_header="$ROOT/src/game/PlayerBots/Engine/ActionContinuation.h"
+if grep -Fq '#include "ActionResultListener.h"' "$action_continuation_header" ||
+   grep -Fq '#include "CoreSpellTerminalListener.h"' "$action_continuation_header" ||
+   grep -Fq '#include "PointMovementTerminalListener.h"' "$action_continuation_header" ||
+   grep -Fq '#include "ItemUseTerminalListener.h"' "$action_continuation_header" ||
+   ! grep -Fq '#include "CoreSpellTerminalEvent.h"' "$action_continuation_header" ||
+   ! grep -Fq '#include "PointMovementTerminalEvent.h"' "$action_continuation_header" ||
+   ! grep -Fq '#include "ItemUseAggregate.h"' "$action_continuation_header"; then
+    echo "::error::ActionContinuation.h must depend on detached terminal/value contracts, not listener interfaces."
+    exit 1
+fi
+echo "[CoreBoundary] PASS: ActionContinuation prerequisite contract depends only on terminal event/value types, not listener interfaces."

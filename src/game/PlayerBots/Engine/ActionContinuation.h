@@ -1,9 +1,9 @@
 #ifndef MANGOS_PARTYBOT_ACTION_CONTINUATION_H
 #define MANGOS_PARTYBOT_ACTION_CONTINUATION_H
 
-#include "CoreSpellTerminalListener.h"
-#include "PointMovementTerminalListener.h"
-#include "ItemUseTerminalListener.h"
+#include "CoreSpellTerminalEvent.h"
+#include "PointMovementTerminalEvent.h"
+#include "ItemUseAggregate.h"
 #include "DecisionTypes.h"
 #include <cstdint>
 #include <vector>

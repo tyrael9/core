@@ -645,8 +645,10 @@ if ! grep -Fq 'PlayerSpellPreparingObservation const& observation' <<<"$party_sp
    ! grep -Fq 'dynamic_cast<PartyBotAI*>(player->AI())' <<<"$party_spell_prepare_block" ||
    ! grep -Fq 'partyBotAI->OnSpellCastPreparing(' <<<"$party_spell_prepare_block" ||
    ! grep -Fq 'PartyBotEngine::RecordPartyBotSpellActionCorrelation(' <<<"$party_spell_prepare_block" ||
+   grep -Fq 'ResolvePartyBotAIForObserver(player)' <<<"$party_spell_prepare_block" ||
    grep -Eq 'CastSpell|DoCastSpell|AttackStart|CoreCommandRuntime' <<<"$party_spell_prepare_block" ||
    ! grep -Fq 'PartyBotHost::TakePartyBotSpellActionCorrelationValue(' <<<"$party_spell_terminal_block" ||
+   ! grep -Fq 'ResolvePartyBotAIForObserver(player)' <<<"$party_spell_terminal_block" ||
    ! grep -Fq 'RetirePartyBotSpellActionCorrelationsOnPlayerRemoval(' <<<"$party_spell_remove_block" ||
    ! grep -Fq 'RetirePartyBotSpellActionCorrelationsOnMapDestroying(' <<<"$party_spell_destroy_block" ||
    grep -Eq 'm_spellCorrelations|m_detachedSpellCorrelations|m_spellCorrelationMutex|RecordSpellCorrelation|CopySpellCorrelation|RetireSpellCorrelation' "$partybot_map_observer_source" ||
@@ -2548,6 +2550,22 @@ for index in "${!item_use_ai_blocks[@]}"; do
         exit 1
     fi
 done
+if grep -Fq "ResolvePartyBotAIForObserver(player)" <<<"$item_use_started_block"; then
+    echo "::error::A new ItemUse dispatch must belong to the active PlayerAI, not a sidelined Session-owned Bot AI."
+    exit 1
+fi
+for callback_block in \
+    "$item_use_child_prepare_block" \
+    "$item_use_slot_skipped_block" \
+    "$item_use_dispatch_finished_block" \
+    "$item_use_child_finished_block" \
+    "$item_use_mutation_block"; do
+    if ! grep -Fq "ResolvePartyBotAIForObserver(player)" <<<"$callback_block"; then
+        echo "::error::An existing ItemUse transaction must route continuation/terminal events to its active or Session-owned PartyBotAI."
+        exit 1
+    fi
+done
+echo "[CoreBoundary] PASS: ItemUse starts remain active-AI-only; correlated continuation/terminal callbacks resolve the current owner across temporary control."
 echo "[CoreBoundary] PASS: all six ItemUse events are value-only, owner-binding fenced, and routed to Engine tracker state without Core command dispatch."
 
 # Live Core snapshot capture belongs to the host adapter, not the policy module.
@@ -2792,8 +2810,19 @@ if ! grep -Fq 'class SimulatorPartyBotSessionOwnedContext final : public Session
     echo "::error::F39e must use an explicit SessionOwnedAIContext fixture adapter for the retained PartyBotAI."
     exit 1
 fi
-if ! grep -Fq 'player->GetSession()->GetSessionOwnedAI()' "$point_movement_observer_source"; then
-    echo "::error::Point-movement observer must fall back to the retained Session-owned AI during temporary control."
+if ! grep -Fq 'ResolvePartyBotAIForObserver(player)' "$point_movement_observer_source"; then
+    echo "::error::Point-movement terminals must use the shared active/Session owner resolver."
+    exit 1
+fi
+observer_ai_resolver_block="$(sed -n '/^PartyBotAI\* ResolvePartyBotAIForObserver(/,/^}/p' "$partybot_ai_source")"
+if [[ -z "$observer_ai_resolver_block" ]] ||
+   ! grep -Fq 'if (!player)' <<<"$observer_ai_resolver_block" ||
+   ! grep -Fq 'dynamic_cast<PartyBotAI*>(player->AI())' <<<"$observer_ai_resolver_block" ||
+   ! grep -Fq 'activeAI->me == player' <<<"$observer_ai_resolver_block" ||
+   ! grep -Fq 'player->GetSession()' <<<"$observer_ai_resolver_block" ||
+   ! grep -Fq 'session->GetSessionOwnedAI()' <<<"$observer_ai_resolver_block" ||
+   ! grep -Fq 'sessionOwnedAI->me == player' <<<"$observer_ai_resolver_block"; then
+    echo "::error::The observer resolver must prefer the active AI and accept a Session-owned fallback only while it is bound to the same Player."
     exit 1
 fi
 echo "[CoreBoundary] PASS: temporary Player control routes the correlated Point Movement terminal to the retained Session-owned PartyBotAI."

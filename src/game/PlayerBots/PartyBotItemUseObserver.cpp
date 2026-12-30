@@ -47,7 +47,7 @@ public:
         PartyBotHost::ItemUseDispatchCorrelation dispatch;
         if (!PartyBotHost::CopyPartyBotItemUseDispatchCorrelation(dispatchId, dispatch)) return;
         if (!IsCurrentItemUseBinding(player,dispatch)) return;
-        PartyBotAI* bot=dynamic_cast<PartyBotAI*>(player->AI()); if(!bot) return;
+        PartyBotAI* bot=ResolvePartyBotAIForObserver(player); if(!bot) return;
         PartyBotEngine::ItemUseChildId childId=bot->OnItemUseChildPreparing(dispatch.itemUseId,slotIndex,spellId,triggered);
         if (!childId) return;
         PartyBotHost::ItemUseChildCorrelation child;
@@ -64,7 +64,7 @@ public:
         PartyBotHost::ItemUseDispatchCorrelation dispatch;
         if (!PartyBotHost::CopyPartyBotItemUseDispatchCorrelation(dispatchId, dispatch)) return;
         if (!IsCurrentItemUseBinding(player,dispatch)) return;
-        if (PartyBotAI* bot=dynamic_cast<PartyBotAI*>(player->AI())) bot->OnItemUseSlotSkipped(dispatch.itemUseId,slotIndex);
+        if (PartyBotAI* bot=ResolvePartyBotAIForObserver(player)) bot->OnItemUseSlotSkipped(dispatch.itemUseId,slotIndex);
     }
     void OnPlayerItemUseDispatchFinished(std::uint64_t actorGuid, CoreRuntime::ItemUseDispatchId dispatchId) override
     {
@@ -73,7 +73,7 @@ public:
         PartyBotHost::ItemUseDispatchCorrelation dispatch;
         if (!PartyBotHost::TakePartyBotItemUseDispatchCorrelation(dispatchId, dispatch)) return;
         if (!IsCurrentItemUseBinding(player,dispatch)) return;
-        if (PartyBotAI* bot=dynamic_cast<PartyBotAI*>(player->AI())) bot->OnItemUseDispatchComplete(dispatch.itemUseId);
+        if (PartyBotAI* bot=ResolvePartyBotAIForObserver(player)) bot->OnItemUseDispatchComplete(dispatch.itemUseId);
     }
     void OnPlayerItemUseChildFinished(std::uint64_t actorGuid, CoreRuntime::SpellRuntimeId identity,
         std::uint32_t spellId, bool success, bool interrupted) override
@@ -83,7 +83,7 @@ public:
         PartyBotHost::ItemUseChildCorrelation child;
         if (!PartyBotHost::TakePartyBotItemUseChildCorrelation(identity, child)) return;
         if (!IsCurrentItemUseBinding(player,child)) return;
-        if (PartyBotAI* bot=dynamic_cast<PartyBotAI*>(player->AI()))
+        if (PartyBotAI* bot=ResolvePartyBotAIForObserver(player))
             bot->OnItemUseChildFinished(child.itemUseId,child.childId,spellId?spellId:child.spellId,success,interrupted);
     }
     void OnPlayerItemUseMutation(std::uint64_t actorGuid, CoreRuntime::SpellRuntimeId identity,
@@ -94,7 +94,7 @@ public:
         PartyBotHost::ItemUseChildCorrelation child;
         if (!PartyBotHost::CopyPartyBotItemUseChildCorrelation(identity, child)) return;
         if (!IsCurrentItemUseBinding(player,child)) return;
-        if (PartyBotAI* bot=dynamic_cast<PartyBotAI*>(player->AI()))
+        if (PartyBotAI* bot=ResolvePartyBotAIForObserver(player))
             bot->OnItemUseMutation(child.itemUseId,child.childId,event.itemGuid,event.itemEntry,
                 static_cast<std::uint8_t>(event.kind),static_cast<std::uint8_t>(event.phase),event.slotIndex,
                 event.beforeCount,event.afterCount,event.beforeCharges,event.afterCharges,event.itemExistsAfter);

@@ -88,8 +88,8 @@ public:
 
         Player* const player = sObjectAccessor.FindPlayer(
             ObjectGuid(observation.actorGuid));
-        PartyBotAI* const partyBotAI = player
-            ? dynamic_cast<PartyBotAI*>(player->AI()) : nullptr;
+        PartyBotAI* const partyBotAI =
+            ResolvePartyBotAIForObserver(player);
         if (partyBotAI)
             partyBotAI->OnSpellCastFinished(
                 correlation.actionId, correlation.encounterId,

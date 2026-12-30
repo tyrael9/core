@@ -473,4 +473,10 @@ public:
     void UpdatePartyBotEngineShadow();
 };
 
+
+// Resolve the PartyBot instance that owns an already-started lifecycle correlation.
+// Prefer the active AI; only fall back to the Session owner while it remains bound
+// to this exact Player (for example, while PlayerControlledAI is temporarily active).
+PartyBotAI* ResolvePartyBotAIForObserver(Player* player);
+
 #endif

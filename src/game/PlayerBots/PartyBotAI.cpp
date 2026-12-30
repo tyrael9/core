@@ -20,6 +20,7 @@
 #include "Config/Config.h"
 #include "Log.h"
 #include "Player.h"
+#include "Server/WorldSession.h"
 #include "Creature.h"
 #include "Map.h"
 #include "Maps/GridDefines.h"
@@ -61,6 +62,25 @@
 #include <random>
 #include <limits>
 #include <string>
+
+PartyBotAI* ResolvePartyBotAIForObserver(Player* player)
+{
+    if (!player)
+        return nullptr;
+
+    PartyBotAI* const activeAI =
+        dynamic_cast<PartyBotAI*>(player->AI());
+    if (activeAI && activeAI->me == player)
+        return activeAI;
+
+    WorldSession* const session = player->GetSession();
+    PartyBotAI* const sessionOwnedAI = session
+        ? dynamic_cast<PartyBotAI*>(session->GetSessionOwnedAI())
+        : nullptr;
+    return sessionOwnedAI && sessionOwnedAI->me == player
+        ? sessionOwnedAI
+        : nullptr;
+}
 
 enum PartyBotSpells
 {

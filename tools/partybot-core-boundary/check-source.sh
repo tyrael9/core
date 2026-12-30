@@ -9535,7 +9535,7 @@ if ! grep -Fq 'bool RegisterPartyBotPointMovementObserver();' "$point_movement_o
    ! grep -Fq 'map->GetId() != observation.mapId' <<<"$point_movement_callback_block" ||
    ! grep -Fq 'map->GetInstanceId() != observation.instanceId' <<<"$point_movement_callback_block" ||
    ! grep -Fq 'map->GetLifetimeGeneration() != observation.mapLifetimeGeneration' <<<"$point_movement_callback_block" ||
-   ! grep -Fq 'dynamic_cast<PartyBotAI*>(player->AI())' <<<"$point_movement_callback_block" ||
+   ! grep -Fq 'ResolvePartyBotAIForObserver(player)' <<<"$point_movement_callback_block" ||
    ! grep -Fq 'observation.requestIdentity, observation.pointId' <<<"$point_movement_callback_block" ||
    ! grep -Fq 'observation.naturalCompletion, observation.finalDistance' <<<"$point_movement_callback_block" ||
    grep -Fq 'OnPointMovementFinished' "$point_movement_map_lifecycle_source" ||

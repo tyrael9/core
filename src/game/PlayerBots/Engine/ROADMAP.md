@@ -2081,8 +2081,15 @@ The function-level CBA-0 ledger now traces CharacterHandler's account-addressed 
 This is a source and ownership-contract audit only. It does not change login ordering, packet handling, persistence, replacement-Session transfer, save policy or gameplay. Trusted [#8295](https://github.com/tyrael9/core/actions/runs/52802127295) and PR-safe [#8296](https://github.com/tyrael9/core/actions/runs/52802139433) both passed; Trusted also completed the Core-backed simulator with aggregate Runtime PASS. The docs-only follow-up at HEAD b483b69 passed [#8297](https://github.com/tyrael9/core/actions/runs/52802342553).
 
 
-## 111. 2026-12-30 PT — keep Coordinator terminal-dispatch declarations implementation-local (source-integrated; CI pending)
+## 111. 2026-12-30 PT — keep Coordinator terminal-dispatch declarations implementation-local (Trusted-runtime and PR-safe-build accepted)
 
 The public PartyBotEngine.h no longer includes PartyCoordinatorTerminalDispatch.h, because the interface does not use its declarations. PartyBotEngine.cpp includes it directly for the three terminal-release helper definitions/calls. The source ratchet requires the implementation-local include and prevents the public-header dependency from returning.
 
-This changes only include ownership. Terminal listener timing, exact shard routing, reservation-release behavior and Engine policy are unchanged. Trusted and PR-safe validation are pending.
+This changes only include ownership. Terminal listener timing, exact shard routing, reservation-release behavior and Engine policy are unchanged. Trusted [#8299](https://github.com/tyrael9/core/actions/runs/52804736932) and PR-safe [#8300](https://github.com/tyrael9/core/actions/runs/52804748966) both passed the Linux ARM64 / Vanilla 5875 build; Generic CI Build was correctly path-filter skipped.
+
+
+## 112. 2026-12-30 PT — keep detached encounter view and Coordinator lease definitions out of the Engine public header (source-integrated; CI pending)
+
+PartyBotEngine.h now forward-declares PartyCoordinatorEncounterView and PartyCoordinatorLease rather than including their complete definitions. The Engine implementation, PartyBotAI Host header/source, and direct Engine unit tests each include the exact concrete type they use. The simulator-only lease-access header continues to own its complete lease include. The source ratchet locks all of these consumer boundaries.
+
+This changes compile-time dependency ownership only; it does not change detached values, Coordinator incarnation identity, lease lifetime, terminal dispatch or Bot runtime behavior. Trusted and PR-safe validation are pending.

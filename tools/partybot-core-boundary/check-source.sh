@@ -9847,3 +9847,29 @@ if grep -Fq '#include "PartyCoordinatorTerminalDispatch.h"' "$partybot_engine_he
     exit 1
 fi
 echo "[CoreBoundary] PASS: PartyBotEngine public header no longer imports implementation-only Coordinator terminal-dispatch declarations."
+
+ 
+# The Engine public interface only declares these types; concrete consumers own
+# their complete definitions. Keep include ownership explicit and checkable.
+partybot_engine_header="$ROOT/src/game/PlayerBots/Engine/PartyBotEngine.h"
+partybot_engine_source="$ROOT/src/game/PlayerBots/Engine/PartyBotEngine.cpp"
+partybot_ai_header="$ROOT/src/game/PlayerBots/PartyBotAI.h"
+partybot_ai_source="$ROOT/src/game/PlayerBots/PartyBotAI.cpp"
+partybot_engine_tests="$ROOT/src/game/PlayerBots/Engine/tests/PartyBotEngineTests.cpp"
+lease_simulator_access="$ROOT/src/game/PlayerBots/Engine/PartyCoordinatorLeaseSimulatorAccess.h"
+if grep -Fq '#include "PartyCoordinatorEncounterView.h"' "$partybot_engine_header" ||
+   grep -Fq '#include "PartyCoordinatorLease.h"' "$partybot_engine_header" ||
+   ! grep -Fq 'struct PartyCoordinatorEncounterView;' "$partybot_engine_header" ||
+   ! grep -Fq 'class PartyCoordinatorLease;' "$partybot_engine_header" ||
+   ! grep -Fq '#include "PartyCoordinatorEncounterView.h"' "$partybot_engine_source" ||
+   ! grep -Fq '#include "PartyCoordinatorLease.h"' "$partybot_engine_source" ||
+   ! grep -Fq '#include "Engine/PartyCoordinatorLease.h"' "$partybot_ai_header" ||
+   ! grep -Fq '#include "Engine/PartyCoordinatorEncounterView.h"' "$partybot_ai_source" ||
+   ! grep -Fq '#include "Engine/PartyCoordinatorLease.h"' "$partybot_ai_source" ||
+   ! grep -Fq '#include "PartyCoordinatorEncounterView.h"' "$partybot_engine_tests" ||
+   ! grep -Fq '#include "PartyCoordinatorLease.h"' "$partybot_engine_tests" ||
+   ! grep -Fq '#include "PartyCoordinatorLease.h"' "$lease_simulator_access"; then
+    echo "::error::PartyBotEngine must forward-declare the encounter view and lease; concrete consumers must explicitly include their definitions."
+    exit 1
+fi
+echo "[CoreBoundary] PASS: PartyBotEngine forward-declares detached encounter view and lease; Host, Engine implementation, tests and simulator accessor own complete-type includes."

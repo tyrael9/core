@@ -19,6 +19,7 @@
 
 #include "CombatBotBaseAI.h"
 #include "Engine/DecisionTrace.h"
+#include "Engine/PartyCoordinatorLease.h"
 #include "Engine/PartyBotEngine.h"
 #include "Engine/BotBehaviorState.h"
 #include "Engine/CoreCommandRuntime.h"

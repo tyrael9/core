@@ -1,8 +1,6 @@
 #ifndef MANGOS_PARTYBOT_PARTYBOT_ENGINE_H
 #define MANGOS_PARTYBOT_PARTYBOT_ENGINE_H
 #include "Action.h"
-#include "PartyCoordinatorEncounterView.h"
-#include "PartyCoordinatorLease.h"
 #include "ActionResultListener.h"
 #include "CoreSpellTerminalListener.h"
 #include "PointMovementTerminalListener.h"
@@ -20,6 +18,8 @@
 #include <vector>
 namespace PartyBotEngine {
 class PartyCoordinator;
+class PartyCoordinatorLease;
+struct PartyCoordinatorEncounterView;
 struct PartySnapshot;
 struct EncounterTransition;
 struct PartyMemberStateChange;

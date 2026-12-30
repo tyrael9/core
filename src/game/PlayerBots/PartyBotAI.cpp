@@ -21,6 +21,8 @@
 #include "Engine/ThreatReservationTerminalListener.h"
 #include "Engine/HealReservationTerminalListener.h"
 #include "Engine/ControlReservationTerminalListener.h"
+#include "Engine/PartyCoordinatorEncounterView.h"
+#include "Engine/PartyCoordinatorLease.h"
 #include "Engine/PartyCoordinatorTraceLimits.h"
 #include "PartyBotSpellActionCorrelationStore.h"
 #include "Config/Config.h"

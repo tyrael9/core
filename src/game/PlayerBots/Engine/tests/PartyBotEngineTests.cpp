@@ -1,4 +1,6 @@
 #include "PartyBotEngine.h"
+#include "PartyCoordinatorEncounterView.h"
+#include "PartyCoordinatorLease.h"
 #include "PartySnapshotGroupObservation.h"
 #include "PartyCoordinator.h"
 #include "Runtime/CoreRuntimeIdentity.h"

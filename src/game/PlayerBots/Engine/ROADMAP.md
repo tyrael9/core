@@ -2051,3 +2051,10 @@ The Threat, Heal and Control reservation terminal listener headers no longer inc
 PartyBotAI.h no longer includes the three concrete listener headers; it forward-declares the listener types and stores shared_ptr handles. PartyBotAI.cpp includes the concrete headers at construction and shard-binding callsites. Production still constructs listeners from owner GUID and uses SetShard(Group, Map, Instance). The legacy SetCoordinator/weak_ptr fallback preserves its exact encounter validation and reservation release semantics.
 
 This is an include-graph refactor only. Spell terminal timing, Action/target/spell identity, reservation release, callback order and Bot lifecycle are unchanged. The source ratchet protects the opaque headers and implementation ownership. Trusted push [#52696225487](https://github.com/tyrael9/core/actions/runs/52696225487) passed the full ARM64/Vanilla 5875 build and Core-backed simulator; PR-safe [#52696232145](https://github.com/tyrael9/core/actions/runs/52696232145) passed public validation/build, skipping only the private simulator by policy.
+
+
+## 107. 2026-12-30 PT — remove unused Core headers from the PartyBotAI public API (source-integrated; CI pending)
+
+`PartyBotAI.h` did not use or declare either `Group` or `ObjectAccessor` outside the two includes. Those Core headers are removed from the public Host header and included explicitly by `PartyBotAI.cpp`, where the concrete types are used. This reduces transitive include fan-out for every consumer of the PartyBotAI interface without changing any declaration, callback, lifecycle or runtime behavior.
+
+The Core Boundary ratchet now rejects either include returning to `PartyBotAI.h` and requires both explicit includes in `PartyBotAI.cpp`. This is an include-graph-only cleanup; Trusted and PR-safe validation are pending.

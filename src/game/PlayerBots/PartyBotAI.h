@@ -19,8 +19,6 @@
 
 #include "CombatBotBaseAI.h"
 #include "AI/PlayerAI.h"
-#include "Group.h"
-#include "ObjectAccessor.h"
 #include "Engine/DecisionTrace.h"
 #include "Engine/PartyBotEngine.h"
 #include "Engine/BotBehaviorState.h"

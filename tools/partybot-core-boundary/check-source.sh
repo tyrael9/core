@@ -9770,6 +9770,14 @@ done
 partybot_ai_header="$ROOT/src/game/PlayerBots/PartyBotAI.h"
 partybot_ai_source="$ROOT/src/game/PlayerBots/PartyBotAI.cpp"
 partybot_engine_source="$ROOT/src/game/PlayerBots/Engine/PartyBotEngine.cpp"
+if grep -Fq '#include "Group.h"' "$partybot_ai_header" ||
+   grep -Fq '#include "ObjectAccessor.h"' "$partybot_ai_header" ||
+   ! grep -Fq '#include "Group.h"' "$partybot_ai_source" ||
+   ! grep -Fq '#include "ObjectAccessor.h"' "$partybot_ai_source"; then
+    echo "::error::PartyBotAI.h must not re-export unused Group/ObjectAccessor Core dependencies; PartyBotAI.cpp must include the types it uses directly."
+    exit 1
+fi
+echo "[CoreBoundary] PASS: PartyBotAI public header no longer exports unused Group/ObjectAccessor Core headers; implementation dependencies are explicit."
 for listener in ThreatReservationTerminalListener HealReservationTerminalListener ControlReservationTerminalListener; do
     if grep -Fq "#include \"Engine/${listener}.h\"" "$partybot_ai_header" ||
        ! grep -Fq "#include \"Engine/${listener}.h\"" "$partybot_ai_source" ||

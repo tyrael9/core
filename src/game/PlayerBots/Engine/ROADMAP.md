@@ -1953,8 +1953,15 @@ Implementation [`7893fef`](https://github.com/tyrael9/core/commit/7893fef7616f4c
 **Acceptance boundary:** this accepts registered Host observer notification/ownership routing for pre-correlated ItemUse and Spell events during temporary Player control, while rejecting new starts on behalf of the sidelined Session-owned Bot. It does not simulate a real client ItemUse packet or actual Player::CastItemUseSpell / Spell::prepare dispatch; those gameplay paths remain covered by their existing Core lifecycle fixtures.
 
 
-## 95. 2026-12-30 PT — cover slot-skipped ItemUse continuation during temporary control (implementation pushed; CI pending)
+## 95. 2026-12-30 PT — cover slot-skipped ItemUse continuation during temporary control (Trusted-runtime and PR-safe build accepted)
 
 The accepted F39f fixture now also sends NotifyPlayerItemUseSlotSkipped(actorGuid, dispatchId, 1) while temporary control is active and before dispatch close. The skipped slot is distinct from the one correlated child Spell. The final ItemUse terminal must remain AllSucceeded for that successful child and report skippedSlotCount=1; dispatch and child correlation rows must still retire normally.
 
-The source ratchet requires the slot-skipped notification and final terminal count. This remains a Host observer routing test using the generic notification surface; it does not synthesize a client packet or change Vanilla ItemUse fan-out semantics. Implementation 96b4702. Trusted #52665670909 and PR-safe #52665677355 are pending. Do not accept §95 until both complete and the Trusted Core-backed simulator passes. The Architecture Gate remains OPEN and combat feature tracks remain paused.
+The source ratchet requires both the slot-skipped notification and final terminal count. Trusted [#52665670909](https://github.com/tyrael9/core/actions/runs/52665670909) and PR-safe [#52665677355](https://github.com/tyrael9/core/actions/runs/52665677355) both passed. The final ItemUse terminal predicate required skippedSlotCount=1 while preserving AllSucceeded for the one successful child. Trusted F39f marker fields were all 1; the complete Trusted simulator reported CoreMapLifecycle=1, passed=1 exitCode=0 and aggregate Runtime PASS. PR-safe passed the full source ratchet and ARM64/5875 build; its private simulator was skipped by policy. Generic CI Build was path-filter skipped.
+
+
+## 96. 2026-12-30 PT — normalize the original 31 semantic CBA-0 touchpoints (inventory reconstruction pending)
+
+The first-pass CBA audit now distinguishes 25 grouped path rows from the original 31 semantic Core/server integration touchpoints in §3.1A. These counts are not interchangeable. The next pass must recover the original 31 semantic entries from the baseline/refactoring history and create one row per semantic hook, including the exact Core file/function and callback timing; pre-refactor owner; current owner; explicit Keep / Move / Remove disposition; direct source and Trusted/PR-safe evidence; and any untested lifecycle caveat. The current 25-path-group disposition index is a navigation aid only and does not close any additional semantic item.
+
+This normalization is audit work, not code acceptance. Keep the Architecture Gate OPEN and combat-feature tracks paused.

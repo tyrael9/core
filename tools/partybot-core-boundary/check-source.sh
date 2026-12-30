@@ -2760,6 +2760,44 @@ if ! grep -Fq '!f39PointMovementDeathPassed' "$core_combat_simulator_source"; th
     exit 1
 fi
 
+# During charm, Player::SetControlledBy swaps the active PlayerAI while the
+# Session retains its original AI. MoveFollow's real Clear() finalizes the point
+# request; the Host observer must route that terminal to the retained Session AI.
+point_control_fixture="$(sed -n '/^    \/\/ F39e:/,/^    \/\/ F43:/p' "$core_combat_simulator_source")"
+required_point_control_checks=(
+    'std::shared_ptr<SimulatorSessionOwnedContextProbe> f39eContext'
+    'f39eSession.SetSessionOwnedContext(f39eContext)'
+    'CreateSimulatorPlayer('
+    'f39ePlayer->SetControlledBy(healer)'
+    'f39ePlayer->GetMotionMaster()->MoveFollow(healer, 1.0f, 0.0f)'
+    'f39eSession.GetSessionOwnedAI() == f39eAI.get()'
+    'PointMovementTerminalStatus::Interrupted'
+    'f39eTerminalListener->events.size() == 1u'
+    'f39eAI->m_pendingPointMovementRequests.empty()'
+    'f39ePlayer->RemoveTemporaryAI()'
+    'bool const f39PointMovementControlPassed ='
+    'PASS: charm-style temporary Player control routed the interrupted PointMovement terminal'
+)
+if [[ -z "$point_control_fixture" ]]; then
+    echo "::error::The F39e temporary-control Point Movement fixture is missing."
+    exit 1
+fi
+for expected in "${required_point_control_checks[@]}"; do
+    if ! grep -Fq "$expected" <<<"$point_control_fixture"; then
+        echo "::error::F39e temporary-control fixture is missing required lifecycle assertion: $expected"
+        exit 1
+    fi
+done
+if ! grep -Fq 'player->GetSession()->GetSessionOwnedAI()' "$point_movement_observer_source"; then
+    echo "::error::Point-movement observer must fall back to the retained Session-owned AI during temporary control."
+    exit 1
+fi
+echo "[CoreBoundary] PASS: temporary Player control routes the correlated Point Movement terminal to the retained Session-owned PartyBotAI."
+if ! grep -Fq '!f39PointMovementControlPassed' "$core_combat_simulator_source"; then
+    echo "::error::F39e temporary-control proof must participate in the aggregate Core-backed simulator result."
+    exit 1
+fi
+
 # Exercise MotionMaster's reset=true expiry path with two stacked Engine Point
 # requests. The replaced request must be Interrupted; the resumed request must
 # fail closed on its non-arrival distance rather than being reported Reached.

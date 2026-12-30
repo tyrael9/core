@@ -43857,6 +43857,142 @@ bool RunEngineCorePlayerSpellHealSmokeTest(Map& map)
         sLog.Out(LOG_BASIC, LOG_LVL_MINIMAL,
             "[PartyBotSimulator] PASS: F39d Core Player death finalized the active PointMovementGenerator in-world, delivered exactly one correlated Interrupted terminal, and cleared the owning PartyBotAI request before Session retirement.");
 
+    // F39e: Player charm swaps the active PlayerAI to PlayerControlledAI
+    // while SessionOwnedAIContext retains PartyBotAI. The real charm-start
+    // MoveFollow clears the old Point generator; its terminal must still be
+    // delivered to the retained owning AI, not lost with the active AI swap.
+    WorldSession f39eSession(730041u, nullptr, SEC_PLAYER, 0, LOCALE_enUS);
+    float const f39eX = healer->GetPositionX() + 24.0f;
+    float const f39eY = healer->GetPositionY() + 5.0f;
+    float const f39eZ = healer->GetPositionZ();
+    std::shared_ptr<PartyBotAI> f39eAI(new PartyBotAI(
+        healer, map.GetId(), map.GetInstanceId(), f39eX, f39eY,
+        f39eZ, healer->GetOrientation()));
+    std::shared_ptr<SimulatorSessionOwnedContextProbe> f39eContext(
+        new SimulatorSessionOwnedContextProbe(f39eAI.get(), false));
+    f39eSession.SetSessionOwnedContext(f39eContext);
+    Player* f39ePlayer = nullptr;
+    bool const f39ePlayerCreated = CreateSimulatorPlayer(
+        map, 1u, f39eSession, f39ePlayer,
+        f39eX, f39eY, f39eZ, CLASS_PRIEST, 0u);
+    ObjectGuid const f39ePlayerGuid =
+        f39ePlayer ? f39ePlayer->GetObjectGuid() : ObjectGuid();
+    bool const f39eSessionAIInstalled = f39ePlayerCreated &&
+        f39ePlayer->AI() == f39eAI.get() &&
+        f39eSession.GetSessionOwnedAI() == f39eAI.get() &&
+        f39eAI->me == f39ePlayer;
+    std::uint64_t const f39eRequestIdentity =
+        f39eSessionAIInstalled ? MotionMaster::GenerateMovementRequestIdentity() : 0u;
+    std::uint64_t const f39eActionId = 0xF39E001u;
+    std::uint64_t const f39eEncounterId = 0xF39E002u;
+    std::uint32_t const f39ePointId = enginePointId + 6u;
+    std::shared_ptr<CapturePointMovementTerminalListener> f39eTerminalListener(
+        new CapturePointMovementTerminalListener());
+    bool const f39eListenerRegistered = f39eSessionAIInstalled &&
+        f39eAI->m_partyBotEngine.AddPointMovementTerminalListener(
+            f39eTerminalListener);
+    PartyBotAI::PendingPointMovementRequest f39ePendingRequest;
+    f39ePendingRequest.actionId = f39eActionId;
+    f39ePendingRequest.encounterId = f39eEncounterId;
+    f39ePendingRequest.pointId = f39ePointId;
+    f39ePendingRequest.arrivalTolerance = movementArrivalTolerance;
+    f39ePendingRequest.mapId = map.GetId();
+    f39ePendingRequest.instanceId = map.GetInstanceId();
+    f39ePendingRequest.mapLifetimeGeneration = map.GetLifetimeGeneration();
+    f39ePendingRequest.ownerBindingGeneration = f39ePlayer
+        ? f39ePlayer->GetMapBindingGeneration() : 0u;
+    bool const f39ePendingRecorded = f39eListenerRegistered &&
+        f39eRequestIdentity && f39ePendingRequest.mapLifetimeGeneration &&
+        f39ePendingRequest.ownerBindingGeneration &&
+        f39eAI->m_pendingPointMovementRequests.emplace(
+            f39eRequestIdentity, f39ePendingRequest).second;
+    bool const f39eNativeMoveStarted = f39ePendingRecorded &&
+        f39ePlayer->GetMotionMaster()->MovePointWithObservation(
+            f39ePointId, f39ePlayer->GetPositionX() + 8.0f,
+            f39ePlayer->GetPositionY(), f39ePlayer->GetPositionZ(),
+            MOVE_NONE, f39eRequestIdentity);
+    MovementGenerator const* const f39eGenerator =
+        f39ePlayer ? f39ePlayer->GetMotionMaster()->GetCurrent() : nullptr;
+    bool const f39eGeneratorIdentityBound = f39eNativeMoveStarted &&
+        f39eGenerator &&
+        f39eGenerator->GetMovementGeneratorType() == POINT_MOTION_TYPE &&
+        static_cast<PointMovementGenerator<Player> const*>(f39eGenerator)
+            ->GetRuntimeRequestIdentity() == f39eRequestIdentity;
+
+    if (f39eGeneratorIdentityBound)
+    {
+        // This mirrors Aura::HandleModCharm(apply): SetControlledBy replaces
+        // Player::AI() first, then a player charmer's MoveFollow clears the
+        // pending PointMovementGenerator while the Session owner remains live.
+        f39ePlayer->SetControlledBy(healer);
+        f39ePlayer->UpdateControl();
+        f39ePlayer->GetMotionMaster()->MoveFollow(healer, 1.0f, 0.0f);
+    }
+    bool const f39eTemporaryControlActive = f39eGeneratorIdentityBound &&
+        dynamic_cast<PlayerControlledAI*>(f39ePlayer->AI()) != nullptr &&
+        f39eSession.GetSessionOwnedAI() == f39eAI.get() &&
+        f39eAI->me == f39ePlayer;
+    bool const f39eFollowGeneratorActive = f39eTemporaryControlActive &&
+        f39ePlayer->GetMotionMaster()->GetCurrentMovementGeneratorType() ==
+            FOLLOW_MOTION_TYPE;
+    bool const f39eInterruptedTerminalCaptured =
+        f39eTerminalListener->events.size() == 1u &&
+        f39eTerminalListener->events[0].actionId == f39eActionId &&
+        f39eTerminalListener->events[0].encounterId == f39eEncounterId &&
+        f39eTerminalListener->events[0].moverGuid ==
+            f39ePlayerGuid.GetRawValue() &&
+        f39eTerminalListener->events[0].pointId == f39ePointId &&
+        f39eTerminalListener->events[0].status ==
+            PointMovementTerminalStatus::Interrupted;
+    bool const f39ePendingCleared = f39eAI &&
+        f39eAI->m_pendingPointMovementRequests.empty();
+
+    // Mirror charm removal: clear temporary follow, install idle and restore
+    // the exact Session-owned PartyBotAI instance without Map rebinding.
+    if (f39eTemporaryControlActive)
+    {
+        f39ePlayer->GetMotionMaster()->Clear(false);
+        f39ePlayer->GetMotionMaster()->MoveIdle();
+        f39ePlayer->RemoveTemporaryAI();
+    }
+    bool const f39eSessionAIResumed = f39ePlayer &&
+        f39ePlayer->AI() == f39eAI.get() &&
+        f39eSession.GetSessionOwnedAI() == f39eAI.get() &&
+        f39eAI->me == f39ePlayer &&
+        f39ePlayer->IsInWorld() &&
+        f39ePlayer->GetMapBindingGeneration() ==
+            f39ePendingRequest.ownerBindingGeneration &&
+        f39eAI->m_pendingPointMovementRequests.empty();
+    if (f39eSession.GetPlayer())
+        f39eSession.LogoutPlayer(false);
+    bool const f39eSessionRetired = !f39eSession.GetPlayer() &&
+        sObjectAccessor.FindPlayer(f39ePlayerGuid) == nullptr;
+    f39eAI->SetPlayer(nullptr);
+    f39eSession.SetSessionOwnedContext(
+        std::shared_ptr<SessionOwnedAIContext>());
+    f39eContext.reset();
+    f39eAI.reset();
+    bool const f39PointMovementControlPassed =
+        f39ePlayerCreated && f39eSessionAIInstalled &&
+        f39eListenerRegistered && f39ePendingRecorded &&
+        f39eNativeMoveStarted && f39eGeneratorIdentityBound &&
+        f39eTemporaryControlActive && f39eFollowGeneratorActive &&
+        f39eInterruptedTerminalCaptured && f39ePendingCleared &&
+        f39eSessionAIResumed && f39eSessionRetired;
+    sLog.Out(LOG_BASIC,
+        f39PointMovementControlPassed ? LOG_LVL_MINIMAL : LOG_LVL_ERROR,
+        "[PartyBotSimulator] F39e Point movement temporary-control cleanup: playerCreated=%u sessionAIInstalled=%u listenerRegistered=%u pendingRecorded=%u nativeMoveStarted=%u generatorIdentityBound=%u controlActive=%u followActive=%u interruptedTerminal=%u pendingCleared=%u resumed=%u sessionRetired=%u terminalCount=%zu.",
+        f39ePlayerCreated ? 1u : 0u, f39eSessionAIInstalled ? 1u : 0u,
+        f39eListenerRegistered ? 1u : 0u, f39ePendingRecorded ? 1u : 0u,
+        f39eNativeMoveStarted ? 1u : 0u, f39eGeneratorIdentityBound ? 1u : 0u,
+        f39eTemporaryControlActive ? 1u : 0u, f39eFollowGeneratorActive ? 1u : 0u,
+        f39eInterruptedTerminalCaptured ? 1u : 0u, f39ePendingCleared ? 1u : 0u,
+        f39eSessionAIResumed ? 1u : 0u, f39eSessionRetired ? 1u : 0u,
+        f39eTerminalListener->events.size());
+    if (f39PointMovementControlPassed)
+        sLog.Out(LOG_BASIC, LOG_LVL_MINIMAL,
+            "[PartyBotSimulator] PASS: charm-style temporary Player control routed the interrupted PointMovement terminal to the retained Session-owned PartyBotAI, cleared its exact pending request, and restored that AI before Session retirement.");
+
     // F43: exercise the reusable resolver-free MovePointAction. It must never
     // overwrite an unrelated active generator, and request acceptance is not
     // considered arrival until the correlated Core terminal says Reached.
@@ -44498,6 +44634,7 @@ bool RunEngineCorePlayerSpellHealSmokeTest(Map& map)
         !f36MixedDependencyPassed || !f39MovementTerminalPassed ||
         !f39PointMovementLeavePassed ||
         !f39PointMovementDeathPassed ||
+        !f39PointMovementControlPassed ||
         !decisionSummaryTracePassed || !movePointFixturePassed ||
         !stopPointFixturePassed || !cleaned)
     {

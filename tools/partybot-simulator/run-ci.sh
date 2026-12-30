@@ -538,6 +538,11 @@ if ! grep -Fq "[PartyBotSimulator] PASS: F39d Core Player death finalized the ac
     exit 1
 fi
 
+if ! grep -Fq "[PartyBotSimulator] PASS: charm-style temporary Player control routed the interrupted PointMovement terminal to the retained Session-owned PartyBotAI, cleared its exact pending request, and restored that AI before Session retirement." "$LOG_FILE"; then
+    echo "[PartyBotSimulator] The F39e temporary-control Point Movement PASS marker was not found." | tee -a "$LOG_FILE"
+    exit 1
+fi
+
 if ! grep -Fq "[PartyBotSimulator] PASS: F42 real Core aggregated single-slot use/rejection, a two-ON_USE-slot prototype with distinct real spell IDs and finite per-slot charges, and a real delayed Brimstone/Fireball ON_USE cancellation before and after its Core charge mutation." "$LOG_FILE"; then
     echo "[PartyBotSimulator] The F42 real delayed ON_USE cancellation PASS marker was not found." | tee -a "$LOG_FILE"
     exit 1

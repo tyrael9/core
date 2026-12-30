@@ -28,7 +28,16 @@ public:
             map->GetLifetimeGeneration() != observation.mapLifetimeGeneration)
             return;
 
-        PartyBotAI* const partyBotAI = dynamic_cast<PartyBotAI*>(player->AI());
+        // Temporary Player control replaces Player::AI() with
+        // PlayerControlledAI while the Session retains ownership of the
+        // original PlayerAI. Route the terminal to that retained owner when
+        // the active controller is not a PartyBotAI; its exact opaque request,
+        // Map lifetime and binding checks still decide whether it can consume
+        // this observation.
+        PartyBotAI* partyBotAI = dynamic_cast<PartyBotAI*>(player->AI());
+        if (!partyBotAI && player->GetSession())
+            partyBotAI = dynamic_cast<PartyBotAI*>(
+                player->GetSession()->GetSessionOwnedAI());
         if (partyBotAI)
             partyBotAI->OnPointMovementFinished(
                 observation.requestIdentity, observation.pointId,

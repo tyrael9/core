@@ -2781,7 +2781,7 @@ fi
 # During charm, Player::SetControlledBy swaps the active PlayerAI while the
 # Session retains its original AI. MoveFollow's real Clear() finalizes the point
 # request; the Host observer must route that terminal to the retained Session AI.
-point_control_fixture="$(sed -n '/^    \/\/ F39e:/,/^    \/\/ F43:/p' "$core_combat_simulator_source")"
+point_control_fixture="$(sed -n '/^    \/\/ F39e:/,/^    \/\/ F39f:/p' "$core_combat_simulator_source")"
 required_point_control_checks=(
     'std::shared_ptr<SimulatorPartyBotSessionOwnedContext> f39eContext'
     'f39eSession.SetSessionOwnedContext(f39eContext)'
@@ -2830,6 +2830,40 @@ if ! grep -Fq '!f39PointMovementControlPassed' "$core_combat_simulator_source"; 
     echo "::error::F39e temporary-control proof must participate in the aggregate Core-backed simulator result."
     exit 1
 fi
+
+temporary_control_observer_fixture="$(sed -n '/^    \/\/ F39f:/,/^    \/\/ F43:/p' "$core_combat_simulator_source")"
+if [[ -z "$temporary_control_observer_fixture" ]]; then
+    echo "::error::The F39f temporary-control ItemUse/Spell fixture is missing."
+    exit 1
+fi
+for expected in \
+    'NotifyPlayerItemUseStarted(' \
+    'NotifyPlayerItemUseChildPreparing(' \
+    'NotifyPlayerItemUseDispatchFinished(' \
+    'NotifyPlayerItemUseMutation(' \
+    'NotifyPlayerItemUseChildFinished(' \
+    'NotifyPlayerSpellPreparing(preparing)' \
+    'NotifyPlayerSpellPreparing(newPreparing)' \
+    'NotifyPlayerSpellFinished(terminal)' \
+    'CopyPartyBotItemUseDispatchCorrelation(' \
+    'CopyPartyBotItemUseChildCorrelation(' \
+    'CopyPartyBotSpellActionCorrelationValue(' \
+    'f39fNewItemRejected' \
+    'f39fNewSpellRejected' \
+    'f39fItemTerminal' \
+    'f39fSpellTerminal' \
+    'bool const f39fTemporaryControlObserverPassed =' \
+    'PASS: correlated ItemUse and Spell terminals reached the retained Session-owned PartyBotAI'; do
+    if ! printf '%s\n' "$temporary_control_observer_fixture" | grep -Fq "$expected"; then
+        echo "::error::F39f temporary-control fixture is missing required observer assertion: $expected"
+        exit 1
+    fi
+done
+if ! grep -Fq '!f39fTemporaryControlObserverPassed' "$core_combat_simulator_source"; then
+    echo "::error::F39f must participate in the aggregate Core-backed simulator result."
+    exit 1
+fi
+echo "[CoreBoundary] PASS: temporary-control ItemUse/Spell continuations and terminals return to the exact Session-owned PlayerAI; new starts remain active-AI-only."
 
 # Exercise MotionMaster's reset=true expiry path with two stacked Engine Point
 # requests. The replaced request must be Interrupted; the resumed request must

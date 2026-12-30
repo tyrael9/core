@@ -9955,8 +9955,8 @@ if grep -Fq '#include "ActionResultListener.h"' "$partybot_engine_header" ||
    ! grep -Fq '#include "ActionResultListener.h"' "$partybot_engine_tests" ||
    ! grep -Fq '#include "CoreSpellTerminalListener.h"' "$partybot_engine_tests" ||
    ! grep -Fq '#include "PointMovementTerminalListener.h"' "$partybot_engine_tests" ||
-   ! grep -Fq '#include "CoreSpellTerminalListener.h"' "$core_combat_simulator_source" ||
-   ! grep -Fq '#include "PointMovementTerminalListener.h"' "$core_combat_simulator_source" ||
+   ! grep -Fq '#include "PlayerBots/Engine/CoreSpellTerminalListener.h"' "$core_combat_simulator_source" ||
+   ! grep -Fq '#include "PlayerBots/Engine/PointMovementTerminalListener.h"' "$core_combat_simulator_source" ||
    ! grep -Fq '#include "ActionResultEvent.h"' "$action_result_listener" ||
    grep -Fq '#include "DecisionContext.h"' "$action_result_listener" ||
    ! grep -Fq 'struct DecisionContext;' "$action_result_listener" ||

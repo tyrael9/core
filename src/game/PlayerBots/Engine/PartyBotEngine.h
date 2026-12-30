@@ -8,8 +8,6 @@
 #include "ItemUseTerminalListener.h"
 #include "ActionContinuationQueue.h"
 #include "ActionQueue.h"
-#include "Multiplier.h"
-#include "Strategy.h"
 #include "TriggerScheduler.h"
 #include "ValueCache.h"
 #include <cstdint>
@@ -17,7 +15,9 @@
 #include <memory>
 #include <vector>
 namespace PartyBotEngine {
+class Multiplier;
 class PartyCoordinator;
+class Strategy;
 class PartyCoordinatorLease;
 struct PartyCoordinatorEncounterView;
 struct PartySnapshot;

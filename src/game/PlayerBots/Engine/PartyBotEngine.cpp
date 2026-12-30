@@ -1,4 +1,6 @@
 #include "PartyBotEngine.h"
+#include "Multiplier.h"
+#include "Strategy.h"
 #include "PartyCoordinatorTerminalDispatch.h"
 #include "PartyCoordinatorEncounterView.h"
 #include "PartyCoordinatorLease.h"

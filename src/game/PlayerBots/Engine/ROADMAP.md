@@ -2088,8 +2088,15 @@ The public PartyBotEngine.h no longer includes PartyCoordinatorTerminalDispatch.
 This changes only include ownership. Terminal listener timing, exact shard routing, reservation-release behavior and Engine policy are unchanged. Trusted [#8299](https://github.com/tyrael9/core/actions/runs/52804736932) and PR-safe [#8300](https://github.com/tyrael9/core/actions/runs/52804748966) both passed the Linux ARM64 / Vanilla 5875 build; Generic CI Build was correctly path-filter skipped.
 
 
-## 112. 2026-12-30 PT — keep detached encounter view and Coordinator lease definitions out of the Engine public header (source-integrated; CI pending)
+## 112. 2026-12-30 PT — keep detached encounter view and Coordinator lease definitions out of the Engine public header (Trusted-runtime and PR-safe build accepted)
 
 PartyBotEngine.h now forward-declares PartyCoordinatorEncounterView and PartyCoordinatorLease rather than including their complete definitions. The Engine implementation, PartyBotAI Host header/source, and direct Engine unit tests each include the exact concrete type they use. The simulator-only lease-access header continues to own its complete lease include. The source ratchet locks all of these consumer boundaries.
 
-This changes compile-time dependency ownership only; it does not change detached values, Coordinator incarnation identity, lease lifetime, terminal dispatch or Bot runtime behavior. The first CI attempt passed pure Engine tests but exposed a legacy source-ratchet clause that still expected the now-unnecessary full encounter-view include in PartyBotEngine.h. The guard has been corrected to require a forward declaration in that header and retain the full definition in DecisionContext.h and implementation consumers. Full build/runtime revalidation is pending.
+This changes compile-time dependency ownership only; it does not change detached values, Coordinator incarnation identity, lease lifetime, terminal dispatch or Bot runtime behavior. The first CI attempt passed pure Engine tests but exposed a legacy source-ratchet clause that still expected the now-unnecessary full encounter-view include in PartyBotEngine.h. The guard was corrected; Trusted push [#8303](https://github.com/tyrael9/core/actions/runs/52816844197) passed the full ARM64 / Vanilla 5875 build and Core-backed simulator (aggregate Runtime PASS), and PR-safe [#8304](https://github.com/tyrael9/core/actions/runs/52816853041) passed public validation/build with private fixture runtime skipped by policy.
+
+
+## 113. 2026-12-30 PT — forward-declare Strategy and Multiplier from the Engine public header (source-integrated; CI pending)
+
+The public PartyBotEngine interface only stores Strategy and Multiplier as shared_ptr values and accepts them through registration methods. The header therefore replaces the two complete includes with forward declarations. PartyBotEngine.cpp now includes both definitions at the method implementations; the unit-test translation unit includes them directly because it instantiates Strategy and derives a Multiplier test double. CoreCombatSimulator.cpp already includes Strategy.h directly for its Strategy fixtures.
+
+This is an include-graph reduction only. Registration semantics, decision evaluation, candidate ordering, trigger scheduling, runtime behavior and Bot lifecycle are unchanged. Trusted and PR-safe revalidation is pending. The Architecture Gate remains OPEN; combat feature tracks remain paused.

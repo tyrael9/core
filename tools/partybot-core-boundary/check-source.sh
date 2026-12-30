@@ -9874,3 +9874,25 @@ if grep -Fq '#include "PartyCoordinatorEncounterView.h"' "$partybot_engine_heade
     exit 1
 fi
 echo "[CoreBoundary] PASS: PartyBotEngine forward-declares detached encounter view and lease; Host, Engine implementation, tests and simulator accessor own complete-type includes."
+
+
+# Strategy and Multiplier are opaque registrations in the public Engine
+# interface. Keep their complete definitions in the Engine implementation and
+# in direct consumers that construct or derive from these types.
+partybot_engine_header="$ROOT/src/game/PlayerBots/Engine/PartyBotEngine.h"
+partybot_engine_source="$ROOT/src/game/PlayerBots/Engine/PartyBotEngine.cpp"
+partybot_engine_tests="$ROOT/src/game/PlayerBots/Engine/tests/PartyBotEngineTests.cpp"
+core_combat_simulator_source="$ROOT/src/game/PlayerBots/Engine/CoreCombatSimulator.cpp"
+if grep -Fq '#include "Multiplier.h"' "$partybot_engine_header" ||
+   grep -Fq '#include "Strategy.h"' "$partybot_engine_header" ||
+   ! grep -Fq 'class Multiplier;' "$partybot_engine_header" ||
+   ! grep -Fq 'class Strategy;' "$partybot_engine_header" ||
+   ! grep -Fq '#include "Multiplier.h"' "$partybot_engine_source" ||
+   ! grep -Fq '#include "Strategy.h"' "$partybot_engine_source" ||
+   ! grep -Fq '#include "Multiplier.h"' "$partybot_engine_tests" ||
+   ! grep -Fq '#include "Strategy.h"' "$partybot_engine_tests" ||
+   ! grep -Fq '#include "PlayerBots/Engine/Strategy.h"' "$core_combat_simulator_source"; then
+    echo "::error::PartyBotEngine must forward-declare Strategy/Multiplier; each implementation consumer must include the complete type directly."
+    exit 1
+fi
+echo "[CoreBoundary] PASS: PartyBotEngine public header keeps Strategy and Multiplier opaque; Engine, tests and simulator own required definitions."

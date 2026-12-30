@@ -2850,6 +2850,7 @@ for expected in \
     'CopyPartyBotSpellActionCorrelationValue(' \
     'f39fNewItemRejected' \
     'f39fNewSpellRejected' \
+    'f39fAI->m_activeEngineActionSpellBound;' \
     'f39fItemTerminal' \
     'f39fSpellTerminal' \
     'bool const f39fTemporaryControlObserverPassed =' \

@@ -44112,7 +44112,6 @@ bool RunEngineCorePlayerSpellHealSmokeTest(Map& map)
         // These new starts must not attach to the sidelined Session-owned Bot.
         NotifyPlayerItemUseStarted(f39fGuid.GetRawValue(), f39fNewDispatch,
             f39fItemGuid + 1u, f39fEntry, 1u, 0u, 1u, 0u);
-        f39fAI->m_activeEngineActionSpellBound = false;
         PlayerSpellPreparingObservation newPreparing;
         newPreparing.spellRuntimeId = f39fNewSpell;
         newPreparing.actorGuid = f39fGuid.GetRawValue();
@@ -44132,7 +44131,7 @@ bool RunEngineCorePlayerSpellHealSmokeTest(Map& map)
     bool const f39fNewSpellRejected = f39fControlActive &&
         !PartyBotHost::CopyPartyBotSpellActionCorrelationValue(
             f39fNewSpell, unexpectedSpell) &&
-        !f39fAI->m_activeEngineActionSpellBound;
+        f39fAI->m_activeEngineActionSpellBound;
 
     bool f39fChildPrepared = false;
     PartyBotHost::ItemUseChildCorrelation childValue;

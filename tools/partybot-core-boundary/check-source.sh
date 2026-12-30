@@ -9781,7 +9781,7 @@ if grep -Fq '#include "AI/PlayerAI.h"' "$partybot_ai_header" ||
     echo "::error::PartyBotAI.h must keep PlayerAI/Group/ObjectAccessor implementation dependencies local to PartyBotAI.cpp and forward-declare RaidTargetIcon."
     exit 1
 fi
-echo "[CoreBoundary] PASS: PartyBotAI public header keeps PlayerAI, Group and ObjectAccessor implementation dependencies local; RaidTargetIcon remains forward-declared.
+echo "[CoreBoundary] PASS: PartyBotAI public header keeps PlayerAI, Group and ObjectAccessor implementation dependencies local; RaidTargetIcon remains forward-declared."
 for listener in ThreatReservationTerminalListener HealReservationTerminalListener ControlReservationTerminalListener; do
     if grep -Fq "#include \"Engine/${listener}.h\"" "$partybot_ai_header" ||
        ! grep -Fq "#include \"Engine/${listener}.h\"" "$partybot_ai_source" ||

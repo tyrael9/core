@@ -9949,6 +9949,7 @@ if grep -Fq '#include "ActionResultListener.h"' "$partybot_engine_header" ||
    ! grep -Fq '#include "ActionResultEvent.h"' "$action_continuation_queue" ||
    ! grep -Fq '#include "CoreSpellTerminalEvent.h"' "$action_continuation_queue" ||
    ! grep -Fq '#include "PointMovementTerminalEvent.h"' "$action_continuation_queue" ||
+   ! grep -Fq '#include "PlayerBots/Engine/ItemUseTerminalListener.h"' "$core_combat_simulator_source" ||
    ! grep -Fq '#include "ActionResultListener.h"' "$partybot_engine_source" ||
    ! grep -Fq '#include "CoreSpellTerminalListener.h"' "$partybot_engine_source" ||
    ! grep -Fq '#include "PointMovementTerminalListener.h"' "$partybot_engine_source" ||

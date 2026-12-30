@@ -57,6 +57,7 @@
 #include "PlayerBots/Engine/CancelOwnCastAction.h"
 #include "PlayerBots/Engine/SpellSnapshotTypes.h"
 #include "PlayerBots/Engine/PartyBotEngine.h"
+#include "PlayerBots/Engine/ItemUseTerminalListener.h"
 #include "PlayerBots/Engine/CoreSpellTerminalListener.h"
 #include "PlayerBots/Engine/PointMovementTerminalListener.h"
 #include "PlayerBots/Engine/ExecutionAuthority.h"

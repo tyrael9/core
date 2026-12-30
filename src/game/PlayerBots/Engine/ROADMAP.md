@@ -2106,4 +2106,11 @@ This is an include-graph reduction only. The initial Trusted push #8305 and PR-s
 
 PartyBotEngine.h now forward-declares ItemUseTerminalListener because the public API holds only shared_ptr references. PartyBotEngine.cpp and the direct test fixture include the complete listener definition. ActionContinuationQueue.h now imports ItemUseAggregate.h directly for ItemUseTerminalEvent and no longer imports the unrelated observer interface.
 
-The ratchet enforces the public-header, queue, implementation and test include ownership. This is compile-time dependency cleanup only; ItemUse aggregate event processing, continuation state changes and terminal callback semantics do not change. Trusted and PR-safe revalidation is pending. The Architecture Gate remains OPEN; combat feature work remains paused.
+The ratchet enforces the public-header, queue, implementation and test include ownership. This is compile-time dependency cleanup only; ItemUse aggregate event processing, continuation state changes and terminal callback semantics do not change. PR-safe #8310 passed the full public test/build path. Trusted #8309 passed pure tests, ratchet, report collector, Configure and full ARM64 / Vanilla 5875 build, but failed its Core-backed simulator on F62b Warrior Taunt Engine Action; a failed-job rerun is in progress. The same fixture passed in Trusted #8303.
+
+
+## 115. 2026-12-30 PT — separate terminal/action-result event DTOs from listener interfaces (source-integrated; CI pending)
+
+ActionResultEvent.h, CoreSpellTerminalEvent.h and PointMovementTerminalEvent.h now own the three detached event value contracts independently of their Listener interfaces. ActionResultListener.h no longer pulls in the full DecisionContext.h; it forward-declares DecisionContext for the callback's const-reference parameter. PartyBotEngine.h and ActionContinuationQueue.h include the DTOs they store/consume and no longer import listener interfaces; concrete implementation, test and simulator consumers own their listener includes.
+
+The ratchet requires the public Engine/queue DTO-only boundary and direct listener includes in actual consumers. Event fields, callback signatures/order, Group/Raid terminal receipts, continuation matching and runtime behavior are unchanged. Trusted and PR-safe revalidation is pending; Architecture Gate remains OPEN and combat feature tracks remain paused.

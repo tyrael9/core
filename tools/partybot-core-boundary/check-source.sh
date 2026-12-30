@@ -9922,3 +9922,47 @@ if grep -Fq '#include "ItemUseTerminalListener.h"' "$partybot_engine_header" ||
     exit 1
 fi
 echo "[CoreBoundary] PASS: ItemUse terminal listener interface is implementation/test-local; ActionContinuationQueue depends only on the aggregate event contract."
+
+
+# Engine policy and continuation queues consume detached terminal/result event
+# values. Listener interfaces are registration/dispatch dependencies only.
+partybot_engine_header="$ROOT/src/game/PlayerBots/Engine/PartyBotEngine.h"
+partybot_engine_source="$ROOT/src/game/PlayerBots/Engine/PartyBotEngine.cpp"
+partybot_engine_tests="$ROOT/src/game/PlayerBots/Engine/tests/PartyBotEngineTests.cpp"
+core_combat_simulator_source="$ROOT/src/game/PlayerBots/Engine/CoreCombatSimulator.cpp"
+action_continuation_queue="$ROOT/src/game/PlayerBots/Engine/ActionContinuationQueue.h"
+action_result_listener="$ROOT/src/game/PlayerBots/Engine/ActionResultListener.h"
+core_spell_listener="$ROOT/src/game/PlayerBots/Engine/CoreSpellTerminalListener.h"
+point_movement_listener="$ROOT/src/game/PlayerBots/Engine/PointMovementTerminalListener.h"
+if grep -Fq '#include "ActionResultListener.h"' "$partybot_engine_header" ||
+   grep -Fq '#include "CoreSpellTerminalListener.h"' "$partybot_engine_header" ||
+   grep -Fq '#include "PointMovementTerminalListener.h"' "$partybot_engine_header" ||
+   ! grep -Fq '#include "ActionResultEvent.h"' "$partybot_engine_header" ||
+   ! grep -Fq '#include "CoreSpellTerminalEvent.h"' "$partybot_engine_header" ||
+   ! grep -Fq '#include "PointMovementTerminalEvent.h"' "$partybot_engine_header" ||
+   ! grep -Fq 'class ActionResultListener;' "$partybot_engine_header" ||
+   ! grep -Fq 'class CoreSpellTerminalListener;' "$partybot_engine_header" ||
+   ! grep -Fq 'class PointMovementTerminalListener;' "$partybot_engine_header" ||
+   grep -Fq '#include "ActionResultListener.h"' "$action_continuation_queue" ||
+   grep -Fq '#include "CoreSpellTerminalListener.h"' "$action_continuation_queue" ||
+   grep -Fq '#include "PointMovementTerminalListener.h"' "$action_continuation_queue" ||
+   ! grep -Fq '#include "ActionResultEvent.h"' "$action_continuation_queue" ||
+   ! grep -Fq '#include "CoreSpellTerminalEvent.h"' "$action_continuation_queue" ||
+   ! grep -Fq '#include "PointMovementTerminalEvent.h"' "$action_continuation_queue" ||
+   ! grep -Fq '#include "ActionResultListener.h"' "$partybot_engine_source" ||
+   ! grep -Fq '#include "CoreSpellTerminalListener.h"' "$partybot_engine_source" ||
+   ! grep -Fq '#include "PointMovementTerminalListener.h"' "$partybot_engine_source" ||
+   ! grep -Fq '#include "ActionResultListener.h"' "$partybot_engine_tests" ||
+   ! grep -Fq '#include "CoreSpellTerminalListener.h"' "$partybot_engine_tests" ||
+   ! grep -Fq '#include "PointMovementTerminalListener.h"' "$partybot_engine_tests" ||
+   ! grep -Fq '#include "CoreSpellTerminalListener.h"' "$core_combat_simulator_source" ||
+   ! grep -Fq '#include "PointMovementTerminalListener.h"' "$core_combat_simulator_source" ||
+   ! grep -Fq '#include "ActionResultEvent.h"' "$action_result_listener" ||
+   grep -Fq '#include "DecisionContext.h"' "$action_result_listener" ||
+   ! grep -Fq 'struct DecisionContext;' "$action_result_listener" ||
+   ! grep -Fq '#include "CoreSpellTerminalEvent.h"' "$core_spell_listener" ||
+   ! grep -Fq '#include "PointMovementTerminalEvent.h"' "$point_movement_listener"; then
+    echo "::error::Event DTOs must be independent from listener interfaces; public Engine and continuation headers consume only DTOs, with listener definitions included by direct implementers."
+    exit 1
+fi
+echo "[CoreBoundary] PASS: ActionResult/CoreSpell/PointMovement event DTOs are decoupled from listener interfaces and DecisionContext implementation dependencies."

@@ -44031,14 +44031,14 @@ bool RunEngineCorePlayerSpellHealSmokeTest(Map& map)
     if (f39fAIInstalled)
         f39fAI->m_updateTimer.Reset(600000);
 
-    class F39fItemCapture final : public PartyBotEngine::ItemUseTerminalListener
+    class F39fItemCapture final : public ItemUseTerminalListener
     {
     public:
-        void OnItemUseTerminal(PartyBotEngine::ItemUseTerminalEvent const& event) override
+        void OnItemUseTerminal(ItemUseTerminalEvent const& event) override
         {
             events.push_back(event);
         }
-        std::vector<PartyBotEngine::ItemUseTerminalEvent> events;
+        std::vector<ItemUseTerminalEvent> events;
     };
     std::shared_ptr<F39fItemCapture> f39fItems(new F39fItemCapture());
     std::shared_ptr<CaptureCoreSpellTerminalListener> f39fSpells(
@@ -44090,7 +44090,7 @@ bool RunEngineCorePlayerSpellHealSmokeTest(Map& map)
         preparing.targetGuid = f39fGuid.GetRawValue();
         NotifyPlayerSpellPreparing(preparing);
     }
-    PartyBotEngine::SpellActionCorrelation f39fSpellValue;
+    SpellActionCorrelation f39fSpellValue;
     bool const f39fSpellPrepared =
         PartyBotHost::CopyPartyBotSpellActionCorrelationValue(f39fSpell, f39fSpellValue) &&
         f39fSpellValue.actionId == f39fAction &&
@@ -44123,7 +44123,7 @@ bool RunEngineCorePlayerSpellHealSmokeTest(Map& map)
         NotifyPlayerSpellPreparing(newPreparing);
     }
     PartyBotHost::ItemUseDispatchCorrelation unexpectedDispatch;
-    PartyBotEngine::SpellActionCorrelation unexpectedSpell;
+    SpellActionCorrelation unexpectedSpell;
     bool const f39fNewItemRejected = f39fControlActive &&
         !PartyBotHost::CopyPartyBotItemUseDispatchCorrelation(
             f39fNewDispatch, unexpectedDispatch) &&
@@ -44174,22 +44174,22 @@ bool RunEngineCorePlayerSpellHealSmokeTest(Map& map)
     if (f39fControlActive && f39fSpellPrepared)
         NotifyPlayerSpellFinished(terminal);
 
-    PartyBotEngine::ItemUseMutationEvent mutationValue;
+    ItemUseMutationEvent mutationValue;
     bool const f39fMutationCaptured = f39fAI->m_partyBotEngine.PopItemUseMutationEvent(
         mutationValue);
     bool const f39fItemTerminal = f39fItems->events.size() == 1u &&
-        f39fItems->events[0].status == PartyBotEngine::ItemUseAggregateStatus::AllSucceeded &&
+        f39fItems->events[0].status == ItemUseAggregateStatus::AllSucceeded &&
         f39fItems->events[0].childCount == 1u &&
         f39fItems->events[0].completedChildCount == 1u &&
         f39fItems->events[0].observedMutationCount == 1u &&
         f39fItems->events[0].children[0].status ==
-            PartyBotEngine::ItemUseChildStatus::Succeeded &&
+            ItemUseChildStatus::Succeeded &&
         f39fMutationCaptured &&
         mutationValue.itemUseId == f39fDispatchValue.itemUseId &&
         mutationValue.childId == childValue.childId &&
         mutationValue.itemGuid == f39fItemGuid &&
-        mutationValue.kind == PartyBotEngine::ItemUseMutationKind::CountChanged &&
-        mutationValue.phase == PartyBotEngine::ItemUseMutationPhase::AfterEffects &&
+        mutationValue.kind == ItemUseMutationKind::CountChanged &&
+        mutationValue.phase == ItemUseMutationPhase::AfterEffects &&
         mutationValue.beforeCount == 1u && mutationValue.afterCount == 0u &&
         f39fAI->m_partyBotEngine.GetPendingItemUseCount() == 0u;
     bool const f39fItemRowsRetired =
@@ -44202,7 +44202,7 @@ bool RunEngineCorePlayerSpellHealSmokeTest(Map& map)
         f39fSpells->events[0].encounterId == f39fEncounter &&
         f39fSpells->events[0].spellId == f39fSpellId &&
         f39fSpells->events[0].targetGuid == f39fGuid.GetRawValue() &&
-        f39fSpells->events[0].status == PartyBotEngine::CoreSpellTerminalStatus::Succeeded &&
+        f39fSpells->events[0].status == CoreSpellTerminalStatus::Succeeded &&
         !PartyBotHost::CopyPartyBotSpellActionCorrelationValue(
             f39fSpell, unexpectedSpell);
     bool const f39fNewSpellRowAbsent =

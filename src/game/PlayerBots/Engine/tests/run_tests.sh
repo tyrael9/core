@@ -230,3 +230,9 @@ c++ -std=c++14 -Wall -Wextra -pedantic -fsyntax-only \
 c++ -std=c++14 -Wall -Wextra -pedantic -fsyntax-only \
     -I "$ROOT/src/game/PlayerBots/Engine" \
     "$ROOT/src/game/PlayerBots/Engine/tests/GroupRaidSourceObservationTypesHeaderBoundaryTests.cpp"
+
+# The observation reducer depends on a focused pure algorithm header, not the
+# compatibility aggregate or a transitive include from another subsystem.
+c++ -std=c++14 -Wall -Wextra -pedantic -fsyntax-only \
+    -I "$ROOT/src/game/PlayerBots/Engine" \
+    "$ROOT/src/game/PlayerBots/Engine/tests/GroupRaidSourceObservationAlgorithmsHeaderBoundaryTests.cpp"

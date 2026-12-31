@@ -2,6 +2,7 @@
 #define MANGOS_PARTYBOT_GROUP_RAID_OBSERVATION_REDUCER_H
 
 #include "GroupRaidObservationTypes.h"
+#include "GroupRaidSourceObservationAlgorithms.h"
 #include <algorithm>
 #include <cstddef>
 #include <cstdint>

@@ -10478,11 +10478,20 @@ if ! grep -Fq '#include "GroupRaidIdentityTypes.h"' "$group_raid_contract_header
 fi
 echo "[CoreBoundary] PASS: Group/Raid assignment consumers are decoupled from the full roster/map contract."
 
-# Group/Raid source observations are detached input DTOs. Keep their
-# schema/validation definitions independent of the cursor/roster algorithms.
+# Group/Raid source DTOs, cursor algorithms and compatibility aggregation
+# have distinct owners. The reducer must import the algorithm contract directly.
 group_raid_source_types="$ROOT/src/game/PlayerBots/Engine/GroupRaidSourceObservationTypes.h"
+group_raid_source_algorithms="$ROOT/src/game/PlayerBots/Engine/GroupRaidSourceObservationAlgorithms.h"
 group_raid_observation_types="$ROOT/src/game/PlayerBots/Engine/GroupRaidObservationTypes.h"
+group_raid_source_types_test="$ROOT/src/game/PlayerBots/Engine/tests/GroupRaidSourceObservationTypesHeaderBoundaryTests.cpp"
+group_raid_source_algorithms_test="$ROOT/src/game/PlayerBots/Engine/tests/GroupRaidSourceObservationAlgorithmsHeaderBoundaryTests.cpp"
+group_raid_reducer="$ROOT/src/game/PlayerBots/Engine/GroupRaidObservationReducer.h"
 if ! grep -Fq '#include "GroupRaidSourceObservationTypes.h"' "$group_raid_contract_header" ||
+   ! grep -Fq '#include "GroupRaidSourceObservationAlgorithms.h"' "$group_raid_contract_header" ||
+   ! grep -Fq '#include "GroupRaidAssignmentContract.h"' "$group_raid_contract_header" ||
+   ! grep -Fq '#include "GroupRaidSourceObservationTypes.h"' "$group_raid_source_algorithms" ||
+   ! grep -Fq '#include "GroupRaidSourceObservationAlgorithms.h"' "$group_raid_reducer" ||
+   ! grep -Fq '#include "GroupRaidObservationTypes.h"' "$group_raid_reducer" ||
    ! grep -Fq '#include "GroupRaidIdentityTypes.h"' "$group_raid_observation_types" ||
    ! grep -Fq '#include "GroupRaidSourceObservationTypes.h"' "$group_raid_observation_types" ||
    grep -Fq '#include "GroupRaidContract.h"' "$group_raid_observation_types" ||
@@ -10491,15 +10500,20 @@ if ! grep -Fq '#include "GroupRaidSourceObservationTypes.h"' "$group_raid_contra
    ! grep -Fq 'struct MapMemberPartitionCursor' "$group_raid_source_types" ||
    grep -Fq 'ApplyGroupRosterObservation(' "$group_raid_source_types" ||
    grep -Fq 'ApplyMapMemberPartitionObservation(' "$group_raid_source_types" ||
-   grep -Fq 'struct GroupRosterMember' "$group_raid_contract_header" ||
-   grep -Fq 'struct MapMemberObservation' "$group_raid_contract_header" ||
-   ! grep -Fq 'inline GroupRosterApplyResult ApplyGroupRosterObservation' "$group_raid_contract_header" ||
-   ! grep -Fq 'inline MapMemberPartitionApplyResult ApplyMapMemberPartitionObservation' "$group_raid_contract_header" ||
-   ! grep -Fq 'GroupRaidSourceObservationTypesHeaderBoundaryTests.cpp' "$engine_test_runner"; then
-    echo "::error::Group/Raid source observation DTOs and cursor algorithms have crossed their intended header boundary."
+   ! grep -Fq 'inline GroupRosterApplyResult ApplyGroupRosterObservation' "$group_raid_source_algorithms" ||
+   ! grep -Fq 'inline MapMemberPartitionApplyResult ApplyMapMemberPartitionObservation' "$group_raid_source_algorithms" ||
+   grep -Fq 'inline GroupRosterApplyResult ApplyGroupRosterObservation' "$group_raid_contract_header" ||
+   grep -Fq 'inline MapMemberPartitionApplyResult ApplyMapMemberPartitionObservation' "$group_raid_contract_header" ||
+   ! grep -Fq 'GroupRaidSourceObservationTypesHeaderBoundaryTests.cpp' "$engine_test_runner" ||
+   ! grep -Fq 'GroupRaidSourceObservationAlgorithmsHeaderBoundaryTests.cpp' "$engine_test_runner" ||
+   ! grep -Fq '#include "GroupRaidSourceObservationTypes.h"' "$group_raid_source_types_test" ||
+   grep -Fq 'GroupRaidContract.h' "$group_raid_source_types_test" ||
+   ! grep -Fq '#include "GroupRaidSourceObservationAlgorithms.h"' "$group_raid_source_algorithms_test" ||
+   grep -Fq 'GroupRaidContract.h' "$group_raid_source_algorithms_test"; then
+    echo "::error::Group/Raid source observation DTO, algorithm and compatibility header boundaries have drifted."
     exit 1
 fi
-echo "[CoreBoundary] PASS: Group/Raid roster and owning-Map observation DTOs are independent of cursor algorithms."
+echo "[CoreBoundary] PASS: Group/Raid source DTOs, pure cursor algorithms and compatibility aggregate have separate direct dependencies."
 
 # F66c proves real Core Smite impact, not level-based spell-hit chance. The
 # disposable target must be pinned so randomized template levels cannot cause

@@ -1,7 +1,7 @@
 #ifndef MANGOS_PARTYBOT_PARTY_SNAPSHOT_GROUP_OBSERVATION_H
 #define MANGOS_PARTYBOT_PARTY_SNAPSHOT_GROUP_OBSERVATION_H
 
-#include "GroupRaidObservationReducer.h"
+#include "GroupRaidObservationTypes.h"
 #include <cstdint>
 
 namespace PartyBotEngine

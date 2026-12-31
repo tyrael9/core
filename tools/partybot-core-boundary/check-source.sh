@@ -10334,3 +10334,27 @@ if ! grep -Fq '#include "HostileOwnership.h"' "$dps_assist_trigger" ||
     exit 1
 fi
 echo "[CoreBoundary] PASS: DPS/Tank assignment triggers directly include the HostileOwnership value contract."
+
+# PartySnapshotGroupObservation is a detached value view. It needs the
+# Group/Raid observation DTOs but not the reducer's algorithm implementation.
+snapshot_group_view_header="$ROOT/src/game/PlayerBots/Engine/PartySnapshotGroupObservation.h"
+observation_types_header="$ROOT/src/game/PlayerBots/Engine/GroupRaidObservationTypes.h"
+observation_reducer_header="$ROOT/src/game/PlayerBots/Engine/GroupRaidObservationReducer.h"
+snapshot_group_view_test="$ROOT/src/game/PlayerBots/Engine/tests/PartySnapshotGroupObservationHeaderBoundaryTests.cpp"
+if ! grep -Fq '#include "GroupRaidObservationTypes.h"' "$snapshot_group_view_header" ||
+   grep -Fq '#include "GroupRaidObservationReducer.h"' "$snapshot_group_view_header" ||
+   ! grep -Fq '#include "GroupRaidObservationTypes.h"' "$observation_reducer_header" ||
+   grep -Eq '^enum GroupRaidObservationIssue|^struct GroupRaidObservationMember|^struct GroupRaidObservationPartition|^struct GroupRaidObservation|^enum class GroupRaidReductionResult' "$observation_reducer_header" ||
+   ! grep -Fq 'enum GroupRaidObservationIssue' "$observation_types_header" ||
+   ! grep -Fq 'struct GroupRaidObservationMember' "$observation_types_header" ||
+   ! grep -Fq 'struct GroupRaidObservationPartition' "$observation_types_header" ||
+   ! grep -Fq 'struct GroupRaidObservation' "$observation_types_header" ||
+   ! grep -Fq 'enum class GroupRaidReductionResult' "$observation_types_header" ||
+   grep -Fq '#include "GroupRaidObservationReducer.h"' "$observation_types_header" ||
+   ! grep -Fq 'PartySnapshotGroupObservationHeaderBoundaryTests.cpp' "$engine_test_runner" ||
+   ! grep -Fq '#include "PartySnapshotGroupObservation.h"' "$snapshot_group_view_test" ||
+   grep -Fq '#include "GroupRaidObservationReducer.h"' "$snapshot_group_view_test"; then
+    echo "::error::PartySnapshotGroupObservation must own detached Group/Raid observation DTOs without importing the reducer algorithm header."
+    exit 1
+fi
+echo "[CoreBoundary] PASS: PartySnapshot Group/Raid view depends on observation DTOs, not the reducer implementation."

@@ -176,3 +176,9 @@ c++ -std=c++14 -Wall -Wextra -pedantic -fsyntax-only \
 c++ -std=c++14 -Wall -Wextra -pedantic -fsyntax-only \
     -I "$ROOT/src/game/PlayerBots/Engine" \
     "$ROOT/src/game/PlayerBots/Engine/tests/HostileAssignmentTriggerHeaderBoundaryTests.cpp"
+
+# PartySnapshot's Group/Raid view needs detached observation values, not the
+# reducer algorithm header. Compile the view contract in isolation.
+c++ -std=c++14 -Wall -Wextra -pedantic -fsyntax-only \
+    -I "$ROOT/src/game/PlayerBots/Engine" \
+    "$ROOT/src/game/PlayerBots/Engine/tests/PartySnapshotGroupObservationHeaderBoundaryTests.cpp"

@@ -10490,6 +10490,8 @@ if ! grep -Fq '#include "GroupRaidSourceObservationTypes.h"' "$group_raid_contra
    ! grep -Fq '#include "GroupRaidSourceObservationAlgorithms.h"' "$group_raid_contract_header" ||
    ! grep -Fq '#include "GroupRaidAssignmentContract.h"' "$group_raid_contract_header" ||
    ! grep -Fq '#include "GroupRaidSourceObservationTypes.h"' "$group_raid_source_algorithms" ||
+   grep -Fq '#include "GroupRaidContract.h"' "$group_raid_source_algorithms" ||
+   grep -Fq '#include "GroupRaidAssignmentContract.h"' "$group_raid_source_algorithms" ||
    ! grep -Fq '#include "GroupRaidSourceObservationAlgorithms.h"' "$group_raid_reducer" ||
    ! grep -Fq '#include "GroupRaidObservationTypes.h"' "$group_raid_reducer" ||
    ! grep -Fq '#include "GroupRaidIdentityTypes.h"' "$group_raid_observation_types" ||
@@ -10500,8 +10502,14 @@ if ! grep -Fq '#include "GroupRaidSourceObservationTypes.h"' "$group_raid_contra
    ! grep -Fq 'struct MapMemberPartitionCursor' "$group_raid_source_types" ||
    grep -Fq 'ApplyGroupRosterObservation(' "$group_raid_source_types" ||
    grep -Fq 'ApplyMapMemberPartitionObservation(' "$group_raid_source_types" ||
+   ! grep -Fq 'inline ObservationApplyResult ApplyObservation' "$group_raid_source_algorithms" ||
+   ! grep -Fq 'inline MemberBindingApplyResult AdvanceMemberBindingGeneration' "$group_raid_source_algorithms" ||
+   ! grep -Fq 'inline bool SameGroupRosterIdentitySet' "$group_raid_source_algorithms" ||
    ! grep -Fq 'inline GroupRosterApplyResult ApplyGroupRosterObservation' "$group_raid_source_algorithms" ||
    ! grep -Fq 'inline MapMemberPartitionApplyResult ApplyMapMemberPartitionObservation' "$group_raid_source_algorithms" ||
+   grep -Fq 'inline ObservationApplyResult ApplyObservation' "$group_raid_contract_header" ||
+   grep -Fq 'inline MemberBindingApplyResult AdvanceMemberBindingGeneration' "$group_raid_contract_header" ||
+   grep -Fq 'inline bool SameGroupRosterIdentitySet' "$group_raid_contract_header" ||
    grep -Fq 'inline GroupRosterApplyResult ApplyGroupRosterObservation' "$group_raid_contract_header" ||
    grep -Fq 'inline MapMemberPartitionApplyResult ApplyMapMemberPartitionObservation' "$group_raid_contract_header" ||
    ! grep -Fq 'GroupRaidSourceObservationTypesHeaderBoundaryTests.cpp' "$engine_test_runner" ||

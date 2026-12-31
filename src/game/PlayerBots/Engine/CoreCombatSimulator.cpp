@@ -48384,6 +48384,29 @@ bool RunGroupLifetimeGenerationSmokeTest()
 class SimulatorSessionPolicyPlayerBotMgr final : public PlayerBotMgr
 {
 public:
+    // Exercise protected Manager lifecycle seams without reopening their
+    // production public API.
+    void AddTempBotForTest(uint32 account, uint32 time)
+    {
+        AddTempBot(account, time);
+    }
+    void RefreshTempBotForTest(uint32 account)
+    {
+        RefreshTempBot(account);
+    }
+    void UpdateManagerForTest(uint32 diff)
+    {
+        Update(diff);
+    }
+    void NotifyBotLoginForTest(PlayerBotEntry* entry)
+    {
+        OnBotLogin(entry);
+    }
+    void NotifyBotLogoutForTest(PlayerBotEntry* entry)
+    {
+        OnBotLogout(entry);
+    }
+
     void SetSavingAllowed(bool allowed) { m_confAllowSaving = allowed; }
     bool IsSavingAllowedForTest() const { return m_confAllowSaving; }
     void SetShowInWhoList(bool visible) { m_confShowInWhoList = visible; }
@@ -49176,7 +49199,7 @@ bool RunDatabaseBackedSessionLoginSmokeTest()
         botReplacementActiveSourcePreserved &&
         botReplacementOccupiedContextPreserved;
 
-    botManager.AddTempBot(botAccount, 20000);
+    botManager.AddTempBotForTest(botAccount, 20000);
     sWorld.SetSessionPolicyProvider(&botManager);
     WorldSession* const botReplacementSession =
         new WorldSession(botAccount, nullptr, SEC_PLAYER, 0, LOCALE_enUS);
@@ -49379,7 +49402,7 @@ bool RunDatabaseBackedSessionLoginSmokeTest()
 
     if (botSocketBackedSourceReady)
     {
-        botManager.AddTempBot(botAccount, 20000);
+        botManager.AddTempBotForTest(botAccount, 20000);
         sWorld.SetSessionPolicyProvider(&botManager);
         socketBackedReplacementSession =
             new WorldSession(botAccount, nullptr, SEC_PLAYER, 0, LOCALE_enUS);
@@ -49662,7 +49685,7 @@ bool RunDatabaseBackedSessionLoginSmokeTest()
         creatorPlayerWasLiveForReplacement &&
         !creatorPlayer->IsInWorld() && creatorPlayer->FindMap() == nullptr &&
         creatorPlayer->GetMapBindingGeneration() == 0;
-    botManager.AddTempBot(creatorAccount, 20000);
+    botManager.AddTempBotForTest(creatorAccount, 20000);
     sWorld.SetSessionPolicyProvider(&botManager);
     WorldSession* const creatorReplacementSession =
         new WorldSession(creatorAccount, nullptr, SEC_PLAYER, 0, LOCALE_enUS);
@@ -49734,7 +49757,7 @@ bool RunDatabaseBackedSessionLoginSmokeTest()
     std::shared_ptr<PlayerBotEntry> noPlayerEntry =
         botManager.RegisterRuntimeBot(noPlayerGuid, noPlayerAccount, noPlayerAI);
     std::weak_ptr<PlayerBotEntry> noPlayerEntryLifetime(noPlayerEntry);
-    botManager.OnBotLogin(noPlayerEntry.get());
+    botManager.NotifyBotLoginForTest(noPlayerEntry.get());
     ++botManager.GetStats().onlineCount;
     WorldSession* const noPlayerOldSession =
         new WorldSession(noPlayerAccount, nullptr, SEC_PLAYER, 0, LOCALE_enUS);
@@ -49749,7 +49772,7 @@ bool RunDatabaseBackedSessionLoginSmokeTest()
         noPlayerOldSession->HasSessionOwnedContext() &&
         noPlayerOldSession->GetSessionOwnedAI() == noPlayerAI &&
         !noPlayerOldSession->IsSessionOwnedContextOffline();
-    botManager.AddTempBot(noPlayerAccount, 20000);
+    botManager.AddTempBotForTest(noPlayerAccount, 20000);
     sWorld.SetSessionPolicyProvider(&botManager);
     WorldSession* const noPlayerReplacementSession =
         new WorldSession(noPlayerAccount, nullptr, SEC_PLAYER, 0, LOCALE_enUS);
@@ -49821,9 +49844,9 @@ bool RunDatabaseBackedSessionLoginSmokeTest()
             inactiveContextGuid, inactiveContextAccount, inactiveContextAI);
     std::weak_ptr<PlayerBotEntry> inactiveContextEntryLifetime(
         inactiveContextEntry);
-    botManager.OnBotLogin(inactiveContextEntry.get());
+    botManager.NotifyBotLoginForTest(inactiveContextEntry.get());
     ++botManager.GetStats().onlineCount;
-    botManager.OnBotLogout(inactiveContextEntry.get());
+    botManager.NotifyBotLogoutForTest(inactiveContextEntry.get());
     --botManager.GetStats().onlineCount;
 
     WorldSession* const inactiveContextOldSession =
@@ -49845,7 +49868,7 @@ bool RunDatabaseBackedSessionLoginSmokeTest()
         inactiveContextOldSessionRegistered &&
         !inactiveContextOldSession->ShouldKeepSessionAlive();
 
-    botManager.AddTempBot(inactiveContextAccount, 20000);
+    botManager.AddTempBotForTest(inactiveContextAccount, 20000);
     sWorld.SetSessionPolicyProvider(&botManager);
     WorldSession* const inactiveContextReplacementSession =
         new WorldSession(inactiveContextAccount, nullptr, SEC_PLAYER, 0,
@@ -50121,7 +50144,7 @@ bool RunDatabaseBackedSessionLoginSmokeTest()
 
     SimulatorSessionPolicyPlayerBotMgr replacementSessionPolicy;
     replacementSessionPolicy.SetSavingAllowed(true);
-    replacementSessionPolicy.AddTempBot(ordinaryAccount, 20000);
+    replacementSessionPolicy.AddTempBotForTest(ordinaryAccount, 20000);
     sWorld.SetSessionPolicyProvider(&replacementSessionPolicy);
 
     WorldSession* const replacementSession =
@@ -50807,12 +50830,12 @@ bool RunWorldSessionPolicyBoundarySmokeTest(Map& map)
     // their scalar account lease. Refresh restores a nearly-expired lease.
     WorldSession temporarySession(temporaryAccount, nullptr, SEC_PLAYER, 0, LOCALE_enUS);
     temporarySession.SetSessionPolicy(&policy);
-    policy.AddTempBot(temporaryAccount, 500);
-    policy.RefreshTempBot(temporaryAccount);
+    policy.AddTempBotForTest(temporaryAccount, 500);
+    policy.RefreshTempBotForTest(temporaryAccount);
     bool const temporaryLeaseKeptAlive =
         temporarySession.ShouldKeepSessionAlive() &&
         policy.GetTempBotDelay(temporaryAccount) == 1000;
-    policy.Update(1001);
+    policy.UpdateManagerForTest(1001);
     bool const temporaryLeaseExpired = !temporarySession.ShouldKeepSessionAlive();
 
     // Socketless inbound packet eligibility is a host policy decision. A

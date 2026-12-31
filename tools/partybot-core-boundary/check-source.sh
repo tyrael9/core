@@ -10678,4 +10678,41 @@ if grep -Eq 'ForceAccountConnection|IsChatBot|GenBotAccountId' <<<"$playerbot_mg
     echo "::error::PlayerBotMgr must keep account/chat/allocation helpers private while preserving the public permanent-Bot roster query."
     exit 1
 fi
-echo "[CoreBoundary] PASS: PlayerBotMgr keeps Session-policy/account-allocation helpers private and exposes only the required permanent-Bot roster query."
+
+# Keep Manager-internal lifecycle plumbing out of the public Host API. A
+# simulator-only derived fixture uses named wrappers for the protected test
+# seams; Core lifecycle entry points remain the public WorldLifecycleService.
+playerbot_mgr_protected_test_hook_block="$(sed -n '/^    protected:/,/^};/p' "$playerbot_mgr_header")"
+playerbot_mgr_simulator_source="$ROOT/src/game/PlayerBots/Engine/CoreCombatSimulator.cpp"
+if grep -Fq 'void LoadConfig();' <<<"$playerbot_mgr_public_api_block" ||
+   grep -Fq 'void Update(uint32 diff);' <<<"$playerbot_mgr_public_api_block" ||
+   grep -Fq 'bool AddOrRemoveBot();' <<<"$playerbot_mgr_public_api_block" ||
+   grep -Fq 'bool DeleteRandomBot();' <<<"$playerbot_mgr_public_api_block" ||
+   grep -Fq 'void Shutdown();' <<<"$playerbot_mgr_public_api_block" ||
+   grep -Fq 'void FlushEncounterTracesForShutdown();' <<<"$playerbot_mgr_public_api_block" ||
+   grep -Fq 'void OnBotLogout(PlayerBotEntry *e);' <<<"$playerbot_mgr_public_api_block" ||
+   grep -Fq 'void OnBotLogin(PlayerBotEntry *e);' <<<"$playerbot_mgr_public_api_block" ||
+   grep -Fq 'void AddTempBot(uint32 account, uint32 time);' <<<"$playerbot_mgr_public_api_block" ||
+   grep -Fq 'void RefreshTempBot(uint32 account);' <<<"$playerbot_mgr_public_api_block" ||
+   ! grep -Fq 'void LoadConfig();' <<<"$playerbot_mgr_private_helper_block" ||
+   ! grep -Fq 'bool AddOrRemoveBot();' <<<"$playerbot_mgr_private_helper_block" ||
+   ! grep -Fq 'bool DeleteRandomBot();' <<<"$playerbot_mgr_private_helper_block" ||
+   ! grep -Fq 'void Shutdown();' <<<"$playerbot_mgr_private_helper_block" ||
+   ! grep -Fq 'void FlushEncounterTracesForShutdown();' <<<"$playerbot_mgr_private_helper_block" ||
+   ! grep -Fq 'void Update(uint32 diff);' <<<"$playerbot_mgr_protected_test_hook_block" ||
+   ! grep -Fq 'void OnBotLogout(PlayerBotEntry *e);' <<<"$playerbot_mgr_protected_test_hook_block" ||
+   ! grep -Fq 'void OnBotLogin(PlayerBotEntry *e);' <<<"$playerbot_mgr_protected_test_hook_block" ||
+   ! grep -Fq 'void AddTempBot(uint32 account, uint32 time);' <<<"$playerbot_mgr_protected_test_hook_block" ||
+   ! grep -Fq 'void RefreshTempBot(uint32 account);' <<<"$playerbot_mgr_protected_test_hook_block" ||
+   ! grep -Fq 'void OnWorldUpdate(uint32 diff) override;' <<<"$playerbot_mgr_public_api_block" ||
+   ! grep -Fq 'void OnWorldShutdown() override;' <<<"$playerbot_mgr_public_api_block" ||
+   ! grep -Fq 'void AddTempBotForTest(uint32 account, uint32 time)' "$playerbot_mgr_simulator_source" ||
+   ! grep -Fq 'void RefreshTempBotForTest(uint32 account)' "$playerbot_mgr_simulator_source" ||
+   ! grep -Fq 'void UpdateManagerForTest(uint32 diff)' "$playerbot_mgr_simulator_source" ||
+   ! grep -Fq 'void NotifyBotLoginForTest(PlayerBotEntry* entry)' "$playerbot_mgr_simulator_source" ||
+   ! grep -Fq 'void NotifyBotLogoutForTest(PlayerBotEntry* entry)' "$playerbot_mgr_simulator_source" ||
+   grep -Eq '\b(botManager|policy|replacementSessionPolicy)\.(AddTempBot|RefreshTempBot|OnBotLogin|OnBotLogout|Update)[[:space:]]*\(' "$playerbot_mgr_simulator_source"; then
+    echo "::error::PlayerBotMgr lifecycle plumbing must stay private/protected, with simulator calls routed through explicit test wrappers."
+    exit 1
+fi
+echo "[CoreBoundary] PASS: PlayerBotMgr lifecycle helpers are non-public; Core lifecycle callbacks stay public and simulator fixtures use named protected-hook wrappers."

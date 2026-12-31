@@ -80,7 +80,6 @@ class PlayerBotMgr : public WorldSessionPolicy, public WorldLifecycleService
         PlayerBotMgr();
         ~PlayerBotMgr();
 
-        void LoadConfig();
         void Load();
 
         void OnWorldConfigLoaded() override;
@@ -90,8 +89,6 @@ class PlayerBotMgr : public WorldSessionPolicy, public WorldLifecycleService
         void OnWorldMapUpdateFinished() override;
         void OnWorldShutdown() override;
 
-        void Update(uint32 diff);
-        bool AddOrRemoveBot();
 
         bool AddBot(PlayerBotAI* ai);
         bool AddBot(uint32 playerGuid, bool chatBot = false, PlayerBotAI* pAI = nullptr);
@@ -99,23 +96,13 @@ class PlayerBotMgr : public WorldSessionPolicy, public WorldLifecycleService
         bool DeleteBot(uint32 playerGuid);
 
         bool AddRandomBot();
-        bool DeleteRandomBot();
 
         void AddBattleBot(BattleGroundQueueTypeId queueType, Team botTeam, uint32 botLevel, bool temporary);
         void DeleteBattleBots();
 
-        // Retire PartyBot-owned observers and actors after world updates stop.
-        // World calls this once before kicking ordinary Player sessions.
-        void Shutdown();
         void DeleteAll();
-        // Flush map-owned PartyBot encounter boundaries after world updates stop.
-        void FlushEncounterTracesForShutdown();
         void AddAllBots();
 
-        void OnBotLogout(PlayerBotEntry *e);
-        void OnBotLogin(PlayerBotEntry *e);
-        void AddTempBot(uint32 account, uint32 time);
-        void RefreshTempBot(uint32 account);
 
         bool CanSavePlayerData(bool hasSessionOwnedContext) const override;
         bool CanLoadCharacterForSession(uint32 playerGuid, uint32 databaseAccountId,
@@ -142,7 +129,21 @@ class PlayerBotMgr : public WorldSessionPolicy, public WorldLifecycleService
                                     bool sessionOwnedContextOffline) const;
         bool IsChatBot(uint32 playerGuid) const;
         uint32 GenBotAccountId() { return ++m_maxAccountId; }
+        void LoadConfig();
+        bool AddOrRemoveBot();
+        bool DeleteRandomBot();
+        // Retire PartyBot-owned observers and actors after world updates stop.
+        // World calls this once before kicking ordinary Player sessions.
+        void Shutdown();
+        // Flush map-owned PartyBot encounter boundaries after world updates stop.
+        void FlushEncounterTracesForShutdown();
     protected:
+        // Testable Host lifecycle hooks stay subclass-only, not public API.
+        void Update(uint32 diff);
+        void OnBotLogout(PlayerBotEntry *e);
+        void OnBotLogin(PlayerBotEntry *e);
+        void AddTempBot(uint32 account, uint32 time);
+        void RefreshTempBot(uint32 account);
         bool LoadBotRosterFromDatabase();
         void LoadHostConfig();
 

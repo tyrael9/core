@@ -1219,3 +1219,12 @@ The second full-build attempt after §124 found that ResurrectGroupMemberAction.
 A new PartyCoordinatorReservationTypesHeaderBoundaryTests.cpp confirms both reservation records are complete, trivially-copyable values without importing PartyCoordinator.h. The pure runner and ratchet protect the detached definitions, the implementation header's direct include, and the action's direct include.
 
 All record fields/defaults and all TryReserve/release/arbitration behavior remain identical. This is compile-time dependency ownership only; no Coordinator lifecycle, trace, action, decision or Bot behavior changes. Trusted and PR-safe validation is pending; Architecture Gate remains OPEN.
+
+
+## 126. 2026-12-30 PT — give assignment-aware Trigger policies direct HostileOwnership dependencies (source-integrated; CI pending)
+
+The build after §125 had progressed through server linking and failed in the Core-backed simulator compile because DpsAssistTrigger.h and TankThreatTrigger.h use complete HostileOwnershipLease values and HostileAssignmentKind enumerators while no longer receiving HostileOwnership.h through PartyCoordinator.h. Both headers now include HostileOwnership.h explicitly; this keeps the snapshot/lease policy values detached from the Coordinator implementation.
+
+HostileAssignmentTriggerHeaderBoundaryTests.cpp includes both concrete headers without PartyCoordinator.h and verifies their Trigger base contract. The pure runner and ratchet pin the direct includes and test wiring.
+
+No assignment lease layout, enum value, Main Tank/off-tank/DPS policy, target-selection ordering, priority, or Bot behavior changes. This is compile-time dependency ownership only. Trusted and PR-safe validation is pending; Architecture Gate remains OPEN.

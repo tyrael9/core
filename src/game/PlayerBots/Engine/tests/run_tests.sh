@@ -170,3 +170,9 @@ c++ -std=c++14 -Wall -Wextra -pedantic -fsyntax-only \
 c++ -std=c++14 -Wall -Wextra -pedantic -fsyntax-only \
     -I "$ROOT/src/game/PlayerBots/Engine" \
     "$ROOT/src/game/PlayerBots/Engine/tests/PartyCoordinatorReservationTypesHeaderBoundaryTests.cpp"
+
+# Concrete assignment-aware triggers own the HostileOwnership value contract
+# they inspect; compile them without PartyCoordinator.h in the include chain.
+c++ -std=c++14 -Wall -Wextra -pedantic -fsyntax-only \
+    -I "$ROOT/src/game/PlayerBots/Engine" \
+    "$ROOT/src/game/PlayerBots/Engine/tests/HostileAssignmentTriggerHeaderBoundaryTests.cpp"

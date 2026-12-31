@@ -2,6 +2,7 @@
 #define MANGOS_PARTYBOT_DPS_ASSIST_TRIGGER_H
 
 #include "DecisionContext.h"
+#include "HostileOwnership.h"
 #include "Trigger.h"
 
 #include <algorithm>

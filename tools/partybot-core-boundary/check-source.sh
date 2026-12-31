@@ -10314,3 +10314,23 @@ if ! grep -Fq '#include "PartyCoordinatorReservationTypes.h"' "$coordinator_head
     exit 1
 fi
 echo "[CoreBoundary] PASS: reservation and threat-reservation DTOs are independent of PartyCoordinator.h."
+
+# Assignment-aware Trigger policies read the complete lease and enum values.
+# They must import the detached HostileOwnership value contract directly.
+dps_assist_trigger="$ROOT/src/game/PlayerBots/Engine/DpsAssistTrigger.h"
+tank_threat_trigger="$ROOT/src/game/PlayerBots/Engine/TankThreatTrigger.h"
+assignment_trigger_test="$ROOT/src/game/PlayerBots/Engine/tests/HostileAssignmentTriggerHeaderBoundaryTests.cpp"
+if ! grep -Fq '#include "HostileOwnership.h"' "$dps_assist_trigger" ||
+   ! grep -Fq '#include "HostileOwnership.h"' "$tank_threat_trigger" ||
+   ! grep -Fq 'HostileOwnershipLease assignment;' "$dps_assist_trigger" ||
+   ! grep -Fq 'HostileOwnershipLease lease;' "$tank_threat_trigger" ||
+   ! grep -Fq 'HostileAssignmentKind::SplitAdd' "$dps_assist_trigger" ||
+   ! grep -Fq 'HostileAssignmentKind::MainTankPrimary' "$tank_threat_trigger" ||
+   ! grep -Fq 'HostileAssignmentTriggerHeaderBoundaryTests.cpp' "$engine_test_runner" ||
+   ! grep -Fq '#include "DpsAssistTrigger.h"' "$assignment_trigger_test" ||
+   ! grep -Fq '#include "TankThreatTrigger.h"' "$assignment_trigger_test" ||
+   grep -Fq '#include "PartyCoordinator.h"' "$assignment_trigger_test"; then
+    echo "::error::Assignment-aware triggers must directly own the detached HostileOwnership value contract and compile independently of PartyCoordinator.h."
+    exit 1
+fi
+echo "[CoreBoundary] PASS: DPS/Tank assignment triggers directly include the HostileOwnership value contract."

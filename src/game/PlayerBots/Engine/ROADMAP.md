@@ -2196,3 +2196,12 @@ The ARM64 build after §124 found a remaining implementation-header leak: Resurr
 A standalone PartyCoordinatorReservationTypesHeaderBoundaryTests.cpp verifies both rows are complete, trivially-copyable value types without importing PartyCoordinator.h. The pure Engine runner compiles that fixture, and the Core Boundary ratchet ensures definitions stay out of PartyCoordinator.h and action consumers own the direct DTO dependency.
 
 This is a declaration/include ownership change only. ReservationType defaults, GUIDs, expiry, amount, spell/action IDs, threat owner/hostile IDs, threat points, expiry values, Coordinator arbitration and release semantics are unchanged. No cast, encounter, action-selection or gameplay behavior changes. Trusted and PR-safe validation is pending; Architecture Gate remains OPEN.
+
+
+## 126. 2026-12-30 PT — make assignment-aware Trigger policies own HostileOwnership.h (source-integrated; CI pending)
+
+The full simulator build after §125 reached and linked the mangosd server, then exposed two more consumers that had relied on the removed Coordinator include: DpsAssistTrigger.h and TankThreatTrigger.h construct/read HostileOwnershipLease and use the complete HostileAssignmentKind enumerators. Both policy headers now include HostileOwnership.h directly; the detached lease and enum remain value-only contracts independent of PartyCoordinator.h.
+
+A standalone HostileAssignmentTriggerHeaderBoundaryTests.cpp includes both concrete Trigger headers and verifies their Trigger inheritance. The pure runner compiles the fixture, and the Core Boundary ratchet requires both direct HostileOwnership includes, their lease/enum use sites and the test wiring.
+
+No lease fields, assignment enums, eligibility logic, DPS target ranking, Tank acquisition/peel/split logic, candidate priority or gameplay behavior changes. This is direct include ownership only. Trusted and PR-safe validation is pending; Architecture Gate remains OPEN.

@@ -10249,3 +10249,24 @@ if ! grep -Fq '#include "Engine/DecisionTraceEvents.h"' "$ROOT/src/game/PlayerBo
     echo "::error::PartyBotAI must directly include both its trace event contract and DecisionTrace interface."
     exit 1
 fi
+
+# DecisionContext stores only the opaque command adapter and accepts the
+# concrete PartyCoordinator by reference. Keep Coordinator implementation
+# details inside the Engine implementation translation unit.
+decision_context_header="$ROOT/src/game/PlayerBots/Engine/DecisionContext.h"
+decision_context_source="$ROOT/src/game/PlayerBots/Engine/PartyBotEngine.cpp"
+decision_context_header_test="$ROOT/src/game/PlayerBots/Engine/tests/DecisionContextHeaderBoundaryTests.cpp"
+if grep -Fq '#include "PartyCoordinator.h"' "$decision_context_header" ||
+   ! grep -Fq 'class PartyCoordinator;' "$decision_context_header" ||
+   ! grep -Fq 'PartyCoordinatorEncounterView CaptureDecisionContextEncounterView(' "$decision_context_header" ||
+   ! grep -Fq 'PartyCoordinatorShardIdentity MakeLegacyDecisionContextShardIdentity(' "$decision_context_header" ||
+   ! grep -Fq '#include "PartyCoordinator.h"' "$decision_context_source" ||
+   ! grep -Fq 'PartyCoordinatorEncounterView CaptureDecisionContextEncounterView(' "$decision_context_source" ||
+   ! grep -Fq 'PartyCoordinatorShardIdentity MakeLegacyDecisionContextShardIdentity(' "$decision_context_source" ||
+   ! grep -Fq 'DecisionContextHeaderBoundaryTests.cpp' "$engine_test_runner" ||
+   ! grep -Fq '#include "DecisionContext.h"' "$decision_context_header_test" ||
+   grep -Fq 'PartyCoordinator.h' "$decision_context_header_test"; then
+    echo "::error::DecisionContext must keep PartyCoordinator opaque in its public header, with helper implementations owned by the Engine implementation and a standalone header test."
+    exit 1
+fi
+echo "[CoreBoundary] PASS: DecisionContext public header no longer imports the full PartyCoordinator implementation."

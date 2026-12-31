@@ -70,6 +70,34 @@ bool SameGroupRosterProjection(
 }
 }
 
+PartyCoordinatorEncounterView CaptureDecisionContextEncounterView(
+    PartyCoordinator const& partyCoordinator, std::uint32_t nowMs)
+{
+    PartyCoordinatorEncounterView view;
+    if (!partyCoordinator.HasActiveEncounter())
+        return view;
+    view.encounterId = partyCoordinator.GetEncounterId();
+    view.groupId = partyCoordinator.GetEncounterGroupId();
+    view.mapId = partyCoordinator.GetEncounterMapId();
+    view.instanceId = partyCoordinator.GetEncounterInstanceId();
+    if (!view.encounterId || !view.groupId)
+        return PartyCoordinatorEncounterView{};
+    view.elapsedMs = partyCoordinator.GetEncounterElapsedMs(nowMs);
+    view.active = true;
+    return view;
+}
+
+PartyCoordinatorShardIdentity MakeLegacyDecisionContextShardIdentity(
+    PartyCoordinator const& partyCoordinator, PartySnapshot const& snapshot)
+{
+    PartyCoordinatorShardIdentity shard;
+    shard.incarnationId = partyCoordinator.GetIncarnationId();
+    shard.groupId = snapshot.groupId;
+    shard.mapId = snapshot.mapId;
+    shard.instanceId = snapshot.instanceId;
+    return shard;
+}
+
 void HealReservationTerminalListener::OnCoreSpellTerminal(
     CoreSpellTerminalEvent const& event)
 {

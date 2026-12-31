@@ -3,7 +3,6 @@
 
 #include <string>
 #include "DecisionTraceEvents.h"
-#include "PartyCoordinator.h"
 #include "PartyCoordinatorCommandAccess.h"
 #include "PartyCoordinatorEncounterView.h"
 #include "PartySnapshot.h"
@@ -11,26 +10,13 @@
 
 namespace PartyBotEngine {
 class CoreCommandRuntime;
+class PartyCoordinator;
 struct DecisionContext;
 class ActionContinuationSink;
 class ValueCache;
 
-inline PartyCoordinatorEncounterView CaptureDecisionContextEncounterView(
-    PartyCoordinator const& partyCoordinator, std::uint32_t nowMs)
-{
-    PartyCoordinatorEncounterView view;
-    if (!partyCoordinator.HasActiveEncounter())
-        return view;
-    view.encounterId = partyCoordinator.GetEncounterId();
-    view.groupId = partyCoordinator.GetEncounterGroupId();
-    view.mapId = partyCoordinator.GetEncounterMapId();
-    view.instanceId = partyCoordinator.GetEncounterInstanceId();
-    if (!view.encounterId || !view.groupId)
-        return PartyCoordinatorEncounterView{};
-    view.elapsedMs = partyCoordinator.GetEncounterElapsedMs(nowMs);
-    view.active = true;
-    return view;
-}
+PartyCoordinatorEncounterView CaptureDecisionContextEncounterView(
+    PartyCoordinator const& partyCoordinator, std::uint32_t nowMs);
 
 // Resolver-free host view of the current policy state. It deliberately omits
 // EngineActionObserver, continuation/cache internals or Core objects.
@@ -381,16 +367,8 @@ struct CoreCommandCastIdentity
     bool engineAction = false;
 };
 
-inline PartyCoordinatorShardIdentity MakeLegacyDecisionContextShardIdentity(
-    PartyCoordinator const& partyCoordinator, PartySnapshot const& snapshot)
-{
-    PartyCoordinatorShardIdentity shard;
-    shard.incarnationId = partyCoordinator.GetIncarnationId();
-    shard.groupId = snapshot.groupId;
-    shard.mapId = snapshot.mapId;
-    shard.instanceId = snapshot.instanceId;
-    return shard;
-}
+PartyCoordinatorShardIdentity MakeLegacyDecisionContextShardIdentity(
+    PartyCoordinator const& partyCoordinator, PartySnapshot const& snapshot);
 
 inline PartyCoordinatorEncounterView ValidateDecisionContextEncounterView(
     PartyCoordinatorShardIdentity const& shard,

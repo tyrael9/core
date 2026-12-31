@@ -2168,4 +2168,13 @@ DecisionContext.h includes the extracted event contract rather than owning dupli
 
 The same slice hardens the F62b Core simulator fixture: Creature::SelectLevel draws randomly from template bounds, while Taunt is resistible. The disposable hostile is now pinned to level 1 and the fixture logs/asserts that state, so this test validates Engine dispatch and Core Taunt effects rather than random level-based hit variance. This is simulator-only and does not change gameplay spell chance or production behavior.
 
-No trace format, event payload, output limit, rate/admission behavior, observer callback or Bot decision behavior changes. Trusted and PR-safe validation is pending; Architecture Gate remains OPEN.
+No trace format, event payload, output limit, rate/admission behavior, observer callback or Bot decision behavior changes. Trusted push [#52908269398](https://github.com/tyrael9/core/actions/runs/52908269398) passed the pure Engine tests, full Core Boundary ratchet, report collector, Configure, Linux ARM64 / Vanilla 5875 server+realm build, fixture-secret preflight and Core-backed simulator (aggregate Runtime PASS). PR-safe [#52908276057](https://github.com/tyrael9/core/actions/runs/52908276057) passed public tests, ratchet, report collector, Configure and the full server/realm build; private fixture-backed runtime was skipped by policy. The generic CI Build workflow was skipped by its path filter, not failed. Architecture Gate remains OPEN.
+
+
+## 123. 2026-12-30 PT — keep the full PartyCoordinator implementation out of DecisionContext.h (source-integrated; CI pending)
+
+DecisionContext.h only needs PartyCoordinator by reference in its compatibility constructors and helper contracts. The two helpers that inspect a concrete Coordinator—encounter-view capture and legacy shard-identity capture—are now declared in the header and implemented in PartyBotEngine.cpp, which already owns the concrete Coordinator include. DecisionContext.h retains the complete PartyCoordinatorCommandAccess value adapter, PartyCoordinatorEncounterView and PartySnapshot contracts, but no longer imports PartyCoordinator.h.
+
+A standalone DecisionContextHeaderBoundaryTests.cpp includes only DecisionContext.h, checks both helper signatures, and proves DecisionContext remains a complete type while PartyCoordinator is incomplete. The pure test runner executes this compile-only check; the Core Boundary ratchet requires the forward declaration, out-of-line helper ownership, direct implementation include and test wiring.
+
+This is an include-graph reduction only. Encounter-view contents, invalid-view fail-closed behavior, Coordinator incarnation identity, constructor initialization, snapshot/Group/Map validation and all Bot decisions remain unchanged. Trusted and PR-safe validation is pending; Architecture Gate remains OPEN.

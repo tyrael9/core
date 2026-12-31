@@ -152,3 +152,9 @@ c++ -std=c++14 -Wall -Wextra -pedantic -fsyntax-only \
     -I "$ROOT/src/game" \
     -I "$ROOT/src/game/PlayerBots/Engine" \
     "$ROOT/src/game/PlayerBots/Engine/tests/DecisionTraceHeaderBoundaryTests.cpp"
+
+# DecisionContext accepts PartyCoordinator only through references. Its public
+# header must compile without importing the complete Coordinator implementation.
+c++ -std=c++14 -Wall -Wextra -pedantic -fsyntax-only \
+    -I "$ROOT/src/game/PlayerBots/Engine" \
+    "$ROOT/src/game/PlayerBots/Engine/tests/DecisionContextHeaderBoundaryTests.cpp"

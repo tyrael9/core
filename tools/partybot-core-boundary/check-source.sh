@@ -8672,7 +8672,7 @@ close_host_calls="$(grep -Fc 'PartyBotEngine::ClosePartyCoordinatorEncounter(' "
 if [[ "$close_host_calls" != "5" ]] ||
    ! grep -Fq 'nowMs, "last_partybot_left_map", transition)' "$close_host_source" ||
    ! grep -Fq 'nowMs, "server_shutdown", transition)' "$close_host_source" ||
-   ! grep -Fq 'nowMs, "engine_shadow_disabled", transition)' "$close_host_source" ||
+   ! grep -Fq 'nowMs, "engine_disabled", transition)' "$close_host_source" ||
    ! grep -Fq 'nowMs, "party_unavailable", transition)' "$close_host_source" ||
    ! grep -Fq 'nowMs, "party_changed", transition)' "$close_host_source"; then
     echo "::error::All five explicit Host close exits must route their retained Group/Map/instance key and original reason through Engine."

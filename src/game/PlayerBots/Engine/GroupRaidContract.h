@@ -3,6 +3,7 @@
 
 // Compatibility aggregate for callers that intentionally need both source
 // observation DTOs and their pure cursor/roster transition algorithms.
+#include "GroupRaidIdentityTypes.h"
 #include "GroupRaidSourceObservationTypes.h"
 #include "GroupRaidSourceObservationAlgorithms.h"
 #include "GroupRaidAssignmentContract.h"

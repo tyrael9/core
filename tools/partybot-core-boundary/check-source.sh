@@ -9206,7 +9206,7 @@ echo "[CoreBoundary] PASS: owner-receipt registry reads are compiled behind Engi
 assignment_types_header="$ROOT/src/game/PlayerBots/Engine/GroupRaidAssignmentTypes.h"
 assignment_authority_header="$ROOT/src/game/PlayerBots/Engine/GroupRaidAssignmentAuthority.h"
 owner_receipt_helper_header="$ROOT/src/game/PlayerBots/Engine/GroupRaidOwnerReceiptEngine.h"
-if ! grep -Fq '#include "GroupRaidContract.h"' "$assignment_types_header" ||
+if ! grep -Fq '#include "GroupRaidAssignmentContract.h"' "$assignment_types_header" ||
    ! grep -Fq 'struct AssignmentSlot' "$assignment_types_header" ||
    ! grep -Fq 'struct AssignmentCandidate' "$assignment_types_header" ||
    ! grep -Fq 'struct AuthorizedAssignment' "$assignment_types_header" ||

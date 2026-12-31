@@ -208,3 +208,19 @@ c++ -std=c++14 -Wall -Wextra -pedantic -fsyntax-only \
 c++ -std=c++14 -Wall -Wextra -pedantic -fsyntax-only \
     -I "$ROOT/src/game/PlayerBots/Engine" \
     "$ROOT/src/game/PlayerBots/Engine/tests/GroupRaidOwnerReceiptEngineHeaderBoundaryTests.cpp"
+
+# Group/Raid identity/generation values form a lightweight standalone contract.
+c++ -std=c++14 -Wall -Wextra -pedantic -fsyntax-only \
+    -I "$ROOT/src/game/PlayerBots/Engine" \
+    "$ROOT/src/game/PlayerBots/Engine/tests/GroupRaidIdentityTypesHeaderBoundaryTests.cpp"
+
+# Assignment lifecycle rows/events and transition policy do not require the
+# complete roster/map GroupRaid contract.
+c++ -std=c++14 -Wall -Wextra -pedantic -fsyntax-only \
+    -I "$ROOT/src/game/PlayerBots/Engine" \
+    "$ROOT/src/game/PlayerBots/Engine/tests/GroupRaidAssignmentContractHeaderBoundaryTests.cpp"
+
+# Candidate/authorized assignment payloads must compile from their DTO header.
+c++ -std=c++14 -Wall -Wextra -pedantic -fsyntax-only \
+    -I "$ROOT/src/game/PlayerBots/Engine" \
+    "$ROOT/src/game/PlayerBots/Engine/tests/GroupRaidAssignmentTypesHeaderBoundaryTests.cpp"

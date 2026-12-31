@@ -10438,3 +10438,40 @@ if ! grep -Fq '#include "GroupRaidAssignmentTypes.h"' "$owner_receipt_header" ||
     exit 1
 fi
 echo "[CoreBoundary] PASS: Owner Receipt explicitly owns detached Group/Raid DTO dependencies."
+
+# Assignment value consumers need stable identities and assignment lifecycle
+# contracts, not the full Group/Raid roster/Map contract.
+group_raid_contract_header="$ROOT/src/game/PlayerBots/Engine/GroupRaidContract.h"
+group_raid_identity_header="$ROOT/src/game/PlayerBots/Engine/GroupRaidIdentityTypes.h"
+group_raid_assignment_contract="$ROOT/src/game/PlayerBots/Engine/GroupRaidAssignmentContract.h"
+group_raid_assignment_types="$ROOT/src/game/PlayerBots/Engine/GroupRaidAssignmentTypes.h"
+identity_boundary_test="$ROOT/src/game/PlayerBots/Engine/tests/GroupRaidIdentityTypesHeaderBoundaryTests.cpp"
+assignment_contract_test="$ROOT/src/game/PlayerBots/Engine/tests/GroupRaidAssignmentContractHeaderBoundaryTests.cpp"
+assignment_types_test="$ROOT/src/game/PlayerBots/Engine/tests/GroupRaidAssignmentTypesHeaderBoundaryTests.cpp"
+if ! grep -Fq '#include "GroupRaidIdentityTypes.h"' "$group_raid_contract_header" ||
+   ! grep -Fq '#include "GroupRaidAssignmentContract.h"' "$group_raid_contract_header" ||
+   grep -Eq '^struct GroupIdentity|^struct MembershipGeneration|^struct ObservationEpoch|^struct EncounterIdentity|^struct AssignmentId|^struct AssignmentGeneration|^struct MemberBindingGeneration' "$group_raid_contract_header" ||
+   grep -Eq '^enum class AssignmentState|^enum class AssignmentEventKind|^struct AssignmentRecord|^struct AssignmentEvent|^inline AssignmentApplyResult ApplyAssignmentEvent' "$group_raid_contract_header" ||
+   ! grep -Fq 'struct GroupIdentity' "$group_raid_identity_header" ||
+   ! grep -Fq 'struct MemberBindingGeneration' "$group_raid_identity_header" ||
+   grep -Fq '#include "GroupRaidContract.h"' "$group_raid_identity_header" ||
+   ! grep -Fq 'enum class AssignmentState' "$group_raid_assignment_contract" ||
+   ! grep -Fq 'struct AssignmentRecord' "$group_raid_assignment_contract" ||
+   ! grep -Fq 'struct AssignmentEvent' "$group_raid_assignment_contract" ||
+   ! grep -Fq '#include "GroupRaidIdentityTypes.h"' "$group_raid_assignment_contract" ||
+   grep -Fq '#include "GroupRaidContract.h"' "$group_raid_assignment_contract" ||
+   ! grep -Fq '#include "GroupRaidAssignmentContract.h"' "$group_raid_assignment_types" ||
+   grep -Fq '#include "GroupRaidContract.h"' "$group_raid_assignment_types" ||
+   ! grep -Fq 'GroupRaidIdentityTypesHeaderBoundaryTests.cpp' "$engine_test_runner" ||
+   ! grep -Fq 'GroupRaidAssignmentContractHeaderBoundaryTests.cpp' "$engine_test_runner" ||
+   ! grep -Fq 'GroupRaidAssignmentTypesHeaderBoundaryTests.cpp' "$engine_test_runner" ||
+   ! grep -Fq '#include "GroupRaidIdentityTypes.h"' "$identity_boundary_test" ||
+   grep -Fq 'GroupRaidContract.h' "$identity_boundary_test" ||
+   ! grep -Fq '#include "GroupRaidAssignmentContract.h"' "$assignment_contract_test" ||
+   grep -Fq 'GroupRaidContract.h' "$assignment_contract_test" ||
+   ! grep -Fq '#include "GroupRaidAssignmentTypes.h"' "$assignment_types_test" ||
+   grep -Fq 'GroupRaidContract.h' "$assignment_types_test"; then
+    echo "::error::Group/Raid identity and assignment lifecycle DTOs must be independently owned and compile without the full GroupRaid contract."
+    exit 1
+fi
+echo "[CoreBoundary] PASS: Group/Raid assignment consumers are decoupled from the full roster/map contract."

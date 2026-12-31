@@ -1,0 +1,12 @@
+#include "GroupRaidAssignmentTypes.h"
+
+#include <type_traits>
+
+using namespace PartyBotEngine::GroupRaid;
+
+static_assert(sizeof(AssignmentSlot) > 0 && sizeof(AssignmentCandidate) > 0 &&
+                  sizeof(AuthorizedAssignment) > 0,
+              "assignment producer/consumer values must be complete DTOs");
+static_assert(std::is_same<decltype(AuthorizedAssignment::lifecycle),
+                           AssignmentRecord>::value,
+              "authorized rows must own the standalone assignment lifecycle record");

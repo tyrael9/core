@@ -1,7 +1,7 @@
 #ifndef MANGOS_PARTYBOT_GROUP_RAID_ASSIGNMENT_TYPES_H
 #define MANGOS_PARTYBOT_GROUP_RAID_ASSIGNMENT_TYPES_H
 
-#include "GroupRaidContract.h"
+#include "GroupRaidAssignmentContract.h"
 #include <cstdint>
 
 namespace PartyBotEngine {

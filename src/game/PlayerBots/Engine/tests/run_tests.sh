@@ -147,6 +147,7 @@ c++ -std=c++14 -Wall -Wextra -pedantic -fsyntax-only \
 # DecisionTrace is an observer/trace interface. Its header must not import
 # the concrete DecisionContext object graph merely to expose reference APIs.
 c++ -std=c++14 -Wall -Wextra -pedantic -fsyntax-only \
+    -I "$ROOT/src/framework" \
     -I "$ROOT/src/shared" \
     -I "$ROOT/src/game" \
     -I "$ROOT/src/game/PlayerBots/Engine" \

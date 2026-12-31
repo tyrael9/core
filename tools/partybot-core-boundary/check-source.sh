@@ -10716,3 +10716,23 @@ if grep -Fq 'void LoadConfig();' <<<"$playerbot_mgr_public_api_block" ||
     exit 1
 fi
 echo "[CoreBoundary] PASS: PlayerBotMgr lifecycle helpers are non-public; Core lifecycle callbacks stay public and simulator fixtures use named protected-hook wrappers."
+
+# PlayerBotMgr exposes only the opaque Bot-AI owner type in its public header.
+# unique_ptr destruction, construction and derived-to-base projection require
+# the complete PlayerBotAI definition and therefore belong to the .cpp file.
+if grep -Fq '#include "PlayerBotAI.h"' "$playerbot_mgr_header" ||
+   ! grep -Fq 'class PlayerAI;' "$playerbot_mgr_header" ||
+   ! grep -Fq 'class PlayerBotAI;' "$playerbot_mgr_header" ||
+   ! grep -Fq 'PlayerBotEntry(uint64 guid, uint32 account, uint32 chance_);' "$playerbot_mgr_header" ||
+   ! grep -Fq 'PlayerBotEntry();' "$playerbot_mgr_header" ||
+   ! grep -Fq '~PlayerBotEntry() override;' "$playerbot_mgr_header" ||
+   ! grep -Fq 'PlayerAI* GetPlayerAI() const override;' "$playerbot_mgr_header" ||
+   ! grep -Fq '#include "PlayerBotAI.h"' "$playerbot_mgr_source" ||
+   ! grep -Fq 'PlayerBotEntry::PlayerBotEntry(uint64 guid, uint32 account, uint32 chance_)' "$playerbot_mgr_source" ||
+   ! grep -Fq 'PlayerBotEntry::PlayerBotEntry()' "$playerbot_mgr_source" ||
+   ! grep -Fq 'PlayerBotEntry::~PlayerBotEntry() = default;' "$playerbot_mgr_source" ||
+   ! grep -Fq 'PlayerAI* PlayerBotEntry::GetPlayerAI() const' "$playerbot_mgr_source"; then
+    echo "::error::PlayerBotMgr.h must forward-declare PlayerBotAI and keep Entry ownership/projection definitions in PlayerBotMgr.cpp."
+    exit 1
+fi
+echo "[CoreBoundary] PASS: PlayerBotMgr header keeps PlayerBotAI incomplete; Entry lifetime and base-pointer projection are implementation-owned."

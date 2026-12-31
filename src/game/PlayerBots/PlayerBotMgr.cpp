@@ -49,6 +49,24 @@ uint32 LoadPlayerBotAutoEquipMode(char const* fieldName)
 
 INSTANTIATE_SINGLETON_1(PlayerBotMgr);
 
+PlayerBotEntry::PlayerBotEntry(uint64 guid, uint32 account, uint32 chance_)
+    : playerGUID(guid), accountId(account), chance(chance_), state(PB_STATE_OFFLINE),
+      isChatBot(false), customBot(false), requestRemoval(false), ai(nullptr)
+{
+}
+
+PlayerBotEntry::PlayerBotEntry()
+    : playerGUID(0), chance(100.0f), state(PB_STATE_OFFLINE), isChatBot(false),
+      customBot(false), requestRemoval(false), ai(nullptr)
+{
+}
+
+PlayerBotEntry::~PlayerBotEntry() = default;
+
+PlayerAI* PlayerBotEntry::GetPlayerAI() const
+{
+    return ai.get();
+}
 
 PlayerBotMgr::PlayerBotMgr()
 {

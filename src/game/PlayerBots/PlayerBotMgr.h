@@ -4,7 +4,6 @@
 #include "Common.h"
 #include "Policies/Singleton.h"
 #include "Database/DatabaseEnv.h"
-#include "PlayerBotAI.h"
 #include "SessionOwnedAIContext.h"
 #include "WorldSessionPolicy.h"
 #include "Server/WorldLifecycleService.h"
@@ -13,6 +12,7 @@
 #include <vector>
 #include <memory>
 
+class PlayerAI;
 class PlayerBotAI;
 class WorldSession;
 class Player;
@@ -44,12 +44,11 @@ struct PlayerBotEntry : public SessionOwnedAIContext
     bool requestRemoval;
     std::unique_ptr<PlayerBotAI> ai;
 
-    PlayerBotEntry(uint64 guid, uint32 account, uint32 chance_): playerGUID(guid), accountId(account), chance(chance_), state(PB_STATE_OFFLINE), isChatBot(false), customBot(false), requestRemoval(false), ai(nullptr)
-    {}
-    PlayerBotEntry(): playerGUID(0), accountId(0), chance(100.0f), state(PB_STATE_OFFLINE), isChatBot(false), customBot(false), requestRemoval(false), ai(nullptr)
-    {}
+    PlayerBotEntry(uint64 guid, uint32 account, uint32 chance_);
+    PlayerBotEntry();
+    ~PlayerBotEntry() override;
 
-    PlayerAI* GetPlayerAI() const override { return ai.get(); }
+    PlayerAI* GetPlayerAI() const override;
     bool IsOffline() const override { return state == PB_STATE_OFFLINE; }
     void RequestRemoval() override { requestRemoval = true; }
 };

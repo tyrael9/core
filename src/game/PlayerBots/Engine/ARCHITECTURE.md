@@ -513,3 +513,7 @@ This is a source-level clarification backed by §24 and §82 Trusted evidence; i
 CORE-BOUNDARY-AUDIT.md §3.4F records the post-health-delta event path from Unit::DealDamage through the optional generic registry, Host DTO adapter and Engine existing-encounter shard validation. It explicitly preserves a second, per-actor PlayerAI::OnDamageTaken callback only for Players with an AI. Group-wide observation must remain independent of AI presence so ordinary human damage participates in raid snapshots/telemetry; the per-actor callback must remain local.
 
 This is passive event reporting only. No damage calculation, mitigation or proc semantics changed.
+
+### Action base-header dependency boundary (§118)
+
+The public Action contract accepts DecisionContext by reference and does not own or inspect its full object graph. Its default Unknown threat estimate is implemented out of line in Action.cpp, which is the only place that includes the complete DecisionContext definition for that default. Action.h forward-declares the type and directly includes its detached threat/value contract and standard-library declarations. A standalone header consumer test enforces that the public contract remains usable with DecisionContext incomplete. This changes compile-time ownership only; the default estimate's epoch and fail-closed semantics are unchanged.

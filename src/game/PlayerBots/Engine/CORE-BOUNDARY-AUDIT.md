@@ -1150,3 +1150,9 @@ Trusted push [#8321](https://github.com/tyrael9/core/actions/runs/52869114919) p
 Action.h does not use ActionContinuationSink, ActionDependencyRequest, ActionContinuationEnqueueResult or any continuation prerequisite type. Its historical include of ActionContinuation.h therefore pulled a separate queueing contract into every direct Action consumer without providing any identifier needed by the base virtual interface. The include is removed; the dedicated continuation and queue headers retain ownership of their own types.
 
 The Core Boundary ratchet now rejects the ActionContinuation.h include in Action.h. This is a compile-time dependency boundary only: Action virtual methods, continuation admission/dispatch, candidate ordering, result correlation and gameplay behavior are unchanged. Trusted and PR-safe validation is pending; Architecture Gate remains OPEN.
+
+## 117. 2026-12-30 PT — forward-declare DecisionContext from the Action base header (source-integrated; CI pending)
+
+Action's public virtual methods mention DecisionContext only through references. The full include was retained solely because the default EstimateThreatImpact() body read context.snapshot.epoch inline. That unchanged default body now lives in Action.cpp, and Action.h forward-declares DecisionContext while explicitly including the standard types it owns. Action.cpp is part of the production game source list and the pure Engine runner.
+
+The standalone ActionHeaderBoundaryTests.cpp compiles and links a concrete Action consumer that includes Action.h without a complete DecisionContext definition. The source ratchet protects both the header boundary and the implementation/test/build wiring. The default estimate remains Unknown, carries the same snapshot epoch, and preserves the same reason string. This is compile-time dependency ownership only; no Action API or runtime policy changes. Trusted and PR-safe validation is pending; Architecture Gate remains OPEN.

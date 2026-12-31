@@ -13,11 +13,13 @@ OUT_GROUP_LIFETIME="$(mktemp /tmp/group-lifetime-generation-tests.XXXXXX)"
 OUT_RANDOM_REFRESH="$(mktemp /tmp/random-bot-refresh-schedule-tests.XXXXXX)"
 OUT_SPELL_CORRELATION="$(mktemp /tmp/partybot-spell-correlation-store-tests.XXXXXX)"
 OUT_ITEM_USE_CORRELATION="$(mktemp /tmp/partybot-item-use-correlation-store-tests.XXXXXX)"
-trap 'rm -f "$OUT" "$OUT_SOURCE_SET" "$OUT_SPELL_RATE" "$OUT_RAID_REDUCER" "$OUT_RAID_AUTHORITY" "$OUT_RAID_CANDIDATES" "$OUT_DAMAGE_OBSERVER" "$OUT_DAMAGE_ADAPTER" "$OUT_GROUP_LIFETIME" "$OUT_RANDOM_REFRESH" "$OUT_SPELL_CORRELATION" "$OUT_ITEM_USE_CORRELATION"' EXIT
+OUT_ACTION_HEADER="$(mktemp /tmp/partybot-action-header-boundary-tests.XXXXXX)"
+trap 'rm -f "$OUT" "$OUT_SOURCE_SET" "$OUT_SPELL_RATE" "$OUT_RAID_REDUCER" "$OUT_RAID_AUTHORITY" "$OUT_RAID_CANDIDATES" "$OUT_DAMAGE_OBSERVER" "$OUT_DAMAGE_ADAPTER" "$OUT_GROUP_LIFETIME" "$OUT_RANDOM_REFRESH" "$OUT_SPELL_CORRELATION" "$OUT_ITEM_USE_CORRELATION" "$OUT_ACTION_HEADER"' EXIT
 c++ -std=c++14 -Wall -Wextra -pedantic -pthread \
     -I "$ROOT/src/game" \
     -I "$ROOT/src/game/PlayerBots/Engine" \
     "$ROOT/src/game/PlayerBots/Engine/PartyCoordinator.cpp" \
+    "$ROOT/src/game/PlayerBots/Engine/Action.cpp" \
     "$ROOT/src/game/PlayerBots/Engine/PartyBotEngine.cpp" \
     "$ROOT/src/game/PlayerBots/Engine/GroupRaidOwnerReceiptEngine.cpp" \
     "$ROOT/src/game/PlayerBots/Engine/GroupRaidWorldCoordinator.cpp" \
@@ -96,3 +98,13 @@ c++ -std=c++14 -Wall -Wextra -pedantic \
     "$ROOT/src/game/PlayerBots/tests/RandomBotRefreshScheduleTests.cpp" \
     -o "$OUT_RANDOM_REFRESH"
 "$OUT_RANDOM_REFRESH"
+
+# Prove the public Action header is usable with DecisionContext incomplete.
+# Action.cpp owns the default implementation that needs the complete context.
+c++ -std=c++14 -Wall -Wextra -pedantic \
+    -I "$ROOT/src/game" \
+    -I "$ROOT/src/game/PlayerBots/Engine" \
+    "$ROOT/src/game/PlayerBots/Engine/Action.cpp" \
+    "$ROOT/src/game/PlayerBots/Engine/tests/ActionHeaderBoundaryTests.cpp" \
+    -o "$OUT_ACTION_HEADER"
+"$OUT_ACTION_HEADER"

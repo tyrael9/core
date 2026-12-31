@@ -10015,3 +10015,24 @@ if grep -Fq '#include "ActionContinuation.h"' "$action_header"; then
     exit 1
 fi
 echo "[CoreBoundary] PASS: Action base contract does not import continuation queue types."
+
+# The Action base API mentions DecisionContext only by reference. Keep its
+# complete Core/party snapshot context out of the public header.
+action_header_test="$ROOT/src/game/PlayerBots/Engine/tests/ActionHeaderBoundaryTests.cpp"
+action_source="$ROOT/src/game/PlayerBots/Engine/Action.cpp"
+game_cmake="$ROOT/src/game/CMakeLists.txt"
+engine_test_runner="$ROOT/src/game/PlayerBots/Engine/tests/run_tests.sh"
+if grep -Fq '#include "DecisionContext.h"' "$action_header" ||
+   ! grep -Fq 'struct DecisionContext;' "$action_header" ||
+   ! grep -Fq '#include <string>' "$action_header" ||
+   ! grep -Fq '#include <cstdint>' "$action_header" ||
+   ! grep -Fq '#include "Action.h"' "$action_source" ||
+   ! grep -Fq '#include "DecisionContext.h"' "$action_source" ||
+   ! grep -Fq 'Action::EstimateThreatImpact' "$action_source" ||
+   ! grep -Fq 'PlayerBots/Engine/Action.cpp' "$game_cmake" ||
+   ! grep -Fq 'ActionHeaderBoundaryTests.cpp' "$engine_test_runner" ||
+   ! grep -Fq '#include "Action.h"' "$action_header_test"; then
+    echo "::error::Action.h must forward-declare DecisionContext; only Action.cpp may own the complete context dependency, and the standalone header test must remain wired."
+    exit 1
+fi
+echo "[CoreBoundary] PASS: Action public header forward-declares DecisionContext; the out-of-line default owns the complete context."

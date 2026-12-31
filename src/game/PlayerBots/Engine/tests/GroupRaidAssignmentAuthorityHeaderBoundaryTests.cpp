@@ -1,0 +1,17 @@
+#include "GroupRaidAssignmentAuthority.h"
+
+#include <type_traits>
+
+using namespace PartyBotEngine::GroupRaid;
+
+static_assert(sizeof(GroupRaidAssignmentAuthority) > 0,
+              "the assignment authority must remain a complete value-owning class");
+static_assert(sizeof(GroupRaidObservationMember) > 0 &&
+                  sizeof(GroupRaidObservationPartition) > 0 &&
+                  sizeof(GroupRaidObservation) > 0,
+              "assignment arbitration must receive complete detached observation DTOs");
+static_assert(std::is_same<
+                  decltype(&GroupRaidAssignmentAuthority::PublishObservation),
+                  AuthorityResult (GroupRaidAssignmentAuthority::*)(
+                      GroupRaidObservation const&)>::value,
+              "the authority must accept the detached observation contract directly");

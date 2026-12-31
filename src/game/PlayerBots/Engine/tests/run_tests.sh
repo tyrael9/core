@@ -182,3 +182,14 @@ c++ -std=c++14 -Wall -Wextra -pedantic -fsyntax-only \
 c++ -std=c++14 -Wall -Wextra -pedantic -fsyntax-only \
     -I "$ROOT/src/game/PlayerBots/Engine" \
     "$ROOT/src/game/PlayerBots/Engine/tests/PartySnapshotGroupObservationHeaderBoundaryTests.cpp"
+
+# The Store facade publishes detached observation/result values; it must not
+# pull the reducer algorithm implementation into ordinary storage consumers.
+c++ -std=c++14 -Wall -Wextra -pedantic -fsyntax-only \
+    -I "$ROOT/src/game/PlayerBots/Engine" \
+    "$ROOT/src/game/PlayerBots/Engine/tests/GroupRaidObservationStoreHeaderBoundaryTests.cpp"
+
+# Assignment Authority consumes the observation DTOs but does not run reduction.
+c++ -std=c++14 -Wall -Wextra -pedantic -fsyntax-only \
+    -I "$ROOT/src/game/PlayerBots/Engine" \
+    "$ROOT/src/game/PlayerBots/Engine/tests/GroupRaidAssignmentAuthorityHeaderBoundaryTests.cpp"

@@ -1,7 +1,7 @@
 #ifndef MANGOS_PARTYBOT_GROUP_RAID_ASSIGNMENT_AUTHORITY_H
 #define MANGOS_PARTYBOT_GROUP_RAID_ASSIGNMENT_AUTHORITY_H
 
-#include "GroupRaidObservationReducer.h"
+#include "GroupRaidObservationTypes.h"
 #include "GroupRaidAssignmentTypes.h"
 #include <algorithm>
 #include <cstdint>

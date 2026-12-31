@@ -10358,3 +10358,26 @@ if ! grep -Fq '#include "GroupRaidObservationTypes.h"' "$snapshot_group_view_hea
     exit 1
 fi
 echo "[CoreBoundary] PASS: PartySnapshot Group/Raid view depends on observation DTOs, not the reducer implementation."
+
+# Storage and assignment consumers need the observation value contract, not the
+# reducer algorithms. The registry remains the one consumer that owns reduction.
+observation_store_header="$ROOT/src/game/PlayerBots/Engine/GroupRaidObservationStore.h"
+assignment_authority_header="$ROOT/src/game/PlayerBots/Engine/GroupRaidAssignmentAuthority.h"
+observation_registry_header="$ROOT/src/game/PlayerBots/Engine/GroupRaidObservationRegistry.h"
+observation_store_test="$ROOT/src/game/PlayerBots/Engine/tests/GroupRaidObservationStoreHeaderBoundaryTests.cpp"
+assignment_authority_test="$ROOT/src/game/PlayerBots/Engine/tests/GroupRaidAssignmentAuthorityHeaderBoundaryTests.cpp"
+if ! grep -Fq '#include "GroupRaidObservationTypes.h"' "$observation_store_header" ||
+   grep -Fq '#include "GroupRaidObservationReducer.h"' "$observation_store_header" ||
+   ! grep -Fq '#include "GroupRaidObservationTypes.h"' "$assignment_authority_header" ||
+   grep -Fq '#include "GroupRaidObservationReducer.h"' "$assignment_authority_header" ||
+   ! grep -Fq '#include "GroupRaidObservationReducer.h"' "$observation_registry_header" ||
+   ! grep -Fq 'GroupRaidObservationStoreHeaderBoundaryTests.cpp' "$engine_test_runner" ||
+   ! grep -Fq 'GroupRaidAssignmentAuthorityHeaderBoundaryTests.cpp' "$engine_test_runner" ||
+   ! grep -Fq '#include "GroupRaidObservationStore.h"' "$observation_store_test" ||
+   grep -Fq '#include "GroupRaidObservationReducer.h"' "$observation_store_test" ||
+   ! grep -Fq '#include "GroupRaidAssignmentAuthority.h"' "$assignment_authority_test" ||
+   grep -Fq '#include "GroupRaidObservationReducer.h"' "$assignment_authority_test"; then
+    echo "::error::Group/Raid storage and assignment consumers must depend directly on observation DTOs while the registry retains the reducer implementation."
+    exit 1
+fi
+echo "[CoreBoundary] PASS: Group/Raid Store and Assignment Authority consume detached observation DTOs; the Registry retains reducer ownership."

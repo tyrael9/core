@@ -1,7 +1,7 @@
 #ifndef MANGOS_PARTYBOT_GROUP_RAID_OBSERVATION_STORE_H
 #define MANGOS_PARTYBOT_GROUP_RAID_OBSERVATION_STORE_H
 
-#include "GroupRaidObservationReducer.h"
+#include "GroupRaidObservationTypes.h"
 #include <cstddef>
 #include <cstdint>
 #include <vector>

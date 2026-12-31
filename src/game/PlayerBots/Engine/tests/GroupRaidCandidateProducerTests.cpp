@@ -1,3 +1,4 @@
+#include "GroupRaidAssignmentAuthority.h"
 #include "GroupRaidCandidateProducer.h"
 #include <cstdlib>
 #include <iostream>

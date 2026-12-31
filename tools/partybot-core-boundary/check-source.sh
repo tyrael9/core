@@ -10410,13 +10410,15 @@ echo "[CoreBoundary] PASS: PartySnapshot depends on detached Group/Raid observat
 # observation DTOs. It does not call or store the Group/Raid Authority.
 candidate_producer_header="$ROOT/src/game/PlayerBots/Engine/GroupRaidCandidateProducer.h"
 candidate_producer_test="$ROOT/src/game/PlayerBots/Engine/tests/GroupRaidCandidateProducerHeaderBoundaryTests.cpp"
+candidate_producer_tests_source="$ROOT/src/game/PlayerBots/Engine/tests/GroupRaidCandidateProducerTests.cpp"
 if ! grep -Fq '#include "GroupRaidAssignmentTypes.h"' "$candidate_producer_header" ||
    ! grep -Fq '#include "GroupRaidObservationTypes.h"' "$candidate_producer_header" ||
    grep -Fq '#include "GroupRaidAssignmentAuthority.h"' "$candidate_producer_header" ||
    grep -Fq '#include "GroupRaidObservationReducer.h"' "$candidate_producer_header" ||
    ! grep -Fq 'GroupRaidCandidateProducerHeaderBoundaryTests.cpp' "$engine_test_runner" ||
    ! grep -Fq '#include "GroupRaidCandidateProducer.h"' "$candidate_producer_test" ||
-   grep -Fq 'GroupRaidAssignmentAuthority.h' "$candidate_producer_test"; then
+   grep -Fq 'GroupRaidAssignmentAuthority.h' "$candidate_producer_test" ||
+   ! grep -Fq '#include "GroupRaidAssignmentAuthority.h"' "$candidate_producer_tests_source"; then
     echo "::error::Candidate Producer must depend on detached assignment/observation values, not the Assignment Authority implementation."
     exit 1
 fi

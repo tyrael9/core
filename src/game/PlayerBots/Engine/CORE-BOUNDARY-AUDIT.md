@@ -1258,6 +1258,6 @@ No bound, validation condition, reduction algorithm, assignment rule or gameplay
 
 PartySnapshot only owns the GroupRaidObservation value payload; its header no longer imports the reducer. Candidate Producer consumes AssignmentCandidate/AuthorizedAssignment and observation values, not Authority methods or state; it now directly includes the assignment and observation DTO headers. Owner Receipt explicitly includes GroupRaidObservationTypes.h for the observation/member values in its APIs and directly includes the standard integer/vector headers it names.
 
-New standalone header fixtures cover PartySnapshot, Candidate Producer and Owner Receipt without the reducer implementation or Assignment Authority include. The pure runner and source ratchet protect each test wiring and the direct DTO include rules.
+New standalone header fixtures cover PartySnapshot, Candidate Producer and Owner Receipt without the reducer implementation or Assignment Authority include. The first pure-test run also exposed the behavior test's reliance on Candidate Producer's former transitive Authority include; the behavior test now includes GroupRaidAssignmentAuthority.h directly, and the ratchet enforces that ownership. The pure runner and source ratchet protect each fixture and direct DTO include rule.
 
 No snapshot field layout, candidate ordering, receipt decision, assignment policy or runtime behavior changes. Trusted and PR-safe validation is pending; Architecture Gate remains OPEN.

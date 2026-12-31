@@ -10207,7 +10207,7 @@ decision_trace_header_test="$ROOT/src/game/PlayerBots/Engine/tests/DecisionTrace
 engine_test_runner="$ROOT/src/game/PlayerBots/Engine/tests/run_tests.sh"
 partybot_ai_header="$ROOT/src/game/PlayerBots/PartyBotAI.h"
 if grep -Fq '#include "Engine/DecisionContext.h"' "$decision_trace_header" ||
-   ! grep -Fq '#include "Engine/DecisionTraceEvents.h"' "$decision_trace_header" ||
+   ! grep -Fq '#include "DecisionTraceEvents.h"' "$decision_trace_header" ||
    ! grep -Fq 'struct DecisionContext;' "$decision_trace_header" ||
    ! grep -Fq 'struct PartySnapshot;' "$decision_trace_header" ||
    ! grep -Fq 'struct EncounterHeartbeat;' "$decision_trace_header" ||

@@ -9,7 +9,7 @@
 #define MANGOS_PARTY_BOT_DECISION_TRACE_H
 
 #include "Common.h"
-#include "Engine/DecisionTraceEvents.h"
+#include "DecisionTraceEvents.h"
 
 #include <string>
 #include <type_traits>

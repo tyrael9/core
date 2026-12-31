@@ -2,7 +2,11 @@
 #define MANGOS_PARTYBOT_GROUP_RAID_OWNER_RECEIPT_ENGINE_H
 
 #include "GroupRaidAssignmentTypes.h"
+#include "GroupRaidObservationTypes.h"
 #include "PartySnapshot.h"
+
+#include <cstdint>
+#include <vector>
 
 namespace PartyBotEngine {
 

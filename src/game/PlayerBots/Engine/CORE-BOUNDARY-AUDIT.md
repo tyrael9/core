@@ -1238,18 +1238,26 @@ The new PartySnapshotGroupObservationHeaderBoundaryTests.cpp compiles the comple
 
 No DTO field, ordering, enum bit/value, reducer rule, freshness/expiry/skew policy, output completeness, epoch or Bot behavior changes. Trusted push [#52918644549](https://github.com/tyrael9/core/actions/runs/52918644549) passed pure Engine tests, the full Core Boundary ratchet, report collector, Configure, full Linux ARM64 / Vanilla 5875 build, fixture-secret preflight and Core-backed simulator (aggregate Runtime PASS). PR-safe [#52918648892](https://github.com/tyrael9/core/actions/runs/52918648892) passed public tests, ratchet, report collector, Configure and full server/realm build; private fixture runtime was skipped by policy. Architecture Gate remains OPEN.
 
-## 128. 2026-12-31 PT — remove reducer implementation dependencies from Group/Raid Store and Assignment Authority (source-integrated; CI pending)
+## 128. 2026-12-31 PT — remove reducer implementation dependencies from Group/Raid Store and Assignment Authority (Trusted-runtime and PR-safe validation accepted)
 
 GroupRaidObservationStore.h only declares storage facade APIs in terms of roster/partition values, GroupRaidObservation and GroupRaidReductionResult; it does not execute reducer helpers. GroupRaidAssignmentAuthority.h validates, stores and arbitrates detached observation/member/partition values, and uses the issue-bit contract, but does not call reducer functions. Both now depend directly on GroupRaidObservationTypes.h. GroupRaidObservationRegistry.h remains the reducer-owning consumer because it performs the actual observation reduction and publication.
 
 The new Store and Assignment Authority standalone header fixtures compile each public contract without including GroupRaidObservationReducer.h. The pure test runner wires both fixtures, and the Core Boundary ratchet checks both direct DTO includes, both forbidden reducer includes, the test wiring and the Registry's retained reducer dependency.
 
-No observation value layout, reduction algorithm, storage lifetime, arbitration rule, assignment transition or gameplay behavior changes. Trusted and PR-safe validation is pending; Architecture Gate remains OPEN.
+No observation value layout, reduction algorithm, storage lifetime, arbitration rule, assignment transition or gameplay behavior changes. Trusted push [#52921098066](https://github.com/tyrael9/core/actions/runs/52921098066) passed the full Linux ARM64 / Vanilla 5875 build, fixture-secret check and Core-backed simulator runtime (aggregate Runtime PASS). PR-safe [#52921105068](https://github.com/tyrael9/core/actions/runs/52921105068) passed public tests, the ratchet, report collector, Configure and server/realm build; private fixture runtime was skipped by policy. Architecture Gate remains OPEN.
 
-## 129. 2026-12-31 PT — place observation collection bounds with the detached Group/Raid value types (source-integrated; CI pending)
+## 129. 2026-12-31 PT — place observation collection bounds with the detached Group/Raid value types (Trusted-runtime and PR-safe validation accepted)
 
 The §128 first Trusted build revealed that MaxGroupRaidMembers and MaxGroupRaidPartitions were still declared only in GroupRaidObservationReducer.h. Assignment Authority and Candidate Producer need these limits to validate observation/assignment collection sizes but do not need reducer algorithms. The two unchanged value-40 constants now live in GroupRaidObservationTypes.h, alongside the DTO definitions, and the reducer consumes them from that contract.
 
 The standalone Assignment Authority header fixture checks both constants while including no reducer header. The source ratchet requires their definitions in the DTO contract and rejects definitions in the reducer implementation header.
 
-No bound, validation condition, reduction algorithm, assignment rule or gameplay behavior changes. Trusted and PR-safe validation is pending; Architecture Gate remains OPEN.
+No bound, validation condition, reduction algorithm, assignment rule or gameplay behavior changes. Trusted push [#52921098066](https://github.com/tyrael9/core/actions/runs/52921098066) passed the full Linux ARM64 / Vanilla 5875 build and Core-backed simulator runtime (aggregate Runtime PASS). PR-safe [#52921105068](https://github.com/tyrael9/core/actions/runs/52921105068) passed public tests, the ratchet, report collector, Configure and server/realm build; private fixture runtime was skipped by policy. Architecture Gate remains OPEN.
+
+## 130. 2026-12-31 PT — move snapshot/candidate/receipt consumers onto direct Group/Raid DTO dependencies (source-integrated; CI pending)
+
+PartySnapshot only owns the GroupRaidObservation value payload; its header no longer imports the reducer. Candidate Producer consumes AssignmentCandidate/AuthorizedAssignment and observation values, not Authority methods or state; it now directly includes the assignment and observation DTO headers. Owner Receipt explicitly includes GroupRaidObservationTypes.h for the observation/member values in its APIs and directly includes the standard integer/vector headers it names.
+
+New standalone header fixtures cover PartySnapshot, Candidate Producer and Owner Receipt without the reducer implementation or Assignment Authority include. The pure runner and source ratchet protect each test wiring and the direct DTO include rules.
+
+No snapshot field layout, candidate ordering, receipt decision, assignment policy or runtime behavior changes. Trusted and PR-safe validation is pending; Architecture Gate remains OPEN.

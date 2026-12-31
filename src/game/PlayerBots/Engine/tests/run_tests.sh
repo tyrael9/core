@@ -193,3 +193,18 @@ c++ -std=c++14 -Wall -Wextra -pedantic -fsyntax-only \
 c++ -std=c++14 -Wall -Wextra -pedantic -fsyntax-only \
     -I "$ROOT/src/game/PlayerBots/Engine" \
     "$ROOT/src/game/PlayerBots/Engine/tests/GroupRaidAssignmentAuthorityHeaderBoundaryTests.cpp"
+
+# PartySnapshot owns the complete observation payload as a value, not reducer logic.
+c++ -std=c++14 -Wall -Wextra -pedantic -fsyntax-only \
+    -I "$ROOT/src/game/PlayerBots/Engine" \
+    "$ROOT/src/game/PlayerBots/Engine/tests/PartySnapshotHeaderBoundaryTests.cpp"
+
+# Candidate production consumes assignment/observation values, not the authority.
+c++ -std=c++14 -Wall -Wextra -pedantic -fsyntax-only \
+    -I "$ROOT/src/game/PlayerBots/Engine" \
+    "$ROOT/src/game/PlayerBots/Engine/tests/GroupRaidCandidateProducerHeaderBoundaryTests.cpp"
+
+# Owner Receipt owns its DTO dependencies explicitly and remains reducer-opaque.
+c++ -std=c++14 -Wall -Wextra -pedantic -fsyntax-only \
+    -I "$ROOT/src/game/PlayerBots/Engine" \
+    "$ROOT/src/game/PlayerBots/Engine/tests/GroupRaidOwnerReceiptEngineHeaderBoundaryTests.cpp"

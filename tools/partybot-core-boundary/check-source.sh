@@ -10391,3 +10391,48 @@ if ! grep -Fq 'static std::size_t const MaxGroupRaidMembers = 40;' "$observation
     exit 1
 fi
 echo "[CoreBoundary] PASS: Group/Raid observation capacity limits are owned by the detached DTO contract."
+
+# PartySnapshot stores a Group/Raid observation value and must not import reducer
+# algorithms merely to obtain its complete DTO definition.
+party_snapshot_header="$ROOT/src/game/PlayerBots/Engine/PartySnapshot.h"
+party_snapshot_test="$ROOT/src/game/PlayerBots/Engine/tests/PartySnapshotHeaderBoundaryTests.cpp"
+if ! grep -Fq '#include "GroupRaidObservationTypes.h"' "$party_snapshot_header" ||
+   grep -Fq '#include "GroupRaidObservationReducer.h"' "$party_snapshot_header" ||
+   ! grep -Fq 'PartySnapshotHeaderBoundaryTests.cpp' "$engine_test_runner" ||
+   ! grep -Fq '#include "PartySnapshot.h"' "$party_snapshot_test" ||
+   grep -Fq 'GroupRaidObservationReducer.h' "$party_snapshot_test"; then
+    echo "::error::PartySnapshot must own the Group/Raid observation DTO without importing reducer implementation."
+    exit 1
+fi
+echo "[CoreBoundary] PASS: PartySnapshot depends on detached Group/Raid observation DTOs only."
+
+# Candidate Producer consumes AssignmentCandidate/AuthorizedAssignment and the
+# observation DTOs. It does not call or store the Group/Raid Authority.
+candidate_producer_header="$ROOT/src/game/PlayerBots/Engine/GroupRaidCandidateProducer.h"
+candidate_producer_test="$ROOT/src/game/PlayerBots/Engine/tests/GroupRaidCandidateProducerHeaderBoundaryTests.cpp"
+if ! grep -Fq '#include "GroupRaidAssignmentTypes.h"' "$candidate_producer_header" ||
+   ! grep -Fq '#include "GroupRaidObservationTypes.h"' "$candidate_producer_header" ||
+   grep -Fq '#include "GroupRaidAssignmentAuthority.h"' "$candidate_producer_header" ||
+   grep -Fq '#include "GroupRaidObservationReducer.h"' "$candidate_producer_header" ||
+   ! grep -Fq 'GroupRaidCandidateProducerHeaderBoundaryTests.cpp' "$engine_test_runner" ||
+   ! grep -Fq '#include "GroupRaidCandidateProducer.h"' "$candidate_producer_test" ||
+   grep -Fq 'GroupRaidAssignmentAuthority.h' "$candidate_producer_test"; then
+    echo "::error::Candidate Producer must depend on detached assignment/observation values, not the Assignment Authority implementation."
+    exit 1
+fi
+echo "[CoreBoundary] PASS: Group/Raid Candidate Producer owns value-type dependencies without the Authority."
+
+# Owner Receipt consumes assignment and observation values. Keep both DTO
+# dependencies direct and forbid a reducer implementation dependency.
+owner_receipt_header="$ROOT/src/game/PlayerBots/Engine/GroupRaidOwnerReceiptEngine.h"
+owner_receipt_test="$ROOT/src/game/PlayerBots/Engine/tests/GroupRaidOwnerReceiptEngineHeaderBoundaryTests.cpp"
+if ! grep -Fq '#include "GroupRaidAssignmentTypes.h"' "$owner_receipt_header" ||
+   ! grep -Fq '#include "GroupRaidObservationTypes.h"' "$owner_receipt_header" ||
+   grep -Fq '#include "GroupRaidObservationReducer.h"' "$owner_receipt_header" ||
+   ! grep -Fq 'GroupRaidOwnerReceiptEngineHeaderBoundaryTests.cpp' "$engine_test_runner" ||
+   ! grep -Fq '#include "GroupRaidOwnerReceiptEngine.h"' "$owner_receipt_test" ||
+   grep -Fq 'GroupRaidObservationReducer.h' "$owner_receipt_test"; then
+    echo "::error::Owner Receipt must explicitly own assignment and observation DTOs without importing reducer implementation."
+    exit 1
+fi
+echo "[CoreBoundary] PASS: Owner Receipt explicitly owns detached Group/Raid DTO dependencies."

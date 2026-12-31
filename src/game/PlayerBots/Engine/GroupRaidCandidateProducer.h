@@ -1,7 +1,9 @@
 #ifndef MANGOS_PARTYBOT_GROUP_RAID_CANDIDATE_PRODUCER_H
 #define MANGOS_PARTYBOT_GROUP_RAID_CANDIDATE_PRODUCER_H
-#include "GroupRaidAssignmentAuthority.h"
+#include "GroupRaidAssignmentTypes.h"
+#include "GroupRaidObservationTypes.h"
 #include <algorithm>
+#include <cstddef>
 #include <cstdint>
 #include <limits>
 #include <map>

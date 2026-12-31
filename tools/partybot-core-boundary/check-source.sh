@@ -10053,3 +10053,19 @@ if ! grep -Fq 'struct DecisionContext;' "$engine_header" ||
     exit 1
 fi
 echo "[CoreBoundary] PASS: DecisionContext is forward-declared in the public Engine header and included by complete-type consumers."
+
+# CoreCommandRuntime identity arguments are all const-reference contracts.
+# Keep their declarations local instead of importing DecisionContext.h.
+command_runtime="$ROOT/src/game/PlayerBots/Engine/CoreCommandRuntime.h"
+runtime_header_test="$ROOT/src/game/PlayerBots/Engine/tests/CoreCommandRuntimeHeaderBoundaryTests.cpp"
+for identity in CoreCommandActorIdentity CoreCommandCastIdentity CoreCommandGroupActorIdentity CoreCommandCrowdControlIdentity CoreCommandWarriorTauntIdentity CoreCommandResurrectionIdentity CoreCommandGroupMemberIdentity CoreCommandGroupResurrectionIdentity CoreCommandPointMovementIdentity CoreCommandMovePointIdentity CoreCommandMovementIdentity CoreCommandDirectDamageIdentity CoreCommandDirectDamageEstimateIdentity CoreCommandDirectDamageStartIdentity CoreCommandDirectHealIdentity CoreCommandDirectHealStartIdentity CoreCommandDirectHealThreatEstimateIdentity; do
+    if ! grep -Fq "struct $identity;" "$command_runtime"; then
+        echo "::error::CoreCommandRuntime.h must forward-declare $identity because it is used only through detached reference parameters."
+        exit 1
+    fi
+done
+if grep -Fq '#include "DecisionContext.h"' "$command_runtime" || ! grep -Fq '#include "CoreCommandRuntime.h"' "$runtime_header_test" || ! grep -Fq 'CoreCommandRuntimeHeaderBoundaryTests.cpp' "$engine_test_runner"; then
+    echo "::error::CoreCommandRuntime header must remain independently includable without DecisionContext."
+    exit 1
+fi
+echo "[CoreBoundary] PASS: CoreCommandRuntime declares its detached identity references without importing DecisionContext."

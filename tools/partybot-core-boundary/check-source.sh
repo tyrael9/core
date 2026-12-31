@@ -10107,7 +10107,7 @@ if grep -Fq '#include "DecisionContext.h"' "$trigger_header" ||
    ! grep -Fq 'TriggerMultiplierHeaderBoundaryTests.cpp' "$engine_test_runner" ||
    ! grep -Fq '#include "Trigger.h"' "$partybot_engine_source" ||
    ! grep -Fq '#include "Trigger.h"' "$partybot_engine_tests" ||
-   ! grep -Fq '#include "Trigger.h"' "$core_combat_simulator_source" ||
+   ! grep -Fq '#include "PlayerBots/Engine/Trigger.h"' "$core_combat_simulator_source" ||
    ! grep -Fq '#include "Trigger.h"' "$shadow_strategy_source" ||
    ! grep -Fq '#include "Trigger.h"' "$production_strategy_source"; then
     echo "::error::Trigger/Multiplier must forward-declare DecisionContext, Strategy must forward-declare Trigger, and concrete consumers plus the standalone boundary test must own their direct dependencies."

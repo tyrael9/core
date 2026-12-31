@@ -9833,6 +9833,27 @@ if grep -nE 'PlayerBot(Mgr|AI|Entry)|sPlayerBotMgr|IsSavingAllowed|IsBot[[:space
 fi
 echo "[CoreBoundary] PASS: Character login async handoff and neutral Session save/account capability boundaries remain Bot-identity-free."
 
+# Character enumeration follows the same account-addressed async lifetime rule:
+# queue only the scalar account ID, reacquire the live Session in the callback,
+# and move the unique result only when that Session still exists.
+character_enum_callback_block="$(sed -n '/void HandleCharEnumCallback(/,/^    }/p' "$character_handler_source")"
+character_enum_submit_block="$(sed -n '/^void WorldSession::HandleCharEnumOpcode(/,/^}/p' "$character_handler_source")"
+character_enum_no_session_line="$(grep -nF 'if (!session)' <<<"$character_enum_callback_block" | head -1 | cut -d: -f1)"
+character_enum_forward_line="$(grep -nF 'session->HandleCharEnum(std::move(result));' <<<"$character_enum_callback_block" | head -1 | cut -d: -f1)"
+if ! grep -Fq 'void HandleCharEnumCallback(std::unique_ptr<QueryResult> result, uint32 account)' <<<"$character_enum_callback_block" ||
+   ! grep -Fq 'WorldSession* session = sWorld.FindSession(account);' <<<"$character_enum_callback_block" ||
+   [[ -z "$character_enum_no_session_line" || -z "$character_enum_forward_line" ]] ||
+   (( character_enum_no_session_line >= character_enum_forward_line )) ||
+   ! grep -Fq 'return;' <<<"$character_enum_callback_block" ||
+   ! grep -Fq 'CharacterDatabase.AsyncPQuery(&chrHandler, &CharacterHandler::HandleCharEnumCallback, GetAccountId(),' <<<"$character_enum_submit_block" ||
+   grep -Eq 'WorldSession[[:space:]]*\*|\[this\]' <<<"$character_enum_submit_block" ||
+   grep -Fq 'sWorld.FindSession(account)' <<<"$character_enum_submit_block" ||
+   ! grep -Fq 'std::move(result)' <<<"$character_enum_callback_block"; then
+    echo "::error::Character Enum must queue only an account scalar, reacquire Session after the async query, discard the unique result when Session vanished, and move it only to the live Session."
+    exit 1
+fi
+echo "[CoreBoundary] PASS: Character Enum uses account-addressed async Session reacquisition and unique-result handoff without retaining a Session across the query wait."
+
 
 # Coordinator terminal-dispatch declarations are consumed only by the Engine
 # implementation, not by the public PartyBotEngine interface. Keep the header

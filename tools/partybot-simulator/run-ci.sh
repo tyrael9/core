@@ -412,7 +412,8 @@ if [[ -z "$expected_static_candidate_count" || "$static_candidate_count" -ne "$e
     exit 1
 fi
 echo "[PartyBotSimulator] PASS: F66b classified the complete bounded direct-damage profile inventory against acquisition routes and impact constraints (discovery only; no castability or action acceptance implied)." | tee -a "$LOG_FILE"
-if ! grep -Fq "[PartyBotSimulator] PASS: F66c a real Human Priest learned Smite rank 1, passed Player class/race and SpellMgr validation, and completed a non-triggered Core cast with hostile damage and ThreatManager credit." "$LOG_FILE"; then
+if ! grep -Fq "[PartyBotSimulator] PASS: F66c a real Human Priest learned Smite rank 1, passed Player class/race and SpellMgr validation, and completed a non-triggered Core cast with hostile damage and ThreatManager credit against a pinned level-1 hostile." "$LOG_FILE" ||
+   ! grep -Eq "\\[PartyBotSimulator\\] F66c real Priest spell proof: .*hostileLevelPinned=1 hostileLevel=1 .*damageApplied=1 .*threatApplied=1 " "$LOG_FILE"; then
     echo "[PartyBotSimulator] F66c did not prove a real Human Priest spellbook entry and completed Core Smite damage/threat." | tee -a "$LOG_FILE"
     exit 1
 fi

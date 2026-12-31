@@ -10477,3 +10477,16 @@ if ! grep -Fq '#include "GroupRaidIdentityTypes.h"' "$group_raid_contract_header
     exit 1
 fi
 echo "[CoreBoundary] PASS: Group/Raid assignment consumers are decoupled from the full roster/map contract."
+
+# F66c proves real Core Smite impact, not level-based spell-hit chance. The
+# disposable target must be pinned so randomized template levels cannot cause
+# a successful completed cast to produce a zero-damage simulator outcome.
+smite_simulator_source="$ROOT/src/game/PlayerBots/Engine/CoreCombatSimulator.cpp"
+smite_simulator_runner="$ROOT/tools/partybot-simulator/run-ci.sh"
+if ! grep -Fq 'f66cHostile.creature->SetLevel(1u);' "$smite_simulator_source" ||
+   ! grep -Fq 'f66cHostileLevelPinned && f66cDamageApplied' "$smite_simulator_source" ||
+   ! grep -Fq 'hostileLevelPinned=1 hostileLevel=1' "$smite_simulator_runner"; then
+    echo "::error::F66c must pin its disposable Smite target to level 1 and verify that pin in the Core simulator output."
+    exit 1
+fi
+echo "[CoreBoundary] PASS: F66c Core Smite impact fixture pins hostile level independently of randomized creature templates."

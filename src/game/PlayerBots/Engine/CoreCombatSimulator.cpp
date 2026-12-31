@@ -45010,6 +45010,7 @@ bool RunEngineCoreSmiteDamageSmokeTest(Map& map)
     float f66cThreatAfter = 0.0f;
     bool f66cCastPrepared = false;
     bool f66cCastCompleted = false;
+    bool f66cHostileLevelPinned = false;
     bool f66cDamageApplied = false;
     bool f66cThreatApplied = false;
     if (f66cPlayerCreated && f66cHostile.creature &&
@@ -45017,6 +45018,13 @@ bool RunEngineCoreSmiteDamageSmokeTest(Map& map)
         f66cPlayerSpellValid)
     {
         f66cHostile.creature->SetFactionTemplateId(unusedHostileFaction);
+        // Creature::Create randomly selects a level from the template range.
+        // Smite is resistible; this fixture tests spellbook/Core impact and not
+        // level-based hit chance, so pin the disposable target below the Player.
+        f66cHostile.creature->SetLevel(1u);
+        f66cHostileLevelPinned = f66cHostile.creature->GetLevel() == 1u;
+        f66cHostile.creature->SetMaxHealth(100000u);
+        f66cHostile.creature->SetHealth(100000u);
         f66cPlayer->SetFacingToObject(f66cHostile.creature);
         f66cHealthBefore = f66cHostile.creature->GetHealth();
         f66cThreatBefore =
@@ -45060,16 +45068,18 @@ bool RunEngineCoreSmiteDamageSmokeTest(Map& map)
     bool const f66cPassed = f66cPlayerCreated &&
         f66cSpellbookKnown && f66cClassRaceEligible &&
         f66cPlayerSpellValid && f66cCastPrepared &&
-        f66cCastCompleted && f66cDamageApplied &&
+        f66cCastCompleted && f66cHostileLevelPinned && f66cDamageApplied &&
         f66cThreatApplied && f66cCleanupPassed;
 
     sLog.Out(LOG_BASIC,
         f66cPassed ? LOG_LVL_MINIMAL : LOG_LVL_ERROR,
-        "[PartyBotSimulator] F66c real Priest spell proof: playerCreated=%u spellbookKnown=%u classRaceEligible=%u playerSpellValid=%u castResult=%u prepared=%u completed=%u damage=%u>%u damageApplied=%u threat=%.3f>%.3f threatApplied=%u cleanup=%u.",
+        "[PartyBotSimulator] F66c real Priest spell proof: playerCreated=%u spellbookKnown=%u classRaceEligible=%u playerSpellValid=%u castResult=%u prepared=%u completed=%u hostileLevelPinned=%u hostileLevel=%u damage=%u>%u damageApplied=%u threat=%.3f>%.3f threatApplied=%u cleanup=%u.",
         f66cPlayerCreated ? 1u : 0u, f66cSpellbookKnown ? 1u : 0u,
         f66cClassRaceEligible ? 1u : 0u, f66cPlayerSpellValid ? 1u : 0u,
         static_cast<uint32>(f66cCastResult), f66cCastPrepared ? 1u : 0u,
-        f66cCastCompleted ? 1u : 0u, f66cHealthBefore, f66cHealthAfter,
+        f66cCastCompleted ? 1u : 0u, f66cHostileLevelPinned ? 1u : 0u,
+        f66cHostile.creature ? f66cHostile.creature->GetLevel() : 0u,
+        f66cHealthBefore, f66cHealthAfter,
         f66cDamageApplied ? 1u : 0u, f66cThreatBefore, f66cThreatAfter,
         f66cThreatApplied ? 1u : 0u, f66cCleanupPassed ? 1u : 0u);
     if (!f66cPassed)
@@ -45079,7 +45089,7 @@ bool RunEngineCoreSmiteDamageSmokeTest(Map& map)
         return false;
     }
     sLog.Out(LOG_BASIC, LOG_LVL_MINIMAL,
-        "[PartyBotSimulator] PASS: F66c a real Human Priest learned Smite rank 1, passed Player class/race and SpellMgr validation, and completed a non-triggered Core cast with hostile damage and ThreatManager credit.");
+        "[PartyBotSimulator] PASS: F66c a real Human Priest learned Smite rank 1, passed Player class/race and SpellMgr validation, and completed a non-triggered Core cast with hostile damage and ThreatManager credit against a pinned level-1 hostile.");
 
     // F66d: Smite is a negative Magic spell and is therefore reflectable.
     // Prove Core's actual reflect path rather than treating reflectability as

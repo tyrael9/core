@@ -56599,7 +56599,7 @@ bool RunGroupRaidPhase2cScaleSmokeTest(uint32 preferredMapId,
                                             phase6gSecondOwnerSnapshotInvalidated = true;
                                         }
                                         phase6gSecondOwnerAuthorityBefore =
-                                            phase6fSecondHealerAI->m_simulatorEngineEnabled;
+                                            (phase6fSecondHealerAI->m_simulatorEngineEnabled ? 2 : -1);
                                         phase6gSecondOwnerEntryMatches =
                                             phase6fSecondHealerEntry &&
                                             phase6fSecondHealerEntry->ai.get() ==
@@ -56620,7 +56620,7 @@ bool RunGroupRaidPhase2cScaleSmokeTest(uint32 preferredMapId,
                                         phase6fSecondHealerAI->m_updateTimer.Reset(1000u);
                                         phase6fSecondHealerAI->UpdateAI(1000u);
                                         phase6gSecondOwnerAuthorityAfter =
-                                            phase6fSecondHealerAI->m_simulatorEngineEnabled;
+                                            (phase6fSecondHealerAI->m_simulatorEngineEnabled ? 2 : -1);
                                         phase6gSecondOwnerUpdateStageAfter =
                                             phase6fSecondHealerAI->m_simulatorGroupRaidUpdateStage;
                                         phase6gSecondOwnerEngineStageAfter =

@@ -11556,9 +11556,11 @@ void TestPriestSmiteDirectDamageActionBindsExactMainTankAssistAndActionId()
     // Wrong role/spell and missing exact action reservation identity are rejected.
     f.bot.roleId = static_cast<std::uint8_t>(PartyRole::Healer);
     assert(!action.IsPossible(context, candidate, reason));
+    assert(reason == "priest_smite_direct_damage_invalid_actor_or_candidate");
     f.bot.roleId = static_cast<std::uint8_t>(PartyRole::RangedDamage);
     candidate.spellId = 586;
     assert(!action.IsPossible(context, candidate, reason));
+    assert(reason == "priest_smite_direct_damage_invalid_actor_or_candidate");
     candidate.spellId = PriestSmiteDirectDamageAction::SmiteRank1SpellId;
     candidate.threatActionId = 0;
     ActionExecutionResult const missingThreatId =

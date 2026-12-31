@@ -3039,6 +3039,18 @@ if grep -nE 'm_partyBotDeferred|m_deferredCastState' "$ROOT/src/game/PlayerBots/
 fi
 echo "[CoreBoundary] PASS: simulator does not inspect private deferred Spell state."
 
+# Snapshot candidate eligibility belongs to the Engine action, not duplicated Host policy.
+direct_damage_policy_host_block="$(sed -n '/^char const\* PartyBotAI::GetDirectDamagePreflightRejectionReason(/,/^}/p' "$partybot_ai_source")"
+direct_damage_policy_engine="$ROOT/src/game/PlayerBots/Engine/PriestSmiteDirectDamageAction.h"
+if grep -Eq 'GetRole\(\)|ROLE_RANGE_DPS|identity\.spellId[[:space:]]*!=[[:space:]]*585u|spell->Id[[:space:]]*!=[[:space:]]*585u' <<< "$direct_damage_policy_host_block" ||
+   ! grep -Fq 'context.bot.classId != PriestClassId' "$direct_damage_policy_engine" ||
+   ! grep -Fq 'context.bot.roleId != static_cast<std::uint8_t>(PartyRole::RangedDamage)' "$direct_damage_policy_engine" ||
+   ! grep -Fq 'candidate.spellId != SmiteRank1SpellId' "$direct_damage_policy_engine"; then
+    echo "::error::Priest/RangedDamage/Smite candidate eligibility must live in Engine IsPossible; PartyBotAI preflight must retain live Core integrity and DBC profile checks only."
+    exit 1
+fi
+echo "[CoreBoundary] PASS: Engine owns Smite class/role/spell candidate eligibility; Host retains live Core validation."
+
 # Direct-damage DBC policy belongs to the owning-Map PartyBot preflight.
 # Spell's remaining helper is limited to cast-instance and resolved-target facts.
 direct_damage_preflight="$ROOT/src/game/PlayerBots/PartyBotAI.cpp"

@@ -2014,15 +2014,17 @@ char const* PartyBotAI::GetDirectDamagePreflightRejectionReason(
     using namespace PartyBotEngine;
     CoreCommandGroupActorIdentity const& groupActor = identity.actor;
     CoreCommandActorIdentity const& actorIdentity = groupActor.actor;
+    // Engine owns snapshot class/role and exact-Smite candidate eligibility.
+    // This adapter retains live Core actor integrity and owning-Map validation.
     if (!me || !me->IsInWorld() || !me->IsAlive() ||
-        me->GetClass() != CLASS_PRIEST || GetRole() != ROLE_RANGE_DPS ||
+        me->GetClass() != CLASS_PRIEST ||
         !actorIdentity.guid || !actorIdentity.online || !actorIdentity.alive ||
         actorIdentity.guid != me->GetObjectGuid().GetRawValue() ||
         actorIdentity.botMapId != actorIdentity.mapId ||
         actorIdentity.botInstanceId != actorIdentity.instanceId ||
         !groupActor.groupId || !groupActor.groupLifetimeGeneration ||
         !identity.mainTankGuid || !identity.targetGuid ||
-        identity.spellId != 585u || !me->GetMap())
+        !identity.spellId || !me->GetMap())
         return "priest_smite_actor_or_request_invalid";
 
     Map* const map = me->GetMap();
@@ -2057,7 +2059,7 @@ char const* PartyBotAI::GetDirectDamagePreflightRejectionReason(
     if (assistRejection)
         return assistRejection;
 
-    if (!spell || spell->Id != identity.spellId || spell->Id != 585u)
+    if (!spell || spell->Id != identity.spellId)
         return "priest_smite_spell_entry_invalid";
     if (!IsSupportedPartyBotDirectDamageSpellProfile(spell))
         return "priest_smite_spell_profile_unsupported";

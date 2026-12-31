@@ -10219,7 +10219,7 @@ if grep -Fq '#include "Engine/DecisionContext.h"' "$decision_trace_header" ||
    ! grep -Fq 'class ReservationTraceSink' "$decision_trace_events_header" ||
    ! grep -Fq '#include "Engine/DecisionContext.h"' "$decision_trace_source" ||
    grep -Fq 'Engine/DecisionContext.h' "$decision_trace_header_test" ||
-   ! grep -Fq '#include "Engine/DecisionTrace.h"' "$decision_trace_header_test" ||
+   ! grep -Fq '#include "DecisionTrace.h"' "$decision_trace_header_test" ||
    ! grep -Fq 'DecisionTraceHeaderBoundaryTests.cpp' "$engine_test_runner" ||
    ! grep -Fq '#include "Engine/DecisionTrace.h"' "$partybot_ai_header"; then
     echo "::error::DecisionTrace must depend on detached trace contracts and forward declarations; only implementation code may include the complete DecisionContext."

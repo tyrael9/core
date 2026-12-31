@@ -8518,7 +8518,7 @@ if [[ "$sequence_call_count" != "12" ]] ||
    ! grep -Fq 'coordinator->NextEncounterSequence()' "$sequence_api_source" ||
    ! grep -Fq 'bool HasEncounterTraceIdentity(' "$sequence_coordinator_header" ||
    ! grep -Fq 'NextEncounterActionTerminalSequence(' "$sequence_coordinator_header" ||
-   ! grep -Fq 'ActionTerminal,' "$sequence_coordinator_header" ||
+   ! grep -Fq 'ActionTerminal,' "$ROOT/src/game/PlayerBots/Engine/PartyCoordinatorEncounterEvents.h" ||
    ! grep -Fq 'm_traceBudgetGroupId = snapshot.groupId;' "$sequence_coordinator_source" ||
    ! grep -Fq 'm_traceBudgetMapId = snapshot.mapId;' "$sequence_coordinator_source" ||
    ! grep -Fq 'm_traceBudgetInstanceId = snapshot.instanceId;' "$sequence_coordinator_source" ||

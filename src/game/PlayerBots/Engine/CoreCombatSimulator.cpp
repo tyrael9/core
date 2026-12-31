@@ -60,7 +60,6 @@
 #include "PlayerBots/Engine/ItemUseTerminalListener.h"
 #include "PlayerBots/Engine/CoreSpellTerminalListener.h"
 #include "PlayerBots/Engine/PointMovementTerminalListener.h"
-#include "PlayerBots/Engine/ExecutionAuthority.h"
 #include "PlayerBots/PartySnapshotBuilder.h"
 #include "PlayerBots/CoreThreatImpactEstimator.h"
 #include "PlayerBots/Engine/PartyCoordinator.h"
@@ -14901,10 +14900,10 @@ bool RunEngineCoreRealGroupThreatSnapshotSmokeTest(
     uint32 const triggerTraceNow = WorldTimer::getMSTime();
     EncounterTransition const triggerTraceStarted =
         triggerTraceCoordinator->ObserveEncounter(triggerTraceSnapshot, triggerTraceNow, 30000);
-    if (!partyTraceAI.m_engineShadowStrategiesRegistered)
+    if (!partyTraceAI.m_simulatorShadowStrategiesRegistered)
     {
         RegisterDefaultShadowStrategies(partyTraceAI.m_partyBotEngine);
-        partyTraceAI.m_engineShadowStrategiesRegistered = true;
+        partyTraceAI.m_simulatorShadowStrategiesRegistered = true;
     }
 
     std::shared_ptr<Strategy> activeEmptyStrategy(new Strategy("simulator_trace_active_empty"));
@@ -15064,8 +15063,7 @@ bool RunEngineCoreRealGroupThreatSnapshotSmokeTest(
         tank->GetPositionZ(), tank->GetOrientation());
     newEngineAuthorityAI.SetPlayer(tank);
     newEngineAuthorityAI.m_initialized = true;
-    newEngineAuthorityAI.m_simulatorExecutionAuthorityOverride =
-        static_cast<int32>(ExecutionAuthorityMode::NewEngine);
+    newEngineAuthorityAI.m_simulatorEngineEnabled = true;
     tank->SetInCombatState();
     newEngineAuthorityAI.m_updateTimer.Reset(1000);
     PlayerAI* const previousTankAIForNewEngineAuthority = tank->AI();
@@ -15079,7 +15077,7 @@ bool RunEngineCoreRealGroupThreatSnapshotSmokeTest(
         newEngineAuthorityAI.m_simulatorEngineDecisionCycleCount == 1 &&
         newEngineAuthorityAI.m_simulatorEngineCandidateCount == 0 &&
         newEngineAuthorityAI.m_newEngineStrategiesRegistered &&
-        !newEngineAuthorityAI.m_engineShadowStrategiesRegistered &&
+        !newEngineAuthorityAI.m_simulatorShadowStrategiesRegistered &&
         newEngineAuthorityAI.m_partyCoordinator &&
         newEngineAuthorityAI.m_partyCoordinatorMapId == map.GetId() &&
         newEngineAuthorityAI.m_partyCoordinatorInstanceId == map.GetInstanceId();
@@ -15092,7 +15090,7 @@ bool RunEngineCoreRealGroupThreatSnapshotSmokeTest(
              newEngineAuthorityAI.m_simulatorEngineDecisionCycleCount,
              newEngineAuthorityAI.m_simulatorEngineCandidateCount,
              newEngineAuthorityAI.m_newEngineStrategiesRegistered ? 1u : 0u,
-             newEngineAuthorityAI.m_engineShadowStrategiesRegistered ? 1u : 0u,
+             newEngineAuthorityAI.m_simulatorShadowStrategiesRegistered ? 1u : 0u,
              tank->IsInCombat() ? 1u : 0u,
              newEngineAuthorityAI.m_partyCoordinator ? 1u : 0u);
     if (f29NewEngineAuthorityPassed)
@@ -29993,8 +29991,7 @@ bool RunEngineCoreFollowPartyMemberActionSmokeTest(Map& map)
         if (retargeted)
         {
             follower->GetMotionMaster()->MoveIdle();
-            actionRuntime->m_simulatorExecutionAuthorityOverride =
-                static_cast<int32>(ExecutionAuthorityMode::NewEngine);
+            actionRuntime->m_simulatorEngineEnabled = true;
             actionRuntime->m_updateTimer.Reset(1000);
             actionRuntime->UpdateAI(1000);
 
@@ -30012,7 +30009,7 @@ bool RunEngineCoreFollowPartyMemberActionSmokeTest(Map& map)
                 actionRuntime->m_simulatorEngineDecisionCycleCount == 1 &&
                 actionRuntime->m_simulatorEngineCandidateCount == 1 &&
                 actionRuntime->m_newEngineStrategiesRegistered &&
-                !actionRuntime->m_engineShadowStrategiesRegistered &&
+                !actionRuntime->m_simulatorShadowStrategiesRegistered &&
                 actionRuntime->m_partyCoordinator &&
                 PartyCoordinatorLeaseSimulatorAccess::Get(actionRuntime->m_partyCoordinator)->GetFormationSlot(botGuid) == 0 &&
                 productionFollow && productionFollow->GetTarget() == firstLeader &&
@@ -30332,11 +30329,11 @@ bool RunEngineCoreFollowPartyMemberActionSmokeTest(Map& map)
         actionRuntime->m_simulatorEngineDecisionCycleCount,
         actionRuntime->m_simulatorEngineCandidateCount,
         actionRuntime->m_newEngineStrategiesRegistered ? 1u : 0u,
-        actionRuntime->m_engineShadowStrategiesRegistered ? 1u : 0u,
+        actionRuntime->m_simulatorShadowStrategiesRegistered ? 1u : 0u,
         productionFollowPassed ? 1u : 0u);
     if (productionFollowPassed)
         sLog.Out(LOG_BASIC, LOG_LVL_MINIMAL,
-            "[PartyBotSimulator] PASS: F50 real PartyBotAI::UpdateAI registered the production FollowPartyLeader strategy, selected the value-only Group leader GUID, and executed the Core FollowMovementGenerator without entering Legacy policy or registering Shadow strategies.");
+            "[PartyBotSimulator] PASS: F50 real PartyBotAI::UpdateAI registered the production FollowPartyLeader strategy, selected the value-only Group leader GUID, and executed the Core FollowMovementGenerator without entering Legacy policy or registering simulator-only candidate strategies.");
     sLog.Out(LOG_BASIC, f51CombatFollowStopped && f51CombatFollowResumed ? LOG_LVL_MINIMAL : LOG_LVL_ERROR,
         "[PartyBotSimulator] F51 behavior state: combatFollowStopped=%u combatFollowResumed=%u newEngineTicks=%u legacyEntries=%u legacyDispatches=%u.",
         f51CombatFollowStopped ? 1u : 0u, f51CombatFollowResumed ? 1u : 0u,
@@ -30551,8 +30548,7 @@ bool RunEngineCoreFiveBotFormationSmokeTest(Map& map)
         ai->SetPlayer(bot);
         ai->m_initialized = true;
         ai->m_updateTimer.Reset(600000);
-        ai->m_simulatorExecutionAuthorityOverride =
-            static_cast<int32>(ExecutionAuthorityMode::NewEngine);
+        ai->m_simulatorEngineEnabled = true;
         bot->SetAI(ai.get());
         botAIs.push_back(std::move(ai));
     }
@@ -30634,7 +30630,7 @@ bool RunEngineCoreFiveBotFormationSmokeTest(Map& map)
             ai.m_simulatorLegacyPolicyEntryCount == 0 &&
             ai.m_simulatorLegacyPolicyDispatchCount == 0 &&
             ai.m_newEngineStrategiesRegistered &&
-            !ai.m_engineShadowStrategiesRegistered;
+            !ai.m_simulatorShadowStrategiesRegistered;
 
         PartySnapshot const* snapshot = coordinator->GetSnapshotIfFresh(
             WorldTimer::getMSTime(), 1000);
@@ -30854,7 +30850,7 @@ bool RunEngineCoreFiveBotFormationSmokeTest(Map& map)
                         ai.m_simulatorLegacyPolicyEntryCount == 0 &&
                         ai.m_simulatorLegacyPolicyDispatchCount == 0 &&
                         ai.m_newEngineStrategiesRegistered &&
-                        !ai.m_engineShadowStrategiesRegistered;
+                        !ai.m_simulatorShadowStrategiesRegistered;
                 }
 
                 regroupSlotsUnique = regroupSlotsUnique &&
@@ -31213,7 +31209,7 @@ bool RunEngineCoreFiveBotFormationSmokeTest(Map& map)
                     ai.m_simulatorLegacyPolicyEntryCount == 0 &&
                     ai.m_simulatorLegacyPolicyDispatchCount == 0 &&
                     ai.m_newEngineStrategiesRegistered &&
-                    !ai.m_engineShadowStrategiesRegistered;
+                    !ai.m_simulatorShadowStrategiesRegistered;
             }
             f52fResurrectionRecovered = f52fResurrectionRecovered &&
                 recoveredSlots[0] && recoveredSlots[1] &&
@@ -31334,7 +31330,7 @@ bool RunEngineCoreFiveBotFormationSmokeTest(Map& map)
             reviveAI.m_simulatorLegacyPolicyEntryCount == legacyEntriesBefore &&
             reviveAI.m_simulatorLegacyPolicyDispatchCount == legacyDispatchesBefore &&
             reviveAI.m_newEngineStrategiesRegistered &&
-            !reviveAI.m_engineShadowStrategiesRegistered &&
+            !reviveAI.m_simulatorShadowStrategiesRegistered &&
             !wipeCoordinator->HasActiveEncounter();
     }
     bool const f52gSelfResurrectionPassed =
@@ -31818,7 +31814,7 @@ bool RunEngineCoreFiveBotFormationSmokeTest(Map& map)
 
         f52gBNewEngineOnly =
             resurrectionAI.m_newEngineStrategiesRegistered &&
-            !resurrectionAI.m_engineShadowStrategiesRegistered &&
+            !resurrectionAI.m_simulatorShadowStrategiesRegistered &&
             resurrectionAI.m_simulatorLegacyPolicyEntryCount == legacyEntriesBefore &&
             resurrectionAI.m_simulatorLegacyPolicyDispatchCount == legacyDispatchesBefore &&
             resurrectionAI.m_simulatorNewEngineTickCount == ticksBefore &&
@@ -33176,7 +33172,7 @@ bool RunEngineCoreFiveBotFormationSmokeTest(Map& map)
                             resurrectionAI.m_partyCoordinatorInstanceId ==
                                 c8DestinationMap->GetInstanceId() &&
                             resurrectionAI.m_newEngineStrategiesRegistered &&
-                            !resurrectionAI.m_engineShadowStrategiesRegistered;
+                            !resurrectionAI.m_simulatorShadowStrategiesRegistered;
                         PartySnapshot const* const destinationSnapshot =
                             destinationCoordinator
                                 ? destinationCoordinator->GetSnapshotIfFresh(
@@ -33238,7 +33234,7 @@ bool RunEngineCoreFiveBotFormationSmokeTest(Map& map)
                 !corpseTarget->IsRessurectRequested();
             f52gC8NewEngineOnly =
                 resurrectionAI.m_newEngineStrategiesRegistered &&
-                !resurrectionAI.m_engineShadowStrategiesRegistered &&
+                !resurrectionAI.m_simulatorShadowStrategiesRegistered &&
                 resurrectionAI.m_simulatorLegacyPolicyEntryCount ==
                     legacyEntriesBefore &&
                 resurrectionAI.m_simulatorLegacyPolicyDispatchCount ==
@@ -33361,13 +33357,13 @@ bool RunEngineCoreFiveBotFormationSmokeTest(Map& map)
         // reacquisition; they have separate per-case assertions above.
         f52gCNewEngineOnly =
             resurrectionAI.m_newEngineStrategiesRegistered &&
-            !resurrectionAI.m_engineShadowStrategiesRegistered &&
+            !resurrectionAI.m_simulatorShadowStrategiesRegistered &&
             resurrectionAI.m_simulatorLegacyPolicyEntryCount == legacyEntriesBefore &&
             resurrectionAI.m_simulatorLegacyPolicyDispatchCount == legacyDispatchesBefore;
         sLog.Out(LOG_BASIC, f52gCNewEngineOnly ? LOG_LVL_MINIMAL : LOG_LVL_ERROR,
             "[PartyBotSimulator] F52g-C NewEngine authority: registered=%u shadow=%u legacyEntriesUnchanged=%u legacyDispatchesUnchanged=%u valid=%u.",
             resurrectionAI.m_newEngineStrategiesRegistered ? 1u : 0u,
-            resurrectionAI.m_engineShadowStrategiesRegistered ? 1u : 0u,
+            resurrectionAI.m_simulatorShadowStrategiesRegistered ? 1u : 0u,
             resurrectionAI.m_simulatorLegacyPolicyEntryCount == legacyEntriesBefore ? 1u : 0u,
             resurrectionAI.m_simulatorLegacyPolicyDispatchCount == legacyDispatchesBefore ? 1u : 0u,
             f52gCNewEngineOnly ? 1u : 0u);
@@ -33728,7 +33724,7 @@ bool RunEngineCoreFiveBotFormationSmokeTest(Map& map)
                     }
                     ai->UpdatePartyBotEngineShadow();
                     allObserved = allObserved &&
-                        ai->m_simulatorGroupRaidShadowStage == 7u;
+                        ai->m_simulatorGroupRaidEngineStage == 7u;
                     allReleased = allReleased &&
                         ai->m_partyCoordinator == nullptr &&
                         ai->m_partyCoordinatorMapId == 0 &&
@@ -51501,8 +51497,8 @@ bool RunGroupRaidPhase2cScaleSmokeTest(uint32 preferredMapId,
     int32 phase6gSecondOwnerAuthorityAfter = -999;
     uint32 phase6gSecondOwnerUpdateStageBefore = 0u;
     uint32 phase6gSecondOwnerUpdateStageAfter = 0u;
-    uint32 phase6gSecondOwnerShadowStageBefore = 0u;
-    uint32 phase6gSecondOwnerShadowStageAfter = 0u;
+    uint32 phase6gSecondOwnerEngineStageBefore = 0u;
+    uint32 phase6gSecondOwnerEngineStageAfter = 0u;
     uint32 phase6gSecondOwnerReceiptStageAfter = 0u;
     uint32 phase6gSecondOwnerPendingCountAfter = 0u;
     uint32 phase6gSecondOwnerPendingHealerCountAfter = 0u;
@@ -52476,8 +52472,7 @@ bool RunGroupRaidPhase2cScaleSmokeTest(uint32 preferredMapId,
                         }
                         ai->SetPlayer(owner);
                         ai->m_initialized = true;
-                        ai->m_simulatorExecutionAuthorityOverride =
-                            static_cast<int32>(ExecutionAuthorityMode::NewEngine);
+                        ai->m_simulatorEngineEnabled = true;
                         ai->ResetSpellData();
                         ai->PopulateSpellData();
                         ai->m_spellListDirectHeal.insert(healSpell20);
@@ -53287,8 +53282,7 @@ bool RunGroupRaidPhase2cScaleSmokeTest(uint32 preferredMapId,
             phase5BotAI = static_cast<PartyBotAI*>(phase5BotEntry->ai.get());
             phase5BotAI->SetPlayer(owner);
             phase5BotAI->m_initialized = true;
-            phase5BotAI->m_simulatorExecutionAuthorityOverride =
-                static_cast<int32>(ExecutionAuthorityMode::NewEngine);
+            phase5BotAI->m_simulatorEngineEnabled = true;
             phase5BotAI->m_updateTimer.Reset(600000);
             owner->SetAI(phase5BotAI);
         }
@@ -55878,8 +55872,7 @@ bool RunGroupRaidPhase2cScaleSmokeTest(uint32 preferredMapId,
             {
                 phase6dHealerAI->SetPlayer(healerOwner);
                 phase6dHealerAI->m_initialized = true;
-                phase6dHealerAI->m_simulatorExecutionAuthorityOverride =
-                    static_cast<int32>(ExecutionAuthorityMode::NewEngine);
+                phase6dHealerAI->m_simulatorEngineEnabled = true;
                 phase6dHealerAI->ResetSpellData();
                 phase6dHealerAI->PopulateSpellData();
                 phase6dHealerAI->m_spellListDirectHeal.insert(healSpell);
@@ -55921,8 +55914,7 @@ bool RunGroupRaidPhase2cScaleSmokeTest(uint32 preferredMapId,
                     {
                         phase6fSecondHealerAI->SetPlayer(secondHealerOwner);
                         phase6fSecondHealerAI->m_initialized = true;
-                        phase6fSecondHealerAI->m_simulatorExecutionAuthorityOverride =
-                            static_cast<int32>(ExecutionAuthorityMode::NewEngine);
+                        phase6fSecondHealerAI->m_simulatorEngineEnabled = true;
                         phase6fSecondHealerAI->ResetSpellData();
                         phase6fSecondHealerAI->PopulateSpellData();
                         phase6fSecondHealerAI->m_spellListDirectHeal.insert(healSpell);
@@ -56607,7 +56599,7 @@ bool RunGroupRaidPhase2cScaleSmokeTest(uint32 preferredMapId,
                                             phase6gSecondOwnerSnapshotInvalidated = true;
                                         }
                                         phase6gSecondOwnerAuthorityBefore =
-                                            phase6fSecondHealerAI->m_simulatorExecutionAuthorityOverride;
+                                            phase6fSecondHealerAI->m_simulatorEngineEnabled;
                                         phase6gSecondOwnerEntryMatches =
                                             phase6fSecondHealerEntry &&
                                             phase6fSecondHealerEntry->ai.get() ==
@@ -56616,23 +56608,23 @@ bool RunGroupRaidPhase2cScaleSmokeTest(uint32 preferredMapId,
                                             secondHealActor->AI() == phase6fSecondHealerAI;
                                         phase6gSecondOwnerUpdateStageBefore =
                                             phase6fSecondHealerAI->m_simulatorGroupRaidUpdateStage;
-                                        phase6gSecondOwnerShadowStageBefore =
-                                            phase6fSecondHealerAI->m_simulatorGroupRaidShadowStage;
+                                        phase6gSecondOwnerEngineStageBefore =
+                                            phase6fSecondHealerAI->m_simulatorGroupRaidEngineStage;
 
                                         // Sentinel values distinguish "UpdateAI was called but
                                         // simulator instrumentation was disabled" from "the
                                         // fixture never reached the call". The test-only override
                                         // should replace these with its first stage markers.
                                         phase6fSecondHealerAI->m_simulatorGroupRaidUpdateStage = 0xfffffffeu;
-                                        phase6fSecondHealerAI->m_simulatorGroupRaidShadowStage = 0xfffffffeu;
+                                        phase6fSecondHealerAI->m_simulatorGroupRaidEngineStage = 0xfffffffeu;
                                         phase6fSecondHealerAI->m_updateTimer.Reset(1000u);
                                         phase6fSecondHealerAI->UpdateAI(1000u);
                                         phase6gSecondOwnerAuthorityAfter =
-                                            phase6fSecondHealerAI->m_simulatorExecutionAuthorityOverride;
+                                            phase6fSecondHealerAI->m_simulatorEngineEnabled;
                                         phase6gSecondOwnerUpdateStageAfter =
                                             phase6fSecondHealerAI->m_simulatorGroupRaidUpdateStage;
-                                        phase6gSecondOwnerShadowStageAfter =
-                                            phase6fSecondHealerAI->m_simulatorGroupRaidShadowStage;
+                                        phase6gSecondOwnerEngineStageAfter =
+                                            phase6fSecondHealerAI->m_simulatorGroupRaidEngineStage;
                                         phase6gSecondOwnerReceiptStageAfter =
                                             phase6fSecondHealerAI->m_simulatorGroupRaidReceiptStage;
                                         phase6gSecondOwnerPendingCountAfter =
@@ -58055,8 +58047,8 @@ bool RunGroupRaidPhase2cScaleSmokeTest(uint32 preferredMapId,
         phase6gSecondOwnerPlayerMatches ? 1u : 0u,
         phase6gSecondOwnerUpdateStageBefore,
         phase6gSecondOwnerUpdateStageAfter,
-        phase6gSecondOwnerShadowStageBefore,
-        phase6gSecondOwnerShadowStageAfter,
+        phase6gSecondOwnerEngineStageBefore,
+        phase6gSecondOwnerEngineStageAfter,
         phase6gSecondOwnerReceiptStageAfter,
         phase6gSecondOwnerPendingCountAfter,
         phase6gSecondOwnerPendingHealerCountAfter,

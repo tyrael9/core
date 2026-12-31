@@ -42,7 +42,6 @@
 #include "CancelOwnCastAction.h"
 #include "SpellSnapshotTypes.h"
 #include "StopPointMovementAction.h"
-#include "ExecutionAuthority.h"
 #include "Value.h"
 #include "CachedValue.h"
 #include "ValueCache.h"
@@ -5158,23 +5157,6 @@ void TestDecisionCycleBlocksPendingChannelsAndHonorsOriginalExpiry()
     assert(engine.GetPendingActionCount() == 0);
 }
 
-void TestExecutionAuthorityModesAreExplicitAndFailSafe()
-{
-    assert(ResolveExecutionAuthorityMode(0) == ExecutionAuthorityMode::Legacy);
-    assert(ResolveExecutionAuthorityMode(1) == ExecutionAuthorityMode::Shadow);
-    assert(ResolveExecutionAuthorityMode(2) == ExecutionAuthorityMode::NewEngine);
-    assert(ResolveExecutionAuthorityMode(-1) == ExecutionAuthorityMode::Legacy);
-    assert(ResolveExecutionAuthorityMode(3) == ExecutionAuthorityMode::Legacy);
-
-    assert(!ShouldEvaluateEngine(ExecutionAuthorityMode::Legacy, false));
-    assert(ShouldEvaluateEngine(ExecutionAuthorityMode::Legacy, true));
-    assert(ShouldEvaluateEngine(ExecutionAuthorityMode::Shadow, false));
-    assert(ShouldEvaluateEngine(ExecutionAuthorityMode::NewEngine, false));
-
-    assert(ShouldRunLegacyPolicy(ExecutionAuthorityMode::Legacy));
-    assert(ShouldRunLegacyPolicy(ExecutionAuthorityMode::Shadow));
-    assert(!ShouldRunLegacyPolicy(ExecutionAuthorityMode::NewEngine));
-}
 
 void TestValueCacheEpochExpiryInvalidationAndTypeSafety()
 {
@@ -18666,7 +18648,6 @@ int main() {
     TestResurrectGroupMemberTriggerAndActionEligibility();
     TestCoordinatorReleasesOnlyExactReservationOwnerAndTarget();
     TestProductionFollowTriggersRetargetStopAndRecover();
-    TestExecutionAuthorityModesAreExplicitAndFailSafe();
     TestValueCacheEpochExpiryInvalidationAndTypeSafety();
     TestValueCacheCapacityFailsOpenWithoutEvictingLiveEntries();
     TestCachedValueUsesContextEpochAndExplicitInvalidation();

@@ -314,45 +314,28 @@ public:
     bool CopyFollowMovementObservation(
         PartyBotEngine::Guid& targetGuid, std::uint8_t& formationSlot);
     Player* GetPartyLeader() const;
-    bool IsPartyInCombat() const;
     bool AttackStart(Unit* pVictim);
-    Unit* SelectAttackTarget(Player* pLeader) const;
-    Unit* SelectPartyAttackTarget() const;
-    Player* SelectResurrectionTarget() const;
-    Player* SelectShieldTarget() const;
-    Unit* GetMarkedTarget(RaidTargetIcon mark) const;
-    bool CanUseCrowdControl(SpellEntry const* pSpellEntry, Unit* pTarget) const;
-    bool DrinkAndEat();
-    bool ShouldAutoRevive() const;
-    bool IsValidDistancingTarget(Unit* pTarget, Unit* pEnemy);
-    Unit* GetDistancingTarget(Unit* pEnemy);
-    bool RunAwayFromTarget(Unit* pEnemy);
-    bool CrowdControlMarkedTargets();
-    bool EnterCombatDruidForm();
-    bool ShouldEnterStealth() const;
-    bool EnterStealthIfNeeded(SpellEntry const* pStealthSpell);
 
-    bool CheckForDispelTargets();
-    void UpdateInCombatAI() final;
-    void UpdateOutOfCombatAI() final;
-    void UpdateInCombatAI_Paladin() final;
-    void UpdateOutOfCombatAI_Paladin() final;
-    void UpdateInCombatAI_Shaman() final;
-    void UpdateOutOfCombatAI_Shaman() final;
-    void UpdateInCombatAI_Hunter() final;
-    void UpdateOutOfCombatAI_Hunter() final;
-    void UpdateInCombatAI_Mage() final;
-    void UpdateOutOfCombatAI_Mage() final;
-    void UpdateInCombatAI_Priest() final;
-    void UpdateOutOfCombatAI_Priest() final;
-    void UpdateInCombatAI_Warlock() final;
-    void UpdateOutOfCombatAI_Warlock() final;
-    void UpdateInCombatAI_Warrior() final;
-    void UpdateOutOfCombatAI_Warrior() final;
-    void UpdateInCombatAI_Rogue() final;
-    void UpdateOutOfCombatAI_Rogue() final;
-    void UpdateInCombatAI_Druid() final;
-    void UpdateOutOfCombatAI_Druid() final;
+    void UpdateInCombatAI() final {}
+    void UpdateOutOfCombatAI() final {}
+    void UpdateInCombatAI_Paladin() final {}
+    void UpdateOutOfCombatAI_Paladin() final {}
+    void UpdateInCombatAI_Shaman() final {}
+    void UpdateOutOfCombatAI_Shaman() final {}
+    void UpdateInCombatAI_Hunter() final {}
+    void UpdateOutOfCombatAI_Hunter() final {}
+    void UpdateInCombatAI_Mage() final {}
+    void UpdateOutOfCombatAI_Mage() final {}
+    void UpdateInCombatAI_Priest() final {}
+    void UpdateOutOfCombatAI_Priest() final {}
+    void UpdateInCombatAI_Warlock() final {}
+    void UpdateOutOfCombatAI_Warlock() final {}
+    void UpdateInCombatAI_Warrior() final {}
+    void UpdateOutOfCombatAI_Warrior() final {}
+    void UpdateInCombatAI_Rogue() final {}
+    void UpdateOutOfCombatAI_Rogue() final {}
+    void UpdateInCombatAI_Druid() final {}
+    void UpdateOutOfCombatAI_Druid() final {}
 
     std::vector<RaidTargetIcon> m_marksToCC;
     std::vector<RaidTargetIcon> m_marksToFocus;
@@ -388,18 +371,19 @@ public:
     uint32 m_partyCoordinatorMapId = 0;
     uint32 m_partyCoordinatorInstanceId = 0;
     uint64 m_partyCoordinatorIncarnationId = 0;
-    uint32 m_engineShadowTraceMs = 0;
-    bool m_engineShadowStrategiesRegistered = false;
+    uint32 m_engineTraceMs = 0;
+    // Isolated Core simulator candidate-policy fixtures only; never the runtime updater.
+    bool m_simulatorShadowStrategiesRegistered = false;
     bool m_newEngineStrategiesRegistered = false;
-    // Per-instance simulator seam; -1 keeps the process configuration authoritative.
-    int32 m_simulatorExecutionAuthorityOverride = -1;
+    // Test-only opt-in for Core-backed fixtures; normal runtime is config-gated.
+    bool m_simulatorEngineEnabled = false;
     // Explicit opt-in for isolated spell-adapter simulator fixtures only.
     // Production direct damage requires a complete Group/Raid assignment.
     bool m_simulatorAllowUnassignedDirectDamageForFixture = false;
     uint32 m_simulatorNewEngineTickCount = 0;
     // Test-only stage markers used by the Core-backed Group/Raid simulator.
     uint32 m_simulatorGroupRaidUpdateStage = 0;
-    uint32 m_simulatorGroupRaidShadowStage = 0;
+    uint32 m_simulatorGroupRaidEngineStage = 0;
     uint32 m_simulatorGroupRaidLeaseRenewalCount = 0;
     uint32 m_simulatorGroupRaidReceiptStage = 0;
     uint32 m_simulatorGroupRaidPendingCount = 0;
@@ -476,7 +460,7 @@ public:
     void ClearPendingPointMovementRequest();
     void ClearPendingGroupRaidAction();
     void ClearPendingCrowdControlAction();
-    void UpdatePartyBotEngineShadow();
+    void UpdatePartyBotEngine();
 };
 
 

@@ -7894,8 +7894,8 @@ if [[ "$(grep -Fc 'RunOwnerHealCorePreflight(' <<<"$addressed_owner_receipt_bloc
    ! grep -Fq 'm_simulatorGroupRaidHealCastPreflightStage = 0xfffffffdu' <<<"$owner_heal_preflight_adapter" ||
    grep -Fq 'CanCastDirectHeal(' <<<"$owner_pending_heal_handler" ||
    grep -Fq 'CanCastDirectHeal(' <<<"$owner_inflight_heal_handler" ||
-   grep -Fq 'm_simulatorExecutionAuthorityOverride' <<<"$owner_pending_heal_handler" ||
-   grep -Fq 'm_simulatorExecutionAuthorityOverride' <<<"$owner_inflight_heal_handler" ||
+   grep -Fq 'm_simulatorEngineEnabled' <<<"$owner_pending_heal_handler" ||
+   grep -Fq 'm_simulatorEngineEnabled' <<<"$owner_inflight_heal_handler" ||
    ! grep -Fq 'preflight.accepted' <<<"$owner_pending_heal_handler" ||
    ! grep -Fq 'preflight.accepted' <<<"$owner_inflight_heal_handler"; then
     echo "::error::Owner Heal preflight and simulator-only dispatch diagnostics must be isolated behind one owning-Map host adapter; Engine consumes only its result."
@@ -8791,24 +8791,24 @@ if [[ "$(grep -Fc 'PartyBotEngine::GetPartyCoordinatorEncounterView(' <<<"$alive
 fi
 echo "[CoreBoundary] PASS: alive/damage/legacy target-change traces use detached Engine encounter views with unchanged event classes."
 
-# The large shadow observer captures one detached encounter view and reuses its identity
+# The Engine Host captures one detached encounter view and reuses its identity
 # for member-state, decision-summary, trigger and candidate trace rows.
-shadow_trace_block="$(sed -n '/^void PartyBotAI::UpdatePartyBotEngineShadow(/,/^}/p' "$cast_view_host_source")"
-for forbidden_shadow_read in 'm_partyCoordinator->HasActiveEncounter(' 'm_partyCoordinator->GetEncounterId(' 'm_partyCoordinator->GetEncounterGroupId(' 'm_partyCoordinator->GetEncounterMapId(' 'm_partyCoordinator->GetEncounterInstanceId(' 'm_partyCoordinator->GetEncounterElapsedMs('; do
-    if grep -Fq "$forbidden_shadow_read" <<<"$shadow_trace_block"; then
-        echo "::error::UpdatePartyBotEngineShadow must not inspect Coordinator encounter state directly: $forbidden_shadow_read"
+engine_trace_block="$(sed -n '/^void PartyBotAI::UpdatePartyBotEngine(/,/^}/p' "$cast_view_host_source")"
+for forbidden_engine_read in 'm_partyCoordinator->HasActiveEncounter(' 'm_partyCoordinator->GetEncounterId(' 'm_partyCoordinator->GetEncounterGroupId(' 'm_partyCoordinator->GetEncounterMapId(' 'm_partyCoordinator->GetEncounterInstanceId(' 'm_partyCoordinator->GetEncounterElapsedMs('; do
+    if grep -Fq "$forbidden_shadow_read" <<<"$engine_trace_block"; then
+        echo "::error::UpdatePartyBotEngine must not inspect Coordinator encounter state directly: $forbidden_shadow_read"
         exit 1
     fi
 done
-if [[ "$(grep -Fc 'PartyBotEngine::GetPartyCoordinatorEncounterView(' <<<"$shadow_trace_block" || true)" != "1" ]] ||
-   ! grep -Fq 'bool const hasActiveEncounterView' <<<"$shadow_trace_block" ||
-   ! grep -Fq 'RecordEncounterPartyMemberState(' <<<"$shadow_trace_block" ||
-   ! grep -Fq 'RecordEncounterDecisionSummary(' <<<"$shadow_trace_block" ||
-   ! grep -Fq 'RecordEncounterTriggerSummary(' <<<"$shadow_trace_block" ||
-   ! grep -Fq 'RecordEncounterTrigger(' <<<"$shadow_trace_block" ||
-   ! grep -Fq 'RecordEncounterCandidate(' <<<"$shadow_trace_block" ||
-   grep -Fq '*m_partyCoordinator, snapshot->groupId' <<<"$shadow_trace_block" ||
-   ! grep -Fq 'uint32 const sequence = PartyBotEngine::NextPartyCoordinatorEncounterSequence(' <<<"$shadow_trace_block"; then
+if [[ "$(grep -Fc 'PartyBotEngine::GetPartyCoordinatorEncounterView(' <<<"$engine_trace_block" || true)" != "1" ]] ||
+   ! grep -Fq 'bool const hasActiveEncounterView' <<<"$engine_trace_block" ||
+   ! grep -Fq 'RecordEncounterPartyMemberState(' <<<"$engine_trace_block" ||
+   ! grep -Fq 'RecordEncounterDecisionSummary(' <<<"$engine_trace_block" ||
+   ! grep -Fq 'RecordEncounterTriggerSummary(' <<<"$engine_trace_block" ||
+   ! grep -Fq 'RecordEncounterTrigger(' <<<"$engine_trace_block" ||
+   ! grep -Fq 'RecordEncounterCandidate(' <<<"$engine_trace_block" ||
+   grep -Fq '*m_partyCoordinator, snapshot->groupId' <<<"$engine_trace_block" ||
+   ! grep -Fq 'uint32 const sequence = PartyBotEngine::NextPartyCoordinatorEncounterSequence(' <<<"$engine_trace_block"; then
     echo "::error::Shadow trace rows must share one detached encounter view and Engine-routed admission/sequence ownership."
     exit 1
 fi
@@ -8893,7 +8893,7 @@ registry_host_header="$ROOT/src/game/PlayerBots/PartyBotAI.h"
 registry_engine_header="$ROOT/src/game/PlayerBots/Engine/PartyBotEngine.h"
 registry_engine_source="$ROOT/src/game/PlayerBots/Engine/PartyBotEngine.cpp"
 registry_test_source="$ROOT/src/game/PlayerBots/Engine/tests/PartyBotEngineTests.cpp"
-registry_host_block="$(sed -n '/^void PartyBotAI::UpdatePartyBotEngineShadow(/,/^}/p' "$registry_host_source")"
+registry_host_block="$(sed -n '/^void PartyBotAI::UpdatePartyBotEngine(/,/^}/p' "$registry_host_source")"
 registry_lease_engine_block="$(sed -n '/^PartyCoordinatorLease GetOrCreatePartyCoordinatorLease(/,/^}/p' "$registry_engine_source")"
 registry_engine_block="$(sed -n '/^std::shared_ptr<PartyCoordinator> GetOrCreatePartyCoordinator(/,/^}/p' "$registry_engine_source")"
 if grep -Fq 'PartyCoordinatorRegistry::' <<<"$registry_host_block" ||
@@ -9087,7 +9087,7 @@ command_access_context_header="$ROOT/src/game/PlayerBots/Engine/DecisionContext.
 command_access_host_source="$ROOT/src/game/PlayerBots/PartyBotAI.cpp"
 command_access_tests="$ROOT/src/game/PlayerBots/Engine/tests/PartyBotEngineTests.cpp"
 command_access_context_block="$(sed -n '/^struct DecisionContext {/,/^};/p' "$command_access_context_header")"
-command_access_host_block="$(sed -n '/^void PartyBotAI::UpdatePartyBotEngineShadow(/,/^}/p' "$command_access_host_source")"
+command_access_host_block="$(sed -n '/^void PartyBotAI::UpdatePartyBotEngine(/,/^}/p' "$command_access_host_source")"
 if ! grep -Fq 'struct PartyCoordinatorShardIdentity' "$command_access_header" ||
    ! grep -Fq 'class PartyCoordinatorCommandAccess' "$command_access_header" ||
    ! grep -Fq 'PartyCoordinator* m_legacyFixtureCoordinator' "$command_access_header" ||
@@ -10763,3 +10763,32 @@ if grep -Fq '#include "Database/DatabaseEnv.h"' "$playerbot_mgr_header" ||
     exit 1
 fi
 echo "[CoreBoundary] PASS: PlayerBotMgr database and vector dependencies are implementation-local."
+
+
+# §144: PartyBot runtime is Engine-only and config-disabled by default.
+partybot_ai_source="$ROOT/src/game/PlayerBots/PartyBotAI.cpp"
+partybot_config="$ROOT/src/mangosd/mangosd.conf.dist.in"
+partybot_update_block="$(sed -n '/^void PartyBotAI::UpdateAI(/,/^}/p' "$partybot_ai_source")"
+partybot_engine_block="$(sed -n '/^void PartyBotAI::UpdatePartyBotEngine(/,/^}/p' "$partybot_ai_source")"
+if [[ -e "$ROOT/src/game/PlayerBots/Engine/ExecutionAuthority.h" ]] ||
+   grep -Fq 'GetPartyBotExecutionAuthority(' "$partybot_ai_source" ||
+   grep -Fq 'ShouldRunLegacyPolicy(' "$partybot_ai_source" ||
+   grep -Fq 'RegisterDefaultShadowStrategies(' "$partybot_ai_source" ||
+   grep -Fq 'UpdatePartyBotEngineShadow(' "$partybot_ai_source" ||
+   grep -Eq '^void PartyBotAI::Update(In|Out)OfCombatAI(_[A-Za-z]+)?\(' "$partybot_ai_source" ||
+   grep -Fq 'PlayerBot.EngineAuthority' "$partybot_config" ||
+   grep -Fq 'PlayerBot.EngineShadow' "$partybot_config" ||
+   ! grep -Fq 'PlayerBot.EngineEnabled = 0' "$partybot_config" ||
+   ! grep -Fq 'UpdatePartyBotEngine();' <<<"$partybot_update_block" ||
+   ! grep -Fq 'return;' <<<"$partybot_update_block" ||
+   grep -Fq 'UpdateInCombatAI();' <<<"$partybot_update_block" ||
+   grep -Fq 'UpdateOutOfCombatAI();' <<<"$partybot_update_block" ||
+   ! grep -Fq 'RegisterInitialNewEngineStrategies(' <<<"$partybot_engine_block" ||
+   grep -Fq 'PartyBotEngine::ExecutionAuthorityMode' "$partybot_ai_source" ||
+   grep -Fq 'm_simulatorShadowStrategiesRegistered' "$partybot_ai_source" ||
+   grep -Fq '++m_simulatorLegacyPolicyEntryCount' "$partybot_ai_source" ||
+   grep -Fq '++m_simulatorLegacyPolicyDispatchCount' "$partybot_ai_source"; then
+    echo "::error::PartyBot runtime must be Engine-only, config-disabled by default, and have no Legacy/Shadow policy fallback."
+    exit 1
+fi
+echo "[CoreBoundary] PASS: PartyBot runtime is Engine-only, has no Legacy/Shadow authority path, and defaults disabled."

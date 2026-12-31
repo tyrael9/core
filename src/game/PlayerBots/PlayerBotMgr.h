@@ -127,10 +127,7 @@ class PlayerBotMgr : public WorldSessionPolicy, public WorldLifecycleService
                                     bool sessionOwnedContextOffline) const override;
         bool CanProcessPacketsWithoutSocket(uint32 playerGuid) const override;
         bool ShouldIncludeSessionOwnedPlayersInWhoList() const override { return m_confShowInWhoList; }
-        bool ForceAccountConnection(uint32 accountId, bool hasSessionOwnedContext,
-                                    bool sessionOwnedContextOffline) const;
         bool IsPermanentBot(uint32 playerGuid);
-        bool IsChatBot(uint32 playerGuid) const;
         bool IsSavingAllowed() const { return m_confAllowSaving; }
         uint32 GetMaxPartyBots() const { return m_confMaxPartyBots; }
         bool SkipPartyBotChecks() const { return m_confSkipPartyBotChecks; }
@@ -138,9 +135,13 @@ class PlayerBotMgr : public WorldSessionPolicy, public WorldLifecycleService
         uint32 GetBattleBotAutoEquipMode() const { return m_confBattleBotAutoEquip; }
         uint32 GetRandomGearLevelDifference() const { return m_confRandomGearLevelDifference; }
 
-        uint32 GenBotAccountId() { return ++m_maxAccountId; }
         PlayerBotStats& GetStats(){ return m_stats; }
         void Start() { m_confEnableRandomBots = true; }
+    private:
+        bool ForceAccountConnection(uint32 accountId, bool hasSessionOwnedContext,
+                                    bool sessionOwnedContextOffline) const;
+        bool IsChatBot(uint32 playerGuid) const;
+        uint32 GenBotAccountId() { return ++m_maxAccountId; }
     protected:
         bool LoadBotRosterFromDatabase();
         void LoadHostConfig();

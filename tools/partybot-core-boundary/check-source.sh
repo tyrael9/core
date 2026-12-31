@@ -10662,3 +10662,20 @@ if ! grep -Fq 'RemoveAI();' <<<"$player_destructor_block" ||
     exit 1
 fi
 echo "[CoreBoundary] PASS: PlayerAI Remove preserves distinct Core self-deletion and PlayerBotEntry-owned AI lifetime paths."
+
+
+# PlayerBotMgr implementation helpers must not be exposed as public Host API.
+# The generic Session policy methods remain public overrides; IsPermanentBot is
+# the intentional World-roster Host query. Allocation and policy helpers are
+# private to the Manager implementation.
+playerbot_mgr_public_api_block="$(sed -n '/^class PlayerBotMgr :/,/^    private:/p' "$playerbot_mgr_header")"
+playerbot_mgr_private_helper_block="$(sed -n '/^    private:/,/^    protected:/p' "$playerbot_mgr_header")"
+if grep -Eq 'ForceAccountConnection|IsChatBot|GenBotAccountId' <<<"$playerbot_mgr_public_api_block" ||
+   ! grep -Fq 'bool ForceAccountConnection(uint32 accountId, bool hasSessionOwnedContext,' <<<"$playerbot_mgr_private_helper_block" ||
+   ! grep -Fq 'bool IsChatBot(uint32 playerGuid) const;' <<<"$playerbot_mgr_private_helper_block" ||
+   ! grep -Fq 'uint32 GenBotAccountId() { return ++m_maxAccountId; }' <<<"$playerbot_mgr_private_helper_block" ||
+   ! grep -Fq 'bool IsPermanentBot(uint32 playerGuid);' <<<"$playerbot_mgr_public_api_block"; then
+    echo "::error::PlayerBotMgr must keep account/chat/allocation helpers private while preserving the public permanent-Bot roster query."
+    exit 1
+fi
+echo "[CoreBoundary] PASS: PlayerBotMgr keeps Session-policy/account-allocation helpers private and exposes only the required permanent-Bot roster query."

@@ -9,7 +9,7 @@
 #define MANGOS_PARTY_BOT_DECISION_TRACE_H
 
 #include "Common.h"
-#include "Engine/DecisionContext.h"
+#include "Engine/DecisionTraceEvents.h"
 
 #include <string>
 #include <type_traits>
@@ -32,6 +32,9 @@ static_assert(std::is_trivially_copyable<DecisionTraceActor>::value,
               "DecisionTraceActor must remain a detached value type");
 
 class PartyCoordinator;
+struct DecisionContext;
+struct PartySnapshot;
+struct EncounterHeartbeat;
 struct PartyMemberStateChange;
 
 class DecisionTrace : public ReservationTraceSink

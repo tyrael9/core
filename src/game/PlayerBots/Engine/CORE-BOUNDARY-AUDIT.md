@@ -1176,10 +1176,19 @@ PartyBotEngineTests.cpp directly includes CachedValue.h and ValueCache.h because
 No cache key, compute callback, snapshot epoch, TTL/expiry, capacity, invalidation, fail-open, decision result or Bot behavior changes. Trusted push [#8337](https://github.com/tyrael9/core/actions/runs/52894840129) passed the pure Engine tests, standalone Value header test, Core Boundary ratchet, report collector, Configure, full Linux ARM64 / Vanilla 5875 server+realm build and Core-backed simulator (aggregate Runtime PASS). PR-safe [#8338](https://github.com/tyrael9/core/actions/runs/52894845460) passed public tests/ratchet/build; its private fixture runtime was skipped by policy. Architecture Gate remains OPEN.
 
 
-## 120. 2026-12-30 PT — make PartyCoordinatorCommandAccess independent of PartyCoordinator.h (source-integrated; CI pending)
+## 120. 2026-12-30 PT — make PartyCoordinatorCommandAccess independent of PartyCoordinator.h (Trusted-runtime and PR-safe validation accepted)
 
 PartyCoordinatorCommandAccess now includes DecisionTypes.h for Guid/ActionId/ReservationType aliases and forward-declares PartyCoordinator, Reservation, ThreatReservation, PartySnapshot, HostileOwnershipLease, HostileAssignmentKind and the EncounterTrace enums. It no longer imports PartyCoordinator.h, PartySnapshot.h or HostileOwnership.h. The adapter's data member layout and inline GetShardIdentity behavior are unchanged.
 
 PartyBotEngine.cpp and PartyBotEngineTests.cpp directly include the full Coordinator header and the command-access header at their implementation/test use sites. A new compile-only header-boundary test includes only PartyCoordinatorCommandAccess.h and verifies the adapter remains a complete class; the runner uses -fsyntax-only and the source ratchet protects direct include ownership and the opaque interface declarations.
 
-This changes compile-time dependencies only. No coordinator operation, shard resolution, reservation/lease ownership, event admission, adapter lifetime or Bot behavior changes. Trusted and PR-safe validation is pending; Architecture Gate remains OPEN.
+This changes compile-time dependencies only. No coordinator operation, shard resolution, reservation/lease ownership, event admission, adapter lifetime or Bot behavior changes. Trusted push [#8339](https://github.com/tyrael9/core/actions/runs/52896665330) passed the standalone command-adapter header test, source ratchet, full Linux ARM64 / Vanilla 5875 server+realm build and Core-backed simulator (aggregate Runtime PASS after retrying the failed simulator job). PR-safe [#8340](https://github.com/tyrael9/core/actions/runs/52896670447) passed public tests/ratchet/build; private fixture runtime was skipped by policy. Architecture Gate remains OPEN.
+
+
+## 121. 2026-12-30 PT — extract DecisionTrace event/observer contracts from DecisionContext (source-integrated; CI pending)
+
+DecisionTrace.h no longer imports DecisionContext.h to obtain ReservationTraceSink and the trace event types. Those detached enums/records/observer/sink definitions moved into DecisionTraceEvents.h, which includes DecisionTypes.h and standard-library declarations only. DecisionTrace.h now owns that event interface, forward-declares DecisionContext, PartySnapshot and EncounterHeartbeat for reference-only methods, and leaves complete context ownership with DecisionTrace.cpp, where methods read Context fields and call Coordinator admission/sequence APIs.
+
+DecisionContext.h includes DecisionTraceEvents.h. PartyBotAI.h explicitly includes DecisionTraceEvents.h for its observer base and override event type, and DecisionTrace.h for its member. A standalone compile-only DecisionTraceHeaderBoundaryTests.cpp proves the trace interface is usable without a complete DecisionContext; runner and source ratchet protect the boundary.
+
+The same patch pins the F62b disposable simulator hostile at level 1. The prior Trusted first attempt observed an accepted Taunt with no Core effect, while the failed-job retry passed; the creature template had a randomized level and Taunt can be resisted. The fixture now removes that unrelated random input and reports/asserts the pinned level. No production spell or trace behavior changes. Trusted and PR-safe validation is pending; Architecture Gate remains OPEN.

@@ -10195,3 +10195,57 @@ if grep -Fq '#include "PartyCoordinator.h"' "$command_access_header" ||
     exit 1
 fi
 echo "[CoreBoundary] PASS: PartyCoordinatorCommandAccess is detached from the full PartyCoordinator implementation header."
+
+
+# DecisionTrace exposes only reference-based context/snapshot/event APIs. Its
+# public header must own the detached trace contracts, not the full context.
+decision_context_header="$ROOT/src/game/PlayerBots/Engine/DecisionContext.h"
+decision_trace_events_header="$ROOT/src/game/PlayerBots/Engine/DecisionTraceEvents.h"
+decision_trace_header="$ROOT/src/game/PlayerBots/Engine/DecisionTrace.h"
+decision_trace_source="$ROOT/src/game/PlayerBots/Engine/DecisionTrace.cpp"
+decision_trace_header_test="$ROOT/src/game/PlayerBots/Engine/tests/DecisionTraceHeaderBoundaryTests.cpp"
+engine_test_runner="$ROOT/src/game/PlayerBots/Engine/tests/run_tests.sh"
+partybot_ai_header="$ROOT/src/game/PlayerBots/PartyBotAI.h"
+if grep -Fq '#include "Engine/DecisionContext.h"' "$decision_trace_header" ||
+   ! grep -Fq '#include "Engine/DecisionTraceEvents.h"' "$decision_trace_header" ||
+   ! grep -Fq 'struct DecisionContext;' "$decision_trace_header" ||
+   ! grep -Fq 'struct PartySnapshot;' "$decision_trace_header" ||
+   ! grep -Fq 'struct EncounterHeartbeat;' "$decision_trace_header" ||
+   ! grep -Fq 'class DecisionTrace : public ReservationTraceSink' "$decision_trace_header" ||
+   ! grep -Fq '#include "DecisionTraceEvents.h"' "$decision_context_header" ||
+   grep -Eq '^enum class ReservationTraceStage|^enum class EngineActionTraceStage|^struct EngineActionTraceEvent|^struct ReservationTraceEvent|^class EngineActionObserver|^class ReservationTraceSink' "$decision_context_header" ||
+   ! grep -Fq 'struct ReservationTraceEvent' "$decision_trace_events_header" ||
+   ! grep -Fq 'struct EngineActionTraceEvent' "$decision_trace_events_header" ||
+   ! grep -Fq 'class ReservationTraceSink' "$decision_trace_events_header" ||
+   ! grep -Fq '#include "Engine/DecisionContext.h"' "$decision_trace_source" ||
+   grep -Fq 'Engine/DecisionContext.h' "$decision_trace_header_test" ||
+   ! grep -Fq '#include "Engine/DecisionTrace.h"' "$decision_trace_header_test" ||
+   ! grep -Fq 'DecisionTraceHeaderBoundaryTests.cpp' "$engine_test_runner" ||
+   ! grep -Fq '#include "Engine/DecisionTrace.h"' "$partybot_ai_header"; then
+    echo "::error::DecisionTrace must depend on detached trace contracts and forward declarations; only implementation code may include the complete DecisionContext."
+    exit 1
+fi
+echo "[CoreBoundary] PASS: DecisionTrace public header is independent of the complete DecisionContext."
+
+
+# F62b's disposable Core Taunt hostile must not inherit a randomized template
+# level: Taunt is resistible, while this fixture is intended to verify Engine
+# dispatch, Core effect and threat cleanup rather than random hit chance.
+core_combat_simulator="$ROOT/src/game/PlayerBots/Engine/CoreCombatSimulator.cpp"
+if ! grep -Fq 'hostile.creature->SetLevel(1u);' "$core_combat_simulator" ||
+   ! grep -Fq 'hostileLevelPinned = hostile.creature->GetLevel() == 1u;' "$core_combat_simulator" ||
+   ! grep -Fq 'hostileLevelPinned=%u hostileLevel=%u' "$core_combat_simulator" ||
+   ! grep -Fq 'permanentThreatRetained && hostileLevelPinned && cleaned' "$core_combat_simulator"; then
+    echo "::error::F62b must pin the disposable hostile level and assert/log that deterministic test fixture state."
+    exit 1
+fi
+echo "[CoreBoundary] PASS: F62b simulator Taunt fixture pins its hostile level to remove random level-based resist variance."
+
+# PartyBotAI publicly implements EngineActionObserver and exposes
+# EngineActionTraceEvent in its override. Keep both direct interface and
+# event-contract ownership explicit instead of relying on DecisionTrace.h.
+if ! grep -Fq '#include "Engine/DecisionTraceEvents.h"' "$ROOT/src/game/PlayerBots/PartyBotAI.h" ||
+   ! grep -Fq '#include "Engine/DecisionTrace.h"' "$ROOT/src/game/PlayerBots/PartyBotAI.h"; then
+    echo "::error::PartyBotAI must directly include both its trace event contract and DecisionTrace interface."
+    exit 1
+fi

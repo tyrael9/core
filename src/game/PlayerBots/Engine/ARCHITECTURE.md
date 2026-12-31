@@ -540,3 +540,12 @@ The standalone interface test proves Value.h can be included and derived from wi
 PartyCoordinatorCommandAccess is a complete, small adapter value holding a raw legacy-fixture pointer, a shared_ptr resolution output parameter and detached shard identity. Its methods mention the concrete PartyCoordinator and PartySnapshot only through references/pointers, the reservation/lease records through references, and the assignment/trace states through fixed-underlying scoped enums. The header now includes DecisionTypes.h for primitive aliases and forward-declares the concrete records/enums, rather than importing PartyCoordinator.h.
 
 The implementation translation unit and unit tests own their direct PartyCoordinator.h and PartyCoordinatorCommandAccess.h includes. A standalone compile-only test verifies the adapter header is usable without the complete Coordinator/Snapshot/HostileOwnership graph. No operation semantics, coordinator lifetime, action/lease identity, reservation state or gameplay behavior changes.
+
+
+### DecisionTrace and detached event contract boundary (§122)
+
+DecisionTraceEvents.h now owns the value-only trace stage enums, event records, EngineActionObserver and ReservationTraceSink interfaces. DecisionTrace.h includes this detached contract but forward-declares DecisionContext and other reference-only payloads instead of importing the full decision context graph. DecisionTrace.cpp is the complete-context implementation owner. DecisionContext.h includes the extracted event declarations, while PartyBotAI.h directly includes the event interface it implements.
+
+A standalone header test protects DecisionTrace's public interface without a complete DecisionContext definition. The extraction preserves trace event fields, callback signatures, output formatting, per-tick caps, encounter admission and sequence behavior.
+
+The F62b simulator fixture also pins its temporary hostile to level 1 to remove randomized template-level Taunt resistance from a test that asserts the Core effect; this is a test determinism adjustment only, not a production spell-policy change.

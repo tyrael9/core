@@ -41242,6 +41242,7 @@ bool RunEngineCoreWarriorTauntEngineActionSmokeTest(
     bool auraRemoved = false;
     bool permanentThreatRetained = false;
     bool cleaned = false;
+    bool hostileLevelPinned = false;
     uint32 tauntCastResult = static_cast<uint32>(SPELL_FAILED_SPELL_UNAVAILABLE);
     float tankThreatBefore = 0.0f;
     float victimThreatBefore = 0.0f;
@@ -41315,6 +41316,14 @@ bool RunEngineCoreWarriorTauntEngineActionSmokeTest(
     if (playersCreated && tank && victim && hostile.creature &&
         stanceSpell && tauntSpell)
     {
+        // Creature::SelectLevel randomly chooses from template level_min/max.
+        // Taunt is resistible, but this fixture validates Engine dispatch and
+        // Core effect/terminal behavior, not level-based spell hit chance.
+        // Pin only this disposable test hostile below the Tank level so the
+        // real Core Taunt effect is deterministic across simulator runs.
+        hostile.creature->SetLevel(1u);
+        hostileLevelPinned = hostile.creature->GetLevel() == 1u;
+
         tank->LearnSpell(WARRIOR_DEFENSIVE_STANCE_SPELL_ID, false);
         tank->LearnSpell(WARRIOR_TAUNT_SPELL_ID, false);
         tank->LearnSpell(WARRIOR_LAST_STAND_SPELL_ID, false);
@@ -42403,7 +42412,7 @@ bool RunEngineCoreWarriorTauntEngineActionSmokeTest(
         initialVictimSelected && candidateSelected && liveGcdRejected &&
         rejectionNoSideEffect && refreshedCandidateSelected && castAccepted &&
         targetSwitched && threatNormalized && auraApplied && auraRemoved &&
-        permanentThreatRetained && cleaned;
+        permanentThreatRetained && hostileLevelPinned && cleaned;
     bool const shadowDiagnosticPassed = groupReady && defensiveStanceApplied &&
         snapshotValid && spellProfileValid && initialVictimSelected &&
         shadowDiagnosticCandidateFound && shadowDiagnosticCandidateSelected &&
@@ -42428,9 +42437,11 @@ bool RunEngineCoreWarriorTauntEngineActionSmokeTest(
     tankShieldBlockProfileAuditPassed = shieldBlockProfileAuditPassed;
 
     sLog.Out(LOG_BASIC, passed ? LOG_LVL_MINIMAL : LOG_LVL_ERROR,
-        "[PartyBotSimulator] F62b Warrior Taunt Engine action: hostileCreated=%u tankPlayerCreated=%u victimPlayerCreated=%u groupCreateAttempted=%u groupCreated=%u tankMemberAddAttempted=%u tankMemberAdded=%u groupMembers=%u groupReady=%u defensiveStanceAccepted=%u defensiveStanceApplied=%u snapshotValid=%u spellProfileValid=%u initialVictimSelected=%u candidateSelected=%u tauntGcdCategory=%u tauntDbcGcdMs=%u gcdInjected=%u liveGcdRejected=%u rejectedStatus=%u rejectedResult=%u rejectedReason=%s rejectionNoSideEffect=%u refreshedCandidateSelected=%u castAccepted=%u castResult=%u observationTicks=%u castStillPending=%u targetSwitched=%u threatNormalized=%u auraApplied=%u auraRemoved=%u permanentThreatRetained=%u tankThreatBefore=%.1f victimThreatBefore=%.1f tankThreatAfterCast=%.1f tankThreatAfterAuraRemoval=%.1f tempThreatAfterRemoval=%.1f cleanup=%u.",
-        hostileCreated ? 1u : 0u, tankPlayerCreated ? 1u : 0u,
-        victimPlayerCreated ? 1u : 0u, groupCreateAttempted ? 1u : 0u,
+        "[PartyBotSimulator] F62b Warrior Taunt Engine action: hostileCreated=%u hostileLevelPinned=%u hostileLevel=%u tankPlayerCreated=%u victimPlayerCreated=%u groupCreateAttempted=%u groupCreated=%u tankMemberAddAttempted=%u tankMemberAdded=%u groupMembers=%u groupReady=%u defensiveStanceAccepted=%u defensiveStanceApplied=%u snapshotValid=%u spellProfileValid=%u initialVictimSelected=%u candidateSelected=%u tauntGcdCategory=%u tauntDbcGcdMs=%u gcdInjected=%u liveGcdRejected=%u rejectedStatus=%u rejectedResult=%u rejectedReason=%s rejectionNoSideEffect=%u refreshedCandidateSelected=%u castAccepted=%u castResult=%u observationTicks=%u castStillPending=%u targetSwitched=%u threatNormalized=%u auraApplied=%u auraRemoved=%u permanentThreatRetained=%u tankThreatBefore=%.1f victimThreatBefore=%.1f tankThreatAfterCast=%.1f tankThreatAfterAuraRemoval=%.1f tempThreatAfterRemoval=%.1f cleanup=%u.",
+        hostileCreated ? 1u : 0u, hostileLevelPinned ? 1u : 0u,
+        hostile.creature ? hostile.creature->GetLevel() : 0u,
+        tankPlayerCreated ? 1u : 0u, victimPlayerCreated ? 1u : 0u,
+        groupCreateAttempted ? 1u : 0u,
         groupCreated ? 1u : 0u, tankMemberAddAttempted ? 1u : 0u,
         tankMemberAdded ? 1u : 0u, groupMemberCountBeforeCleanup,
         groupReady ? 1u : 0u, defensiveStanceAccepted ? 1u : 0u,

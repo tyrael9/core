@@ -6,6 +6,7 @@
  */
 
 #include "Engine/DecisionTrace.h"
+#include "Engine/DecisionContext.h"
 
 #include "Engine/PartyCoordinator.h"
 #include "Engine/PartySnapshot.h"

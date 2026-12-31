@@ -17,7 +17,8 @@ OUT_ACTION_HEADER="$(mktemp /tmp/partybot-action-header-boundary-tests.XXXXXX)"
 OUT_COMMAND_RUNTIME_HEADER="$(mktemp /tmp/partybot-command-runtime-header-tests.XXXXXX)"
 OUT_TRIGGER_MULTIPLIER_HEADER="$(mktemp /tmp/partybot-trigger-multiplier-header-tests.XXXXXX)"
 OUT_VALUE_HEADER="$(mktemp /tmp/partybot-value-header-tests.XXXXXX)"
-trap 'rm -f "$OUT" "$OUT_SOURCE_SET" "$OUT_SPELL_RATE" "$OUT_RAID_REDUCER" "$OUT_RAID_AUTHORITY" "$OUT_RAID_CANDIDATES" "$OUT_DAMAGE_OBSERVER" "$OUT_DAMAGE_ADAPTER" "$OUT_GROUP_LIFETIME" "$OUT_RANDOM_REFRESH" "$OUT_SPELL_CORRELATION" "$OUT_ITEM_USE_CORRELATION" "$OUT_ACTION_HEADER" "$OUT_COMMAND_RUNTIME_HEADER" "$OUT_TRIGGER_MULTIPLIER_HEADER" "$OUT_VALUE_HEADER"' EXIT
+OUT_DECISION_TRACE_HEADER="$(mktemp /tmp/partybot-decision-trace-header-tests.XXXXXX)"
+trap 'rm -f "$OUT" "$OUT_SOURCE_SET" "$OUT_SPELL_RATE" "$OUT_RAID_REDUCER" "$OUT_RAID_AUTHORITY" "$OUT_RAID_CANDIDATES" "$OUT_DAMAGE_OBSERVER" "$OUT_DAMAGE_ADAPTER" "$OUT_GROUP_LIFETIME" "$OUT_RANDOM_REFRESH" "$OUT_SPELL_CORRELATION" "$OUT_ITEM_USE_CORRELATION" "$OUT_ACTION_HEADER" "$OUT_COMMAND_RUNTIME_HEADER" "$OUT_TRIGGER_MULTIPLIER_HEADER" "$OUT_VALUE_HEADER" "$OUT_DECISION_TRACE_HEADER"' EXIT
 c++ -std=c++14 -Wall -Wextra -pedantic -pthread \
     -I "$ROOT/src/game" \
     -I "$ROOT/src/game/PlayerBots/Engine" \
@@ -142,3 +143,10 @@ c++ -std=c++14 -Wall -Wextra -pedantic \
 c++ -std=c++14 -Wall -Wextra -pedantic -fsyntax-only \
     -I "$ROOT/src/game/PlayerBots/Engine" \
     "$ROOT/src/game/PlayerBots/Engine/tests/PartyCoordinatorCommandAccessHeaderBoundaryTests.cpp"
+
+# DecisionTrace is an observer/trace interface. Its header must not import
+# the concrete DecisionContext object graph merely to expose reference APIs.
+c++ -std=c++14 -Wall -Wextra -pedantic -fsyntax-only \
+    -I "$ROOT/src/game" \
+    -I "$ROOT/src/game/PlayerBots/Engine" \
+    "$ROOT/src/game/PlayerBots/Engine/tests/DecisionTraceHeaderBoundaryTests.cpp"

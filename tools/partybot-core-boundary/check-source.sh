@@ -10270,3 +10270,26 @@ if grep -Fq '#include "PartyCoordinator.h"' "$decision_context_header" ||
     exit 1
 fi
 echo "[CoreBoundary] PASS: DecisionContext public header no longer imports the full PartyCoordinator implementation."
+
+# Encounter lifecycle/trace records are detached DTO contracts shared by the
+# Coordinator implementation and its observers. Keep them out of the monolithic
+# Coordinator header so consumers can own the values without importing policy.
+coordinator_header="$ROOT/src/game/PlayerBots/Engine/PartyCoordinator.h"
+coordinator_event_header="$ROOT/src/game/PlayerBots/Engine/PartyCoordinatorEncounterEvents.h"
+coordinator_event_test="$ROOT/src/game/PlayerBots/Engine/tests/PartyCoordinatorEncounterEventsHeaderBoundaryTests.cpp"
+partybot_ai_source="$ROOT/src/game/PlayerBots/PartyBotAI.cpp"
+if ! grep -Fq '#include "PartyCoordinatorEncounterEvents.h"' "$coordinator_header" ||
+   grep -Eq '^enum class EncounterTransitionKind|^struct PartyMemberStateChange|^struct EncounterHeartbeat|^enum class EncounterTraceEventClass|^enum class EncounterTraceAdmission|^struct EncounterTransition' "$coordinator_header" ||
+   ! grep -Fq 'enum class EncounterTransitionKind' "$coordinator_event_header" ||
+   ! grep -Fq 'struct PartyMemberStateChange' "$coordinator_event_header" ||
+   ! grep -Fq 'struct EncounterHeartbeat' "$coordinator_event_header" ||
+   ! grep -Fq 'enum class EncounterTraceEventClass' "$coordinator_event_header" ||
+   ! grep -Fq 'enum class EncounterTraceAdmission' "$coordinator_event_header" ||
+   ! grep -Fq 'struct EncounterTransition' "$coordinator_event_header" ||
+   grep -Fq '#include "PartyCoordinator.h"' "$coordinator_event_header" ||
+   ! grep -Fq '#include "Engine/PartyCoordinatorEncounterEvents.h"' "$partybot_ai_source" ||
+   ! grep -Fq 'PartyCoordinatorEncounterEventsHeaderBoundaryTests.cpp' "$engine_test_runner"; then
+    echo "::error::Coordinator encounter/trace DTOs must live in a standalone value header; PartyBotAI must include that contract directly instead of relying on PartyCoordinator.h transitively."
+    exit 1
+fi
+echo "[CoreBoundary] PASS: PartyBot encounter/trace consumers own the detached Coordinator event contract."

@@ -158,3 +158,9 @@ c++ -std=c++14 -Wall -Wextra -pedantic -fsyntax-only \
 c++ -std=c++14 -Wall -Wextra -pedantic -fsyntax-only \
     -I "$ROOT/src/game/PlayerBots/Engine" \
     "$ROOT/src/game/PlayerBots/Engine/tests/DecisionContextHeaderBoundaryTests.cpp"
+
+# Coordinator encounter lifecycle/trace payloads are detached Engine value
+# contracts. Compile them without importing the Coordinator implementation.
+c++ -std=c++14 -Wall -Wextra -pedantic -fsyntax-only \
+    -I "$ROOT/src/game/PlayerBots/Engine" \
+    "$ROOT/src/game/PlayerBots/Engine/tests/PartyCoordinatorEncounterEventsHeaderBoundaryTests.cpp"

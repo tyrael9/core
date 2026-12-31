@@ -1201,3 +1201,12 @@ The DecisionContext public header uses PartyCoordinator only by reference in its
 A standalone DecisionContextHeaderBoundaryTests.cpp compiles the complete DecisionContext type and checks both helper signatures with PartyCoordinator incomplete. The pure runner and Core Boundary ratchet protect the forward declaration, implementation ownership, forbidden public include and test wiring.
 
 This is compile-time dependency isolation only. The compatibility constructor path still captures the same active encounter fields and Coordinator incarnation; inactive/invalid encounter views remain all-zero and fail closed. No reservation, command, snapshot, encounter, action, decision, lifecycle or gameplay behavior changes. Trusted and PR-safe validation is pending; Architecture Gate remains OPEN.
+
+
+## 124. 2026-12-30 PT — move encounter lifecycle/trace value contracts behind a dedicated DTO header (source-integrated; CI pending)
+
+The initial full ARM64 build after §123 showed PartyBotAI.cpp still needed complete EncounterTransition, EncounterHeartbeat, PartyMemberStateChange and encounter trace enum definitions that it had previously received transitively from DecisionContext.h → PartyCoordinator.h. The correct dependency is a value-only contract, not the full Coordinator implementation. These six records/enums are now defined in PartyCoordinatorEncounterEvents.h; PartyCoordinator.h includes the DTO header for its public method signatures, and PartyBotAI.cpp directly includes it for the lifecycle/trace values it consumes.
+
+The standalone DTO header test checks the three record types remain trivially copyable and the enum representation remains uint8. The pure runner and Core Boundary ratchet protect the detached header, direct PartyBotAI ownership and removal of duplicate definitions from PartyCoordinator.h.
+
+No event layout, field, enum value, Coordinator behavior, encounter accounting, trace policy, action invalidation or Bot behavior changes. The full DecisionContext/PartyCoordinator decoupling remains in place. Trusted and PR-safe validation is pending; Architecture Gate remains OPEN.

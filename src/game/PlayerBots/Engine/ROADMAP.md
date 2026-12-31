@@ -2178,3 +2178,12 @@ DecisionContext.h only needs PartyCoordinator by reference in its compatibility 
 A standalone DecisionContextHeaderBoundaryTests.cpp includes only DecisionContext.h, checks both helper signatures, and proves DecisionContext remains a complete type while PartyCoordinator is incomplete. The pure test runner executes this compile-only check; the Core Boundary ratchet requires the forward declaration, out-of-line helper ownership, direct implementation include and test wiring.
 
 This is an include-graph reduction only. Encounter-view contents, invalid-view fail-closed behavior, Coordinator incarnation identity, constructor initialization, snapshot/Group/Map validation and all Bot decisions remain unchanged. Trusted and PR-safe validation is pending; Architecture Gate remains OPEN.
+
+
+## 124. 2026-12-30 PT — separate Coordinator encounter/trace DTOs from the implementation header (source-integrated; CI pending)
+
+The first full ARM64 build after §123 found that PartyBotAI.cpp had relied on DecisionContext.h transitively including PartyCoordinator.h for the complete EncounterTransition, EncounterHeartbeat, PartyMemberStateChange and encounter trace enum definitions. Restoring the broad include would undo the intended dependency reduction. Instead, those six lifecycle/trace contracts now live in PartyCoordinatorEncounterEvents.h, which owns only the detached DecisionTypes value vocabulary. PartyCoordinator.h includes that contract for its method signatures, while PartyBotAI.cpp includes it directly for the fields and enum values it reads.
+
+A standalone PartyCoordinatorEncounterEventsHeaderBoundaryTests.cpp verifies the event records remain trivially copyable scalar/value contracts and keeps the DTO header independently compilable. The pure runner executes that test and the Core Boundary ratchet requires the definitions to stay out of PartyCoordinator.h, the implementation header to import the DTO, and PartyBotAI to own its direct include.
+
+This correction preserves all field types, enum values, member order, method signatures and runtime behavior. It does not reintroduce the full Coordinator header into DecisionContext.h. Trusted and PR-safe validation is pending; Architecture Gate remains OPEN.

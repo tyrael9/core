@@ -10539,3 +10539,97 @@ if ! grep -Fq 'f66cHostile.creature->SetLevel(1u);' "$smite_simulator_source" ||
     exit 1
 fi
 echo "[CoreBoundary] PASS: F66c Core Smite impact fixture pins hostile level independently of randomized creature templates."
+
+# The legacy PlayerAI movement callback is intentionally retained and is
+# distinct from the detached PointMovement observer. Pin its default no-op
+# contract, producer ordering, Player guards and the absence of Bot overrides.
+player_ai_header="$ROOT/src/game/AI/PlayerAI.h"
+point_movement_generator_source="$ROOT/src/game/Movement/PointMovementGenerator.cpp"
+partybot_ai_header="$ROOT/src/game/PlayerBots/PartyBotAI.h"
+player_bot_ai_header="$ROOT/src/game/PlayerBots/PlayerBotAI.h"
+combat_bot_base_ai_header="$ROOT/src/game/PlayerBots/CombatBotBaseAI.h"
+player_ai_movementinform_contract="$(sed -n '/virtual void MovementInform(uint32 MovementType/,/virtual void OnPacketReceived/p' "$player_ai_header")"
+point_movement_finalize_block="$(sed -n '/void PointMovementGenerator<T>::Finalize(T& unit)/,/^}/p' "$point_movement_generator_source")"
+point_movement_player_dispatch="$(sed -n '/void PointMovementGenerator<Player>::MovementInform(Player& player)/,/^}/p' "$point_movement_generator_source")"
+point_observer_line="$(grep -nF 'NotifyPointMovementFinished(observation);' <<<"$point_movement_finalize_block" | head -1 | cut -d: -f1)"
+legacy_movement_line="$(grep -nF 'MovementInform(unit);' <<<"$point_movement_finalize_block" | head -1 | cut -d: -f1)"
+if ! grep -Fq 'virtual void MovementInform(uint32 MovementType, uint32 Data = 0) {}' <<<"$player_ai_movementinform_contract" ||
+   ! grep -Fq 'NotifyPointMovementFinished(observation);' <<<"$point_movement_finalize_block" ||
+   ! grep -Fq 'MovementInform(unit);' <<<"$point_movement_finalize_block" ||
+   [[ -z "$point_observer_line" || -z "$legacy_movement_line" ]] ||
+   (( point_observer_line >= legacy_movement_line )) ||
+   ! grep -Fq 'if (!player.IsAlive())' <<<"$point_movement_player_dispatch" ||
+   ! grep -Fq 'if (player.AI())' <<<"$point_movement_player_dispatch" ||
+   ! grep -Fq 'player.AI()->MovementInform(POINT_MOTION_TYPE, m_id);' <<<"$point_movement_player_dispatch" ||
+   grep -Fq 'MovementInform' "$partybot_ai_header" ||
+   grep -Fq 'MovementInform' "$player_bot_ai_header" ||
+   grep -Fq 'MovementInform' "$combat_bot_base_ai_header"; then
+    echo "::error::Legacy PlayerAI MovementInform must remain a generic guarded no-op callback after detached PointMovement terminal publication, with no Bot override."
+    exit 1
+fi
+echo "[CoreBoundary] PASS: legacy PlayerAI MovementInform remains distinct from the detached PointMovement observer and follows its guarded Core dispatch."
+
+# Player::Update dispatches a scalar AI tick only for in-world Players, after
+# native Unit update and before closing the delayed-teleport allowance.
+player_update_source="$ROOT/src/game/Objects/Player.cpp"
+player_ai_update_source="$ROOT/src/game/AI/PlayerAI.cpp"
+partybot_update_source="$ROOT/src/game/PlayerBots/PartyBotAI.cpp"
+playerbot_update_source="$ROOT/src/game/PlayerBots/PlayerBotAI.cpp"
+player_update_block="$(sed -n '/void Player::Update(uint32 update_diff, uint32 p_time)/,/^}/p' "$player_update_source")"
+player_ai_default_update_block="$(sed -n '/void PlayerAI::UpdateAI(uint32 const/,/^}/p' "$player_ai_update_source")"
+partybot_update_block="$(sed -n '/void PartyBotAI::UpdateAI(uint32 const diff)/,/^}/p' "$partybot_update_source")"
+playerbot_update_block="$(sed -n '/void PlayerBotAI::UpdateAI(uint32 const diff)/,/^}/p' "$playerbot_update_source")"
+unit_update_line="$(grep -nF 'Unit::Update(update_diff, p_time);' <<<"$player_update_block" | head -1 | cut -d: -f1)"
+ai_update_line="$(grep -nF 'm_AI->UpdateAI(p_time);' <<<"$player_update_block" | head -1 | cut -d: -f1)"
+delay_teleport_line="$(grep -nF 'SetCanDelayTeleport(false);' <<<"$player_update_block" | head -1 | cut -d: -f1)"
+if ! grep -Fq 'if (!IsInWorld())' <<<"$player_update_block" ||
+   ! grep -Fq 'if (m_AI)' <<<"$player_update_block" ||
+   [[ -z "$unit_update_line" || -z "$ai_update_line" || -z "$delay_teleport_line" ]] ||
+   (( unit_update_line >= ai_update_line || ai_update_line >= delay_teleport_line )) ||
+   ! grep -Fq 'void PlayerAI::UpdateAI(uint32 const /*diff*/)' <<<"$player_ai_default_update_block" ||
+   grep -Fq 'PlayerBotMgr' "$player_update_source" ||
+   ! grep -Fq 'void PartyBotAI::UpdateAI(uint32 const diff)' <<<"$partybot_update_block" ||
+   ! grep -Fq 'void PlayerBotAI::UpdateAI(uint32 const diff)' <<<"$playerbot_update_block"; then
+    echo "::error::PlayerAI UpdateAI must remain a generic in-world tick dispatch after Unit::Update and before teleport-delay reset; Host overrides own their tick semantics."
+    exit 1
+fi
+echo "[CoreBoundary] PASS: PlayerAI UpdateAI remains a neutral per-Player tick dispatched after Unit::Update with Bot behavior owned by Host overrides."
+
+# PlayerAI::Remove has distinct ownership paths: base/temporary AI can self-delete,
+# while PlayerBotAI only detaches and remains owned by PlayerBotEntry::unique_ptr.
+player_remove_source="$ROOT/src/game/Objects/Player.cpp"
+player_ai_remove_source="$ROOT/src/game/AI/PlayerAI.cpp"
+playerbot_remove_source="$ROOT/src/game/PlayerBots/PlayerBotAI.cpp"
+playerbot_ai_header="$ROOT/src/game/PlayerBots/PlayerBotAI.h"
+playerbot_mgr_header="$ROOT/src/game/PlayerBots/PlayerBotMgr.h"
+playerbot_mgr_source="$ROOT/src/game/PlayerBots/PlayerBotMgr.cpp"
+player_destructor_block="$(sed -n '/Player::~Player()/,/^}/p' "$player_remove_source")"
+player_remove_ai_block="$(sed -n '/void Player::RemoveAI()/,/^}/p' "$player_remove_source")"
+player_remove_temporary_block="$(sed -n '/void Player::RemoveTemporaryAI()/,/^}/p' "$player_remove_source")"
+player_controlled_set_block="$(sed -n '/void Player::SetControlledBy(Unit\* pWho)/,/^}/p' "$player_remove_source")"
+player_ai_remove_block="$(sed -n '/void PlayerAI::Remove()/,/^}/p' "$player_ai_remove_source")"
+playerbot_remove_block="$(sed -n '/void PlayerBotAI::Remove()/,/^}/p' "$playerbot_remove_source")"
+playerbot_delete_block="$(sed -n '/bool PlayerBotMgr::DeleteBot(std::map<uint64/,/^}/p' "$playerbot_mgr_source")"
+player_controlled_update_block="$(sed -n '/void PlayerControlledAI::UpdateAI(/,/^}/p' "$player_ai_remove_source")"
+if ! grep -Fq 'RemoveAI();' <<<"$player_destructor_block" ||
+   ! grep -Fq 'm_AI->Remove();' <<<"$player_remove_ai_block" ||
+   ! grep -Fq 'RemoveAI();' <<<"$player_remove_temporary_block" ||
+   ! grep -Fq 'me->SetAI(nullptr);' <<<"$player_ai_remove_block" ||
+   ! grep -Fq 'delete this;' <<<"$player_ai_remove_block" ||
+   ! grep -Fq 'if (me->AI() == this)' <<<"$playerbot_remove_block" ||
+   ! grep -Fq 'me->SetAI(nullptr);' <<<"$playerbot_remove_block" ||
+   ! grep -Fq 'me = nullptr;' <<<"$playerbot_remove_block" ||
+   grep -Fq 'delete this;' <<<"$playerbot_remove_block" ||
+   ! grep -Fq 'virtual ~PlayerBotAI() override' "$playerbot_ai_header" ||
+   ! grep -Fq 'Remove();' "$playerbot_ai_header" ||
+   ! grep -Fq 'std::unique_ptr<PlayerBotAI> ai;' "$playerbot_mgr_header" ||
+   ! grep -Fq 'OnBotLogout(iter->second.get());' <<<"$playerbot_delete_block" ||
+   grep -Fq 'delete ' <<<"$playerbot_delete_block" ||
+   ! grep -Fq 'if (!sessionAI || sessionAI != m_AI)' <<<"$player_controlled_set_block" ||
+   ! grep -Fq 'delete m_AI;' <<<"$player_controlled_set_block" ||
+   ! grep -Fq 'm_AI = nullptr;' <<<"$player_controlled_set_block" ||
+   ! grep -Fq 'RemoveAI();' <<<"$player_controlled_update_block"; then
+    echo "::error::PlayerAI Remove must preserve base self-delete, PlayerBotAI entry ownership, temporary-control detachment and Manager-owned destruction semantics."
+    exit 1
+fi
+echo "[CoreBoundary] PASS: PlayerAI Remove preserves distinct Core self-deletion and PlayerBotEntry-owned AI lifetime paths."

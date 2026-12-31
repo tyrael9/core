@@ -9838,12 +9838,13 @@ echo "[CoreBoundary] PASS: Character login async handoff and neutral Session sav
 # and move the unique result only when that Session still exists.
 character_enum_callback_block="$(sed -n '/void HandleCharEnumCallback(/,/^    }/p' "$character_handler_source")"
 character_enum_submit_block="$(sed -n '/^void WorldSession::HandleCharEnumOpcode(/,/^}/p' "$character_handler_source")"
-character_enum_no_session_guard="$(sed -n '/^        if (!session)$/,/^        }$/p' <<<"$character_enum_callback_block")"
+character_enum_no_session_guard="$(sed -n '/^        if (!session)$/,/^        }$/p' <<<"$character_enum_callback_block" | tr '\n' '|')"
 character_enum_no_session_line="$(grep -nF 'if (!session)' <<<"$character_enum_callback_block" | head -1 | cut -d: -f1)"
 character_enum_forward_line="$(grep -nF 'session->HandleCharEnum(std::move(result));' <<<"$character_enum_callback_block" | head -1 | cut -d: -f1)"
 if ! grep -Fq 'void HandleCharEnumCallback(std::unique_ptr<QueryResult> result, uint32 account)' <<<"$character_enum_callback_block" ||
    ! grep -Fq 'WorldSession* session = sWorld.FindSession(account);' <<<"$character_enum_callback_block" ||
-   [[ "$character_enum_no_session_guard" != 
+   [[ "$character_enum_no_session_guard" != '        if (!session)|        {|            return;|        }|' || -z "$character_enum_no_session_line" || -z "$character_enum_forward_line" ]] ||
+   (( character_enum_no_session_line >= character_enum_forward_line )) ||
    grep -Eq 'WorldSession[[:space:]]*\*|\[this\]' <<<"$character_enum_submit_block" ||
    grep -Fq 'sWorld.FindSession(account)' <<<"$character_enum_submit_block" ||
    ! grep -Fq 'std::move(result)' <<<"$character_enum_callback_block"; then

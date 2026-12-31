@@ -9982,3 +9982,27 @@ if grep -Fq '#include "ActionResultListener.h"' "$action_continuation_header" ||
     exit 1
 fi
 echo "[CoreBoundary] PASS: ActionContinuation prerequisite contract depends only on terminal event/value types, not listener interfaces."
+
+
+# Action is opaque in the public Engine interface. Only implementation,
+# derivation and simulator consumers own its full virtual contract.
+partybot_engine_header="$ROOT/src/game/PlayerBots/Engine/PartyBotEngine.h"
+partybot_engine_source="$ROOT/src/game/PlayerBots/Engine/PartyBotEngine.cpp"
+partybot_engine_tests="$ROOT/src/game/PlayerBots/Engine/tests/PartyBotEngineTests.cpp"
+shadow_strategy_source="$ROOT/src/game/PlayerBots/Engine/ShadowStrategies.cpp"
+production_strategy_source="$ROOT/src/game/PlayerBots/Engine/ProductionStrategies.cpp"
+core_command_action="$ROOT/src/game/PlayerBots/Engine/CoreCommandAction.h"
+core_combat_simulator_source="$ROOT/src/game/PlayerBots/Engine/CoreCombatSimulator.cpp"
+if grep -Fq '#include "Action.h"' "$partybot_engine_header" ||
+   ! grep -Fq '#include "DecisionTypes.h"' "$partybot_engine_header" ||
+   ! grep -Fq 'class Action;' "$partybot_engine_header" ||
+   ! grep -Fq '#include "Action.h"' "$partybot_engine_source" ||
+   ! grep -Fq '#include "Action.h"' "$partybot_engine_tests" ||
+   ! grep -Fq '#include "Action.h"' "$shadow_strategy_source" ||
+   ! grep -Fq '#include "Action.h"' "$production_strategy_source" ||
+   ! grep -Fq '#include "Action.h"' "$core_command_action" ||
+   ! grep -Fq '#include "PlayerBots/Engine/Action.h"' "$core_combat_simulator_source"; then
+    echo "::error::PartyBotEngine.h must forward-declare Action; direct implementation, derived-action, test and simulator consumers must own Action.h."
+    exit 1
+fi
+echo "[CoreBoundary] PASS: PartyBotEngine public header keeps Action opaque; concrete Action consumers own Action.h."

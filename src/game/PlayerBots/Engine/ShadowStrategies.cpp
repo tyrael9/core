@@ -1,6 +1,7 @@
 #include "ShadowStrategies.h"
 #include "PartyBotEngine.h"
 #include "Action.h"
+#include "DecisionContext.h"
 #include "Strategy.h"
 #include "Trigger.h"
 #include "CoreCommandRuntime.h"

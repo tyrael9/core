@@ -10036,3 +10036,20 @@ if grep -Fq '#include "DecisionContext.h"' "$action_header" ||
     exit 1
 fi
 echo "[CoreBoundary] PASS: Action public header forward-declares DecisionContext; the out-of-line default owns the complete context."
+
+# Complete DecisionContext is owned by files that read its fields. The
+# Engine public header needs only the forward declaration.
+engine_header="$ROOT/src/game/PlayerBots/Engine/PartyBotEngine.h"
+engine_source="$ROOT/src/game/PlayerBots/Engine/PartyBotEngine.cpp"
+command_action="$ROOT/src/game/PlayerBots/Engine/CoreCommandAction.h"
+shadow_source="$ROOT/src/game/PlayerBots/Engine/ShadowStrategies.cpp"
+engine_tests="$ROOT/src/game/PlayerBots/Engine/tests/PartyBotEngineTests.cpp"
+if ! grep -Fq 'struct DecisionContext;' "$engine_header" ||
+   ! grep -Fq '#include "DecisionContext.h"' "$engine_source" ||
+   ! grep -Fq '#include "DecisionContext.h"' "$command_action" ||
+   ! grep -Fq '#include "DecisionContext.h"' "$shadow_source" ||
+   ! grep -Fq '#include "DecisionContext.h"' "$engine_tests"; then
+    echo "::error::Full DecisionContext ownership must be explicit in the Engine implementation, CoreCommandAction, ShadowStrategies and unit tests; the public Engine header must forward-declare it."
+    exit 1
+fi
+echo "[CoreBoundary] PASS: DecisionContext is forward-declared in the public Engine header and included by complete-type consumers."

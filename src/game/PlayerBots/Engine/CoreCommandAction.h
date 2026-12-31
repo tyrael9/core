@@ -2,6 +2,7 @@
 #define MANGOS_PARTYBOT_CORE_COMMAND_ACTION_H
 
 #include "Action.h"
+#include "DecisionContext.h"
 #include "CoreCommandRuntime.h"
 
 namespace PartyBotEngine

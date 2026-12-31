@@ -17,6 +17,7 @@ namespace PartyBotEngine {
 class Multiplier;
 class PartyCoordinator;
 class Strategy;
+struct DecisionContext;
 class Action;
 class ActionResultListener;
 class CoreSpellTerminalListener;

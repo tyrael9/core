@@ -1,5 +1,6 @@
 #include "PartyBotEngine.h"
 #include "Action.h"
+#include "DecisionContext.h"
 #include "ItemUseTerminalListener.h"
 #include "ActionResultListener.h"
 #include "CoreSpellTerminalListener.h"

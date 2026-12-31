@@ -5,6 +5,7 @@
 #include <vector>
 
 using namespace PartyBotEngine::GroupRaid;
+using PartyBotEngine::Guid;
 
 static_assert(std::is_same<
                   decltype(&ApplyObservation),

@@ -10517,6 +10517,7 @@ if ! grep -Fq '#include "GroupRaidSourceObservationTypes.h"' "$group_raid_contra
    ! grep -Fq '#include "GroupRaidSourceObservationTypes.h"' "$group_raid_source_types_test" ||
    grep -Fq 'GroupRaidContract.h' "$group_raid_source_types_test" ||
    ! grep -Fq '#include "GroupRaidSourceObservationAlgorithms.h"' "$group_raid_source_algorithms_test" ||
+   ! grep -Fq 'using PartyBotEngine::Guid;' "$group_raid_source_algorithms_test" ||
    grep -Fq 'GroupRaidContract.h' "$group_raid_source_algorithms_test"; then
     echo "::error::Group/Raid source observation DTO, algorithm and compatibility header boundaries have drifted."
     exit 1

@@ -10006,3 +10006,12 @@ if grep -Fq '#include "Action.h"' "$partybot_engine_header" ||
     exit 1
 fi
 echo "[CoreBoundary] PASS: PartyBotEngine public header keeps Action opaque; concrete Action consumers own Action.h."
+
+# The base Action contract does not queue continuations. Keep the prerequisite/
+# sink contract owned by the Engine queue boundary rather than Action.h.
+action_header="$ROOT/src/game/PlayerBots/Engine/Action.h"
+if grep -Fq '#include "ActionContinuation.h"' "$action_header"; then
+    echo "::error::Action.h must not import ActionContinuation.h; the base Action contract is independent from continuation queueing."
+    exit 1
+fi
+echo "[CoreBoundary] PASS: Action base contract does not import continuation queue types."

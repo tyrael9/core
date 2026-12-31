@@ -503,7 +503,7 @@ if ! grep -Fq 'sWorld.AddSession(replacementSession);' <<<"$database_session_fix
    ! grep -Fq 'sWorld.UpdateSessions(0);' <<<"$database_session_fixture_block" ||
    ! grep -Fq 'CONFIG_BOOL_FORCE_LOGOUT_DELAY' <<<"$database_session_fixture_block" ||
    ! grep -Fq 'sWorld.SetSessionPolicyProvider(&replacementSessionPolicy);' <<<"$database_session_fixture_block" ||
-   ! grep -Fq 'replacementSessionPolicy.AddTempBot(ordinaryAccount, 20000);' <<<"$database_session_fixture_block" ||
+   ! grep -Fq 'replacementSessionPolicy.AddTempBotForTest(ordinaryAccount, 20000);' <<<"$database_session_fixture_block" ||
    ! grep -Fq 'replacementSession->LoginPlayer(ObjectGuid(HIGHGUID_PLAYER, ordinaryGuid))' <<<"$database_session_fixture_block" ||
    ! grep -Fq 'oldSessionDetached' <<<"$database_session_fixture_block" ||
    ! grep -Fq 'replacementOwnsSamePlayer' <<<"$database_session_fixture_block" ||

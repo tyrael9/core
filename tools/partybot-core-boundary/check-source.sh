@@ -10131,3 +10131,34 @@ for trigger_file in \
     fi
 done
 echo "[CoreBoundary] PASS: Trigger/Multiplier interfaces are DecisionContext-opaque; Strategy is Trigger-opaque; context-reading Trigger implementations own the complete context."
+
+
+# Value<T> is an interface-only contract: it accepts DecisionContext by
+# reference. CachedValue is a separate template implementation that reads the
+# complete context and the cache; keep that dependency out of Value.h.
+value_header="$ROOT/src/game/PlayerBots/Engine/Value.h"
+cached_value_header="$ROOT/src/game/PlayerBots/Engine/CachedValue.h"
+value_header_test="$ROOT/src/game/PlayerBots/Engine/tests/ValueHeaderBoundaryTests.cpp"
+engine_tests="$ROOT/src/game/PlayerBots/Engine/tests/PartyBotEngineTests.cpp"
+engine_test_runner="$ROOT/src/game/PlayerBots/Engine/tests/run_tests.sh"
+if grep -Fq '#include "DecisionContext.h"' "$value_header" ||
+   grep -Fq '#include "ValueCache.h"' "$value_header" ||
+   ! grep -Fq 'struct DecisionContext;' "$value_header" ||
+   ! grep -Fq 'virtual T Get(DecisionContext const& context) const = 0;' "$value_header" ||
+   grep -Fq '#include "DecisionContext.h"' "$value_header_test" ||
+   ! grep -Fq '#include "Value.h"' "$value_header_test" ||
+   ! grep -Fq '#include "CachedValue.h"' "$engine_tests" ||
+   ! grep -Fq '#include "ValueCache.h"' "$engine_tests" ||
+   ! grep -Fq 'ValueHeaderBoundaryTests.cpp' "$engine_test_runner" ||
+   ! grep -Fq '#include "DecisionContext.h"' "$cached_value_header" ||
+   ! grep -Fq '#include "Value.h"' "$cached_value_header" ||
+   ! grep -Fq '#include "ValueCache.h"' "$cached_value_header" ||
+   ! grep -Fq '#include <cstdint>' "$cached_value_header" ||
+   ! grep -Fq '#include <functional>' "$cached_value_header" ||
+   ! grep -Fq '#include <string>' "$cached_value_header" ||
+   ! grep -Fq '#include <utility>' "$cached_value_header" ||
+   ! grep -Fq 'class CachedValue final : public Value<T>' "$cached_value_header"; then
+    echo "::error::Value<T> must remain a DecisionContext-opaque interface; CachedValue must own the complete context/cache dependencies and test wiring."
+    exit 1
+fi
+echo "[CoreBoundary] PASS: Value<T> is context-opaque; CachedValue owns its complete policy/cache implementation dependencies."

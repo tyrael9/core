@@ -525,4 +525,11 @@ The Trigger and Multiplier base interfaces accept DecisionContext only through c
 
 Concrete Trigger implementations retain complete-context ownership because their inline policy reads snapshot/member/Coordinator facts. Each such header explicitly includes DecisionContext.h. The Engine dispatch implementation, tests, simulator and strategy-registration translation units directly include Trigger.h where they call, derive from or register concrete triggers. A standalone compile test protects the three public headers without a complete DecisionContext definition.
 
-This is a compile-time dependency-ownership change only. Trigger and Multiplier virtual contracts, scheduling cadence, candidate generation, multiplier application, strategy ordering, execution authority and gameplay behavior do not change.
+This is a compile-time dependency-ownership change only. Trigger and Multiplier virtual contracts, scheduling cadence, candidate generation, multiplier application, strategy ordering, execution authority and gameplay behavior do not change. Trusted push [#8335](https://github.com/tyrael9/core/actions/runs/52893369815) passed the pure/header tests, full source ratchet, Linux ARM64 / Vanilla 5875 server+realm build and Core-backed simulator; PR-safe [#8336](https://github.com/tyrael9/core/actions/runs/52893375456) passed the public test/build path with private simulator runtime skipped by policy.
+
+
+### Value interface and CachedValue implementation boundary (§120)
+
+Value<T> is a policy-provider interface whose only context use is a const-reference virtual parameter. Its public header forward-declares DecisionContext; callers that only hold or derive the interface do not need the full PartySnapshot/Coordinator/ValueCache graph. CachedValue<T> remains a separate template implementation in CachedValue.h and directly owns the complete DecisionContext and ValueCache dependencies because it reads snapshot epoch, current time and the cache pointer.
+
+The standalone interface test proves Value.h can be included and derived from without a complete DecisionContext definition. The implementation test suite directly includes CachedValue.h and ValueCache.h. This boundary changes only compile-time dependency ownership: value computation, cache identity, epoch scoping, expiration, invalidation, capacity and fail-open behavior remain unchanged.

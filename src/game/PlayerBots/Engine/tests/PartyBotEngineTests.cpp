@@ -43,6 +43,8 @@
 #include "StopPointMovementAction.h"
 #include "ExecutionAuthority.h"
 #include "Value.h"
+#include "CachedValue.h"
+#include "ValueCache.h"
 #include "ShadowStrategies.h"
 #include "DpsAssistTrigger.h"
 #include "TankThreatTrigger.h"

@@ -1,6 +1,7 @@
 #ifndef MANGOS_PARTYBOT_TANK_TAUNT_TRIGGER_H
 #define MANGOS_PARTYBOT_TANK_TAUNT_TRIGGER_H
 
+#include "DecisionContext.h"
 #include "TankTauntPolicy.h"
 #include "Trigger.h"
 

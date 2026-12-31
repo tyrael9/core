@@ -1,5 +1,6 @@
 #ifndef MANGOS_PARTYBOT_FOLLOW_PARTY_LEADER_TRIGGER_H
 #define MANGOS_PARTYBOT_FOLLOW_PARTY_LEADER_TRIGGER_H
+#include "DecisionContext.h"
 #include "Trigger.h"
 #include "BotBehaviorState.h"
 #include "Formation.h"

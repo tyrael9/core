@@ -1,5 +1,6 @@
 #ifndef MANGOS_PARTYBOT_TANK_SHIELD_WALL_TRIGGER_H
 #define MANGOS_PARTYBOT_TANK_SHIELD_WALL_TRIGGER_H
+#include "DecisionContext.h"
 #include "TankShieldWallPolicy.h"
 #include "Trigger.h"
 namespace PartyBotEngine

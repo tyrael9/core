@@ -1,9 +1,14 @@
 #ifndef MANGOS_PARTYBOT_STRATEGY_H
 #define MANGOS_PARTYBOT_STRATEGY_H
-#include "Trigger.h"
+
 #include <memory>
+#include <string>
 #include <utility>
+#include <vector>
+
 namespace PartyBotEngine {
+class Trigger;
+
 class Strategy {
 public:
     explicit Strategy(std::string name) : m_name(std::move(name)) {}

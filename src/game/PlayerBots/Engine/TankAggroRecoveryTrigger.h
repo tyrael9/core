@@ -1,6 +1,7 @@
 #ifndef MANGOS_PARTYBOT_TANK_AGGRO_RECOVERY_TRIGGER_H
 #define MANGOS_PARTYBOT_TANK_AGGRO_RECOVERY_TRIGGER_H
 
+#include "DecisionContext.h"
 #include "ThreatBudget.h"
 #include "Trigger.h"
 

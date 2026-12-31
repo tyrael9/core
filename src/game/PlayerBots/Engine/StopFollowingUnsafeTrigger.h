@@ -1,5 +1,6 @@
 #ifndef MANGOS_PARTYBOT_STOP_FOLLOWING_UNSAFE_TRIGGER_H
 #define MANGOS_PARTYBOT_STOP_FOLLOWING_UNSAFE_TRIGGER_H
+#include "DecisionContext.h"
 #include "Trigger.h"
 #include "BotBehaviorState.h"
 namespace PartyBotEngine

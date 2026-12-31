@@ -1,6 +1,7 @@
 #ifndef MANGOS_PARTYBOT_RESURRECT_GROUP_MEMBER_TRIGGER_H
 #define MANGOS_PARTYBOT_RESURRECT_GROUP_MEMBER_TRIGGER_H
 
+#include "DecisionContext.h"
 #include "Trigger.h"
 
 namespace PartyBotEngine

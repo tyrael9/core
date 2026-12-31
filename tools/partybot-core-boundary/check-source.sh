@@ -10069,3 +10069,65 @@ if grep -Fq '#include "DecisionContext.h"' "$command_runtime" || ! grep -Fq '#in
     exit 1
 fi
 echo "[CoreBoundary] PASS: CoreCommandRuntime declares its detached identity references without importing DecisionContext."
+
+
+# Trigger and Multiplier mention DecisionContext only through references. Strategy
+# retains Trigger behind shared_ptr, so these interfaces must not force the
+# complete context or Trigger definitions into unrelated consumers.
+trigger_header="$ROOT/src/game/PlayerBots/Engine/Trigger.h"
+multiplier_header="$ROOT/src/game/PlayerBots/Engine/Multiplier.h"
+strategy_header="$ROOT/src/game/PlayerBots/Engine/Strategy.h"
+trigger_multiplier_header_test="$ROOT/src/game/PlayerBots/Engine/tests/TriggerMultiplierHeaderBoundaryTests.cpp"
+engine_test_runner="$ROOT/src/game/PlayerBots/Engine/tests/run_tests.sh"
+partybot_engine_source="$ROOT/src/game/PlayerBots/Engine/PartyBotEngine.cpp"
+partybot_engine_tests="$ROOT/src/game/PlayerBots/Engine/tests/PartyBotEngineTests.cpp"
+core_combat_simulator_source="$ROOT/src/game/PlayerBots/Engine/CoreCombatSimulator.cpp"
+shadow_strategy_source="$ROOT/src/game/PlayerBots/Engine/ShadowStrategies.cpp"
+production_strategy_source="$ROOT/src/game/PlayerBots/Engine/ProductionStrategies.cpp"
+if grep -Fq '#include "DecisionContext.h"' "$trigger_header" ||
+   grep -Fq '#include "DecisionContext.h"' "$multiplier_header" ||
+   ! grep -Fq '#include "DecisionTypes.h"' "$trigger_header" ||
+   ! grep -Fq '#include "DecisionTypes.h"' "$multiplier_header" ||
+   ! grep -Fq 'struct DecisionContext;' "$trigger_header" ||
+   ! grep -Fq 'struct DecisionContext;' "$multiplier_header" ||
+   ! grep -Fq '#include <cstdint>' "$trigger_header" ||
+   ! grep -Fq '#include <string>' "$trigger_header" ||
+   ! grep -Fq '#include <vector>' "$trigger_header" ||
+   ! grep -Fq '#include <string>' "$multiplier_header" ||
+   grep -Fq '#include "Trigger.h"' "$strategy_header" ||
+   ! grep -Fq 'class Trigger;' "$strategy_header" ||
+   ! grep -Fq '#include <memory>' "$strategy_header" ||
+   ! grep -Fq '#include <string>' "$strategy_header" ||
+   ! grep -Fq '#include <utility>' "$strategy_header" ||
+   ! grep -Fq '#include <vector>' "$strategy_header" ||
+   grep -Fq '#include "DecisionContext.h"' "$trigger_multiplier_header_test" ||
+   ! grep -Fq '#include "Trigger.h"' "$trigger_multiplier_header_test" ||
+   ! grep -Fq '#include "Multiplier.h"' "$trigger_multiplier_header_test" ||
+   ! grep -Fq '#include "Strategy.h"' "$trigger_multiplier_header_test" ||
+   ! grep -Fq 'TriggerMultiplierHeaderBoundaryTests.cpp' "$engine_test_runner" ||
+   ! grep -Fq '#include "Trigger.h"' "$partybot_engine_source" ||
+   ! grep -Fq '#include "Trigger.h"' "$partybot_engine_tests" ||
+   ! grep -Fq '#include "Trigger.h"' "$core_combat_simulator_source" ||
+   ! grep -Fq '#include "Trigger.h"' "$shadow_strategy_source" ||
+   ! grep -Fq '#include "Trigger.h"' "$production_strategy_source"; then
+    echo "::error::Trigger/Multiplier must forward-declare DecisionContext, Strategy must forward-declare Trigger, and concrete consumers plus the standalone boundary test must own their direct dependencies."
+    exit 1
+fi
+for trigger_file in \
+    "$ROOT/src/game/PlayerBots/Engine/AutoResurrectSelfTrigger.h" \
+    "$ROOT/src/game/PlayerBots/Engine/DpsAssistTrigger.h" \
+    "$ROOT/src/game/PlayerBots/Engine/FollowPartyLeaderTrigger.h" \
+    "$ROOT/src/game/PlayerBots/Engine/ResurrectGroupMemberTrigger.h" \
+    "$ROOT/src/game/PlayerBots/Engine/StopFollowingUnsafeTrigger.h" \
+    "$ROOT/src/game/PlayerBots/Engine/TankAggroRecoveryTrigger.h" \
+    "$ROOT/src/game/PlayerBots/Engine/TankLastStandTrigger.h" \
+    "$ROOT/src/game/PlayerBots/Engine/TankShieldBlockTrigger.h" \
+    "$ROOT/src/game/PlayerBots/Engine/TankShieldWallTrigger.h" \
+    "$ROOT/src/game/PlayerBots/Engine/TankTauntTrigger.h" \
+    "$ROOT/src/game/PlayerBots/Engine/TankThreatTrigger.h"; do
+    if ! grep -Fq '#include "DecisionContext.h"' "$trigger_file"; then
+        echo "::error::Concrete Trigger header must directly include DecisionContext.h because its inline policy consumes context fields: $trigger_file"
+        exit 1
+    fi
+done
+echo "[CoreBoundary] PASS: Trigger/Multiplier interfaces are DecisionContext-opaque; Strategy is Trigger-opaque; context-reading Trigger implementations own the complete context."

@@ -15,7 +15,8 @@ OUT_SPELL_CORRELATION="$(mktemp /tmp/partybot-spell-correlation-store-tests.XXXX
 OUT_ITEM_USE_CORRELATION="$(mktemp /tmp/partybot-item-use-correlation-store-tests.XXXXXX)"
 OUT_ACTION_HEADER="$(mktemp /tmp/partybot-action-header-boundary-tests.XXXXXX)"
 OUT_COMMAND_RUNTIME_HEADER="$(mktemp /tmp/partybot-command-runtime-header-tests.XXXXXX)"
-trap 'rm -f "$OUT" "$OUT_SOURCE_SET" "$OUT_SPELL_RATE" "$OUT_RAID_REDUCER" "$OUT_RAID_AUTHORITY" "$OUT_RAID_CANDIDATES" "$OUT_DAMAGE_OBSERVER" "$OUT_DAMAGE_ADAPTER" "$OUT_GROUP_LIFETIME" "$OUT_RANDOM_REFRESH" "$OUT_SPELL_CORRELATION" "$OUT_ITEM_USE_CORRELATION" "$OUT_ACTION_HEADER" "$OUT_COMMAND_RUNTIME_HEADER"' EXIT
+OUT_TRIGGER_MULTIPLIER_HEADER="$(mktemp /tmp/partybot-trigger-multiplier-header-tests.XXXXXX)"
+trap 'rm -f "$OUT" "$OUT_SOURCE_SET" "$OUT_SPELL_RATE" "$OUT_RAID_REDUCER" "$OUT_RAID_AUTHORITY" "$OUT_RAID_CANDIDATES" "$OUT_DAMAGE_OBSERVER" "$OUT_DAMAGE_ADAPTER" "$OUT_GROUP_LIFETIME" "$OUT_RANDOM_REFRESH" "$OUT_SPELL_CORRELATION" "$OUT_ITEM_USE_CORRELATION" "$OUT_ACTION_HEADER" "$OUT_COMMAND_RUNTIME_HEADER" "$OUT_TRIGGER_MULTIPLIER_HEADER"' EXIT
 c++ -std=c++14 -Wall -Wextra -pedantic -pthread \
     -I "$ROOT/src/game" \
     -I "$ROOT/src/game/PlayerBots/Engine" \
@@ -118,3 +119,11 @@ c++ -std=c++14 -Wall -Wextra -pedantic \
     "$ROOT/src/game/PlayerBots/Engine/tests/CoreCommandRuntimeHeaderBoundaryTests.cpp" \
     -o "$OUT_COMMAND_RUNTIME_HEADER"
 "$OUT_COMMAND_RUNTIME_HEADER"
+
+# Trigger and Multiplier accept DecisionContext only by reference, while
+# Strategy stores Trigger behind shared_ptr. All three headers must stand alone.
+c++ -std=c++14 -Wall -Wextra -pedantic \
+    -I "$ROOT/src/game/PlayerBots/Engine" \
+    "$ROOT/src/game/PlayerBots/Engine/tests/TriggerMultiplierHeaderBoundaryTests.cpp" \
+    -o "$OUT_TRIGGER_MULTIPLIER_HEADER"
+"$OUT_TRIGGER_MULTIPLIER_HEADER"

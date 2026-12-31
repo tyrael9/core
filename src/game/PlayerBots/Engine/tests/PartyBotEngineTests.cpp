@@ -7,6 +7,7 @@
 #include "PointMovementTerminalListener.h"
 #include "Multiplier.h"
 #include "Strategy.h"
+#include "Trigger.h"
 #include "PartyCoordinatorEncounterView.h"
 #include "PartyCoordinatorLease.h"
 #include "PartySnapshotGroupObservation.h"

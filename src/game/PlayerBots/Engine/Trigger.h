@@ -1,7 +1,14 @@
 #ifndef MANGOS_PARTYBOT_TRIGGER_H
 #define MANGOS_PARTYBOT_TRIGGER_H
-#include "DecisionContext.h"
+
+#include "DecisionTypes.h"
+#include <cstdint>
+#include <string>
+#include <vector>
+
 namespace PartyBotEngine {
+struct DecisionContext;
+
 class Trigger {
 public:
     virtual ~Trigger() {}

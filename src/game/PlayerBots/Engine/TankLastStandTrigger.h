@@ -1,6 +1,7 @@
 #ifndef MANGOS_PARTYBOT_TANK_LAST_STAND_TRIGGER_H
 #define MANGOS_PARTYBOT_TANK_LAST_STAND_TRIGGER_H
 
+#include "DecisionContext.h"
 #include "TankLastStandPolicy.h"
 #include "Trigger.h"
 

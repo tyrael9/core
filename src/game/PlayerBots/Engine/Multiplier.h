@@ -1,7 +1,12 @@
 #ifndef MANGOS_PARTYBOT_MULTIPLIER_H
 #define MANGOS_PARTYBOT_MULTIPLIER_H
-#include "DecisionContext.h"
+
+#include "DecisionTypes.h"
+#include <string>
+
 namespace PartyBotEngine {
+struct DecisionContext;
+
 class Multiplier {
 public:
     virtual ~Multiplier() {}

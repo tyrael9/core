@@ -3,11 +3,16 @@
 
 #include "GroupRaidContract.h"
 
+#include <cstddef>
 #include <cstdint>
 #include <vector>
 
 namespace PartyBotEngine {
 namespace GroupRaid {
+
+// Group/Raid observation capacity belongs to the value contract, not the reducer.
+static std::size_t const MaxGroupRaidMembers = 40;
+static std::size_t const MaxGroupRaidPartitions = 40;
 
 enum GroupRaidObservationIssue : std::uint32_t
 {

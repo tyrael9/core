@@ -10381,3 +10381,13 @@ if ! grep -Fq '#include "GroupRaidObservationTypes.h"' "$observation_store_heade
     exit 1
 fi
 echo "[CoreBoundary] PASS: Group/Raid Store and Assignment Authority consume detached observation DTOs; the Registry retains reducer ownership."
+
+# Observation capacity limits are part of the detached value contract, not
+# implementation details of the reducer algorithm header.
+if ! grep -Fq 'static std::size_t const MaxGroupRaidMembers = 40;' "$observation_types_header" ||
+   ! grep -Fq 'static std::size_t const MaxGroupRaidPartitions = 40;' "$observation_types_header" ||
+   grep -Eq '^static std::size_t const MaxGroupRaid(Members|Partitions)' "$observation_reducer_header"; then
+    echo "::error::Group/Raid observation capacity limits must be owned by the DTO contract, not the reducer implementation."
+    exit 1
+fi
+echo "[CoreBoundary] PASS: Group/Raid observation capacity limits are owned by the detached DTO contract."

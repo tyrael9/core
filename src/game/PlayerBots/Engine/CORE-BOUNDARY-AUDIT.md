@@ -1245,3 +1245,11 @@ GroupRaidObservationStore.h only declares storage facade APIs in terms of roster
 The new Store and Assignment Authority standalone header fixtures compile each public contract without including GroupRaidObservationReducer.h. The pure test runner wires both fixtures, and the Core Boundary ratchet checks both direct DTO includes, both forbidden reducer includes, the test wiring and the Registry's retained reducer dependency.
 
 No observation value layout, reduction algorithm, storage lifetime, arbitration rule, assignment transition or gameplay behavior changes. Trusted and PR-safe validation is pending; Architecture Gate remains OPEN.
+
+## 129. 2026-12-31 PT — place observation collection bounds with the detached Group/Raid value types (source-integrated; CI pending)
+
+The §128 first Trusted build revealed that MaxGroupRaidMembers and MaxGroupRaidPartitions were still declared only in GroupRaidObservationReducer.h. Assignment Authority and Candidate Producer need these limits to validate observation/assignment collection sizes but do not need reducer algorithms. The two unchanged value-40 constants now live in GroupRaidObservationTypes.h, alongside the DTO definitions, and the reducer consumes them from that contract.
+
+The standalone Assignment Authority header fixture checks both constants while including no reducer header. The source ratchet requires their definitions in the DTO contract and rejects definitions in the reducer implementation header.
+
+No bound, validation condition, reduction algorithm, assignment rule or gameplay behavior changes. Trusted and PR-safe validation is pending; Architecture Gate remains OPEN.

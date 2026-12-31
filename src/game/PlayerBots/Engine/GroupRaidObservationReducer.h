@@ -13,9 +13,6 @@ namespace GroupRaid {
 
 // Phase 3 starts with a pure value-only reduction. The roster remains the
 // authority for membership; Map partitions contribute only live observations.
-static std::size_t const MaxGroupRaidMembers = 40;
-static std::size_t const MaxGroupRaidPartitions = 40;
-
 
 inline bool HasGroupRaidObservationIssue(
     GroupRaidObservation const& observation, GroupRaidObservationIssue issue)

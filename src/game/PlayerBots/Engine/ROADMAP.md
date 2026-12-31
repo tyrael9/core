@@ -2222,3 +2222,11 @@ GroupRaidObservationStore.h exposes GroupRaidObservation, GroupRaidReductionResu
 New standalone GroupRaidObservationStoreHeaderBoundaryTests.cpp and GroupRaidAssignmentAuthorityHeaderBoundaryTests.cpp compile the facade and authority contracts independently of the reducer header. The pure runner executes both compile-only fixtures, and the Core Boundary ratchet requires direct DTO ownership for Store/Authority while pinning the Registry as the reducer consumer.
 
 This is include/declaration ownership only. Storage publication, observation validation, arbitration ordering, assignment lifecycle, freshness policy and all gameplay behavior remain unchanged. Trusted and PR-safe validation is pending; Architecture Gate remains OPEN.
+
+## 129. 2026-12-31 PT — move Group/Raid observation capacity bounds into the DTO contract (source-integrated; CI pending)
+
+The first §128 Trusted run exposed two capacity constants that were still declared in GroupRaidObservationReducer.h: MaxGroupRaidMembers and MaxGroupRaidPartitions. They are used by Assignment Authority and Candidate Producer to validate bounded observation/assignment collections; they describe the Group/Raid observation contract, not the reduction algorithm. Both retain their exact value of 40 and now live in GroupRaidObservationTypes.h, which explicitly includes <cstddef>. The reducer continues to consume them through the DTO contract and no longer declares them.
+
+The standalone Assignment Authority header fixture now statically verifies both bounds while compiling without GroupRaidObservationReducer.h. The Core Boundary ratchet pins the definitions to the DTO header and rejects reintroduction in the reducer.
+
+This is declaration ownership only. Collection limits, validation outcomes, reduction policy, candidate production, assignment behavior and gameplay semantics are unchanged. Trusted and PR-safe validation is pending; Architecture Gate remains OPEN.

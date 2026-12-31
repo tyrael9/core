@@ -1,7 +1,8 @@
 #ifndef MANGOS_PARTYBOT_GROUP_RAID_OBSERVATION_TYPES_H
 #define MANGOS_PARTYBOT_GROUP_RAID_OBSERVATION_TYPES_H
 
-#include "GroupRaidContract.h"
+#include "GroupRaidIdentityTypes.h"
+#include "GroupRaidSourceObservationTypes.h"
 
 #include <cstddef>
 #include <cstdint>

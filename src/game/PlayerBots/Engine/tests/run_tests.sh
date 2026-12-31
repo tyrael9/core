@@ -224,3 +224,9 @@ c++ -std=c++14 -Wall -Wextra -pedantic -fsyntax-only \
 c++ -std=c++14 -Wall -Wextra -pedantic -fsyntax-only \
     -I "$ROOT/src/game/PlayerBots/Engine" \
     "$ROOT/src/game/PlayerBots/Engine/tests/GroupRaidAssignmentTypesHeaderBoundaryTests.cpp"
+
+# Group roster and owning-Map source observations are value DTOs. Their
+# contract header must compile without importing GroupRaidContract algorithms.
+c++ -std=c++14 -Wall -Wextra -pedantic -fsyntax-only \
+    -I "$ROOT/src/game/PlayerBots/Engine" \
+    "$ROOT/src/game/PlayerBots/Engine/tests/GroupRaidSourceObservationTypesHeaderBoundaryTests.cpp"

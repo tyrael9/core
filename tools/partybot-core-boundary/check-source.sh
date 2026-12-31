@@ -10478,13 +10478,39 @@ if ! grep -Fq '#include "GroupRaidIdentityTypes.h"' "$group_raid_contract_header
 fi
 echo "[CoreBoundary] PASS: Group/Raid assignment consumers are decoupled from the full roster/map contract."
 
+# Group/Raid source observations are detached input DTOs. Keep their
+# schema/validation definitions independent of the cursor/roster algorithms.
+group_raid_source_types="$ROOT/src/game/PlayerBots/Engine/GroupRaidSourceObservationTypes.h"
+group_raid_observation_types="$ROOT/src/game/PlayerBots/Engine/GroupRaidObservationTypes.h"
+if ! grep -Fq '#include "GroupRaidSourceObservationTypes.h"' "$group_raid_contract_header" ||
+   ! grep -Fq '#include "GroupRaidIdentityTypes.h"' "$group_raid_observation_types" ||
+   ! grep -Fq '#include "GroupRaidSourceObservationTypes.h"' "$group_raid_observation_types" ||
+   grep -Fq '#include "GroupRaidContract.h"' "$group_raid_observation_types" ||
+   ! grep -Fq 'struct GroupRosterMember' "$group_raid_source_types" ||
+   ! grep -Fq 'struct MapMemberObservation' "$group_raid_source_types" ||
+   ! grep -Fq 'struct MapMemberPartitionCursor' "$group_raid_source_types" ||
+   grep -Fq 'ApplyGroupRosterObservation(' "$group_raid_source_types" ||
+   grep -Fq 'ApplyMapMemberPartitionObservation(' "$group_raid_source_types" ||
+   grep -Fq 'struct GroupRosterMember' "$group_raid_contract_header" ||
+   grep -Fq 'struct MapMemberObservation' "$group_raid_contract_header" ||
+   ! grep -Fq 'inline GroupRosterApplyResult ApplyGroupRosterObservation' "$group_raid_contract_header" ||
+   ! grep -Fq 'inline MapMemberPartitionApplyResult ApplyMapMemberPartitionObservation' "$group_raid_contract_header" ||
+   ! grep -Fq 'GroupRaidSourceObservationTypesHeaderBoundaryTests.cpp' "$engine_test_runner"; then
+    echo "::error::Group/Raid source observation DTOs and cursor algorithms have crossed their intended header boundary."
+    exit 1
+fi
+echo "[CoreBoundary] PASS: Group/Raid roster and owning-Map observation DTOs are independent of cursor algorithms."
+
 # F66c proves real Core Smite impact, not level-based spell-hit chance. The
 # disposable target must be pinned so randomized template levels cannot cause
 # a successful completed cast to produce a zero-damage simulator outcome.
 smite_simulator_source="$ROOT/src/game/PlayerBots/Engine/CoreCombatSimulator.cpp"
 smite_simulator_runner="$ROOT/tools/partybot-simulator/run-ci.sh"
 if ! grep -Fq 'f66cHostile.creature->SetLevel(1u);' "$smite_simulator_source" ||
-   ! grep -Fq 'f66cHostileLevelPinned && f66cDamageApplied' "$smite_simulator_source" ||
+   ! grep -Fq 'f66cHostileLevelPinned &&' "$smite_simulator_source" ||
+   ! grep -Fq 'f66cHostileLevel == 1u && f66cDamageApplied' "$smite_simulator_source" ||
+   ! grep -Fq 'f66cHostileLevel = f66cHostile.creature->GetLevel();' "$smite_simulator_source" ||
+   grep -Fq 'f66cHostile.creature ? f66cHostile.creature->GetLevel() : 0u' "$smite_simulator_source" ||
    ! grep -Fq 'hostileLevelPinned=1 hostileLevel=1' "$smite_simulator_runner"; then
     echo "::error::F66c must pin its disposable Smite target to level 1 and verify that pin in the Core simulator output."
     exit 1

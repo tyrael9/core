@@ -45011,6 +45011,7 @@ bool RunEngineCoreSmiteDamageSmokeTest(Map& map)
     bool f66cCastPrepared = false;
     bool f66cCastCompleted = false;
     bool f66cHostileLevelPinned = false;
+    uint32 f66cHostileLevel = 0u;
     bool f66cDamageApplied = false;
     bool f66cThreatApplied = false;
     if (f66cPlayerCreated && f66cHostile.creature &&
@@ -45022,7 +45023,10 @@ bool RunEngineCoreSmiteDamageSmokeTest(Map& map)
         // Smite is resistible; this fixture tests spellbook/Core impact and not
         // level-based hit chance, so pin the disposable target below the Player.
         f66cHostile.creature->SetLevel(1u);
-        f66cHostileLevelPinned = f66cHostile.creature->GetLevel() == 1u;
+        // Freeze this evidence while the actor is still live. The cleanup below
+        // clears the pointer before the final diagnostic is emitted.
+        f66cHostileLevel = f66cHostile.creature->GetLevel();
+        f66cHostileLevelPinned = f66cHostileLevel == 1u;
         f66cHostile.creature->SetMaxHealth(100000u);
         f66cHostile.creature->SetHealth(100000u);
         f66cPlayer->SetFacingToObject(f66cHostile.creature);
@@ -45068,7 +45072,8 @@ bool RunEngineCoreSmiteDamageSmokeTest(Map& map)
     bool const f66cPassed = f66cPlayerCreated &&
         f66cSpellbookKnown && f66cClassRaceEligible &&
         f66cPlayerSpellValid && f66cCastPrepared &&
-        f66cCastCompleted && f66cHostileLevelPinned && f66cDamageApplied &&
+        f66cCastCompleted && f66cHostileLevelPinned &&
+        f66cHostileLevel == 1u && f66cDamageApplied &&
         f66cThreatApplied && f66cCleanupPassed;
 
     sLog.Out(LOG_BASIC,
@@ -45078,7 +45083,7 @@ bool RunEngineCoreSmiteDamageSmokeTest(Map& map)
         f66cClassRaceEligible ? 1u : 0u, f66cPlayerSpellValid ? 1u : 0u,
         static_cast<uint32>(f66cCastResult), f66cCastPrepared ? 1u : 0u,
         f66cCastCompleted ? 1u : 0u, f66cHostileLevelPinned ? 1u : 0u,
-        f66cHostile.creature ? f66cHostile.creature->GetLevel() : 0u,
+        f66cHostileLevel,
         f66cHealthBefore, f66cHealthAfter,
         f66cDamageApplied ? 1u : 0u, f66cThreatBefore, f66cThreatAfter,
         f66cThreatApplied ? 1u : 0u, f66cCleanupPassed ? 1u : 0u);

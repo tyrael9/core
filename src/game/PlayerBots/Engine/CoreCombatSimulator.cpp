@@ -14642,8 +14642,8 @@ bool RunEngineCoreRealGroupThreatSnapshotSmokeTest(
         partyTraceAI.BeginDecisionTraceTick();
         secondPartyTraceAI.BeginDecisionTraceTick();
         tank->SetInCombatState();
-        partyTraceAI.UpdatePartyBotEngineShadow();
-        secondPartyTraceAI.UpdatePartyBotEngineShadow();
+        partyTraceAI.UpdatePartyBotEngine();
+        secondPartyTraceAI.UpdatePartyBotEngine();
 
         std::shared_ptr<PartyCoordinator> sourceCoordinator = PartyCoordinatorLeaseSimulatorAccess::Get(partyTraceAI.m_partyCoordinator);
         std::uint64_t const sourceEncounterId = sourceCoordinator
@@ -14706,8 +14706,8 @@ bool RunEngineCoreRealGroupThreatSnapshotSmokeTest(
                 tank->SetInCombatState();
                 partyTraceAI.BeginDecisionTraceTick();
                 secondPartyTraceAI.BeginDecisionTraceTick();
-                partyTraceAI.UpdatePartyBotEngineShadow();
-                secondPartyTraceAI.UpdatePartyBotEngineShadow();
+                partyTraceAI.UpdatePartyBotEngine();
+                secondPartyTraceAI.UpdatePartyBotEngine();
 
                 destinationCoordinator = PartyCoordinatorLeaseSimulatorAccess::Get(partyTraceAI.m_partyCoordinator);
                 destinationShardDistinct = destinationCoordinator &&
@@ -32750,7 +32750,7 @@ bool RunEngineCoreFiveBotFormationSmokeTest(Map& map)
                         // Map::Remove drops this AI's shard reference. Run the
                         // normal NewEngine shard update after re-entry so its
                         // terminal callback uses the reacquired source coordinator.
-                        resurrectionAI.UpdatePartyBotEngineShadow();
+                        resurrectionAI.UpdatePartyBotEngine();
                         f52gC6CoordinatorReacquired =
                             resurrectionAI.m_partyCoordinator &&
                             resurrectionAI.m_partyCoordinator == wipeCoordinator &&
@@ -32986,7 +32986,7 @@ bool RunEngineCoreFiveBotFormationSmokeTest(Map& map)
                 // The recipient Bot also left its map shard. Re-enter through
                 // the regular NewEngine shard update after corpse recovery.
                 PartyBotAI& targetAI = *botAIs[1];
-                targetAI.UpdatePartyBotEngineShadow();
+                targetAI.UpdatePartyBotEngine();
                 f52gC7TargetCoordinatorReacquired =
                     targetAI.m_partyCoordinator == wipeCoordinator &&
                     targetAI.m_partyCoordinatorMapId == map.GetId() &&
@@ -33161,7 +33161,7 @@ bool RunEngineCoreFiveBotFormationSmokeTest(Map& map)
                         caster->GetInstanceId() == c8DestinationMap->GetInstanceId();
                     if (f52gC8DestinationEntered)
                     {
-                        resurrectionAI.UpdatePartyBotEngineShadow();
+                        resurrectionAI.UpdatePartyBotEngine();
                         std::shared_ptr<PartyCoordinator> const destinationCoordinator =
                             PartyCoordinatorLeaseSimulatorAccess::Get(resurrectionAI.m_partyCoordinator);
                         f52gC8DestinationCoordinatorAcquired =
@@ -33212,7 +33212,7 @@ bool RunEngineCoreFiveBotFormationSmokeTest(Map& map)
                     caster->GetInstanceId() == c8SourceMap->GetInstanceId();
             if (f52gC8PlayerRestored)
             {
-                resurrectionAI.UpdatePartyBotEngineShadow();
+                resurrectionAI.UpdatePartyBotEngine();
                 f52gC8SourceCoordinatorReacquired =
                     resurrectionAI.m_partyCoordinator == wipeCoordinator &&
                     resurrectionAI.m_partyCoordinatorMapId == c8SourceMap->GetId() &&
@@ -33722,7 +33722,7 @@ bool RunEngineCoreFiveBotFormationSmokeTest(Map& map)
                         allReleased = false;
                         continue;
                     }
-                    ai->UpdatePartyBotEngineShadow();
+                    ai->UpdatePartyBotEngine();
                     allObserved = allObserved &&
                         ai->m_simulatorGroupRaidEngineStage == 7u;
                     allReleased = allReleased &&

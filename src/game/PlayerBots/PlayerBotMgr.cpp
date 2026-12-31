@@ -56,7 +56,7 @@ PlayerBotEntry::PlayerBotEntry(uint64 guid, uint32 account, uint32 chance_)
 }
 
 PlayerBotEntry::PlayerBotEntry()
-    : playerGUID(0), chance(100.0f), state(PB_STATE_OFFLINE), isChatBot(false),
+    : playerGUID(0), accountId(0), chance(100.0f), state(PB_STATE_OFFLINE), isChatBot(false),
       customBot(false), requestRemoval(false), ai(nullptr)
 {
 }

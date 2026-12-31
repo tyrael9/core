@@ -10720,11 +10720,13 @@ echo "[CoreBoundary] PASS: PlayerBotMgr lifecycle helpers are non-public; Core l
 # PlayerBotMgr exposes only the opaque Bot-AI owner type in its public header.
 # unique_ptr destruction, construction and derived-to-base projection require
 # the complete PlayerBotAI definition and therefore belong to the .cpp file.
+playerbot_mgr_entry_default_ctor_block="$(sed -n '/PlayerBotEntry::PlayerBotEntry()/,/^}/p' "$playerbot_mgr_source")"
 if grep -Fq '#include "PlayerBotAI.h"' "$playerbot_mgr_header" ||
    ! grep -Fq 'class PlayerAI;' "$playerbot_mgr_header" ||
    ! grep -Fq 'class PlayerBotAI;' "$playerbot_mgr_header" ||
    ! grep -Fq 'PlayerBotEntry(uint64 guid, uint32 account, uint32 chance_);' "$playerbot_mgr_header" ||
    ! grep -Fq 'PlayerBotEntry();' "$playerbot_mgr_header" ||
+   ! grep -Fq 'accountId(0)' <<<"$playerbot_mgr_entry_default_ctor_block" ||
    ! grep -Fq '~PlayerBotEntry() override;' "$playerbot_mgr_header" ||
    ! grep -Fq 'PlayerAI* GetPlayerAI() const override;' "$playerbot_mgr_header" ||
    ! grep -Fq '#include "PlayerBotAI.h"' "$playerbot_mgr_source" ||

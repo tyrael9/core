@@ -3,13 +3,11 @@
 
 #include "Common.h"
 #include "Policies/Singleton.h"
-#include "Database/DatabaseEnv.h"
 #include "SessionOwnedAIContext.h"
 #include "WorldSessionPolicy.h"
 #include "Server/WorldLifecycleService.h"
 #include "BattleGroundDefines.h"
 
-#include <vector>
 #include <memory>
 
 class PlayerAI;

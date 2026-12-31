@@ -10738,3 +10738,16 @@ if grep -Fq '#include "PlayerBotAI.h"' "$playerbot_mgr_header" ||
     exit 1
 fi
 echo "[CoreBoundary] PASS: PlayerBotMgr header keeps PlayerBotAI incomplete; Entry lifetime and base-pointer projection are implementation-owned."
+
+# Database access and vector storage belong to PlayerBotMgr.cpp, not its public
+# declaration surface. Keep implementation consumers explicit about both.
+if grep -Fq '#include "Database/DatabaseEnv.h"' "$playerbot_mgr_header" ||
+   grep -Fq '#include <vector>' "$playerbot_mgr_header" ||
+   ! grep -Fq '#include "Database/DatabaseEnv.h"' "$playerbot_mgr_source" ||
+   ! grep -Fq '#include <vector>' "$playerbot_mgr_source" ||
+   ! grep -Fq 'LoginDatabase.PQuery(' "$playerbot_mgr_source" ||
+   ! grep -Fq 'std::vector<uint32> validRaces;' "$playerbot_mgr_source"; then
+    echo "::error::PlayerBotMgr public header must not export database/vector dependencies; implementation owns both direct includes."
+    exit 1
+fi
+echo "[CoreBoundary] PASS: PlayerBotMgr database and vector dependencies are implementation-local."

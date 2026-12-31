@@ -1,6 +1,7 @@
 #include "Common.h"
 #include "Policies/SingletonImp.h"
 #include "PlayerBotMgr.h"
+#include "Database/DatabaseEnv.h"
 #include "RandomBotRefreshSchedule.h"
 #include "PartyBotDamageObserver.h"
 #include "PartyBotMapObserver.h"
@@ -22,6 +23,8 @@
 #include "Language.h"
 #include "Utilities/Random.h"
 #include "Spell.h"
+
+#include <vector>
 
 namespace
 {

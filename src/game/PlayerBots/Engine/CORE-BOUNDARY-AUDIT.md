@@ -1167,10 +1167,19 @@ The complete-context dependency remains with the code that actually reads contex
 A new standalone TriggerMultiplierHeaderBoundaryTests.cpp compiles all three interface headers without including DecisionContext.h, instantiates a concrete Trigger and Multiplier test double, and verifies Strategy's shared Trigger storage. The pure runner executes the test; the source ratchet rejects complete-context imports in the two base interfaces and pins direct includes in all context-reading Trigger headers and consumers. No virtual signature, trigger cadence, candidate collection, multiplier value, Strategy ordering, runtime behavior or Bot lifecycle changes. Trusted push [#8335](https://github.com/tyrael9/core/actions/runs/52893369815) passed pure Engine tests, the full Core Boundary ratchet, report collector, Configure, complete Linux ARM64 / Vanilla 5875 server+realm build and Core-backed simulator (aggregate Runtime PASS). PR-safe [#8336](https://github.com/tyrael9/core/actions/runs/52893375456) passed public tests/ratchet/build; the private fixture runtime was skipped by policy. Architecture Gate remains OPEN.
 
 
-## 119. 2026-12-30 PT — separate Value interface from CachedValue implementation (source-integrated; CI pending)
+## 119. 2026-12-30 PT — separate Value interface from CachedValue implementation (Trusted-runtime and PR-safe validation accepted)
 
 Value<T> declares only a const-reference Get(DecisionContext const&) virtual contract. Value.h now forward-declares DecisionContext and does not import the full context graph or ValueCache. The CachedValue<T> implementation moved to CachedValue.h, which owns DecisionContext.h, Value.h, ValueCache.h and its standard-library dependencies directly.
 
 PartyBotEngineTests.cpp directly includes CachedValue.h and ValueCache.h because the fixture constructs CachedValue instances and tests cache lifecycle behavior. A standalone ValueHeaderBoundaryTests.cpp includes only Value.h and derives a concrete Value<T> without defining or including DecisionContext. The pure runner executes the independent compile test, and the Core Boundary ratchet protects the opaque interface, complete implementation dependencies and test wiring.
 
-No cache key, compute callback, snapshot epoch, TTL/expiry, capacity, invalidation, fail-open, decision result or Bot behavior changes. Trusted and PR-safe validation is pending; Architecture Gate remains OPEN.
+No cache key, compute callback, snapshot epoch, TTL/expiry, capacity, invalidation, fail-open, decision result or Bot behavior changes. Trusted push [#8337](https://github.com/tyrael9/core/actions/runs/52894840129) passed the pure Engine tests, standalone Value header test, Core Boundary ratchet, report collector, Configure, full Linux ARM64 / Vanilla 5875 server+realm build and Core-backed simulator (aggregate Runtime PASS). PR-safe [#8338](https://github.com/tyrael9/core/actions/runs/52894845460) passed public tests/ratchet/build; its private fixture runtime was skipped by policy. Architecture Gate remains OPEN.
+
+
+## 120. 2026-12-30 PT — make PartyCoordinatorCommandAccess independent of PartyCoordinator.h (source-integrated; CI pending)
+
+PartyCoordinatorCommandAccess now includes DecisionTypes.h for Guid/ActionId/ReservationType aliases and forward-declares PartyCoordinator, Reservation, ThreatReservation, PartySnapshot, HostileOwnershipLease, HostileAssignmentKind and the EncounterTrace enums. It no longer imports PartyCoordinator.h, PartySnapshot.h or HostileOwnership.h. The adapter's data member layout and inline GetShardIdentity behavior are unchanged.
+
+PartyBotEngine.cpp and PartyBotEngineTests.cpp directly include the full Coordinator header and the command-access header at their implementation/test use sites. A new compile-only header-boundary test includes only PartyCoordinatorCommandAccess.h and verifies the adapter remains a complete class; the runner uses -fsyntax-only and the source ratchet protects direct include ownership and the opaque interface declarations.
+
+This changes compile-time dependencies only. No coordinator operation, shard resolution, reservation/lease ownership, event admission, adapter lifetime or Bot behavior changes. Trusted and PR-safe validation is pending; Architecture Gate remains OPEN.

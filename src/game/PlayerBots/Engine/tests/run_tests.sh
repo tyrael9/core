@@ -136,3 +136,9 @@ c++ -std=c++14 -Wall -Wextra -pedantic \
     "$ROOT/src/game/PlayerBots/Engine/tests/ValueHeaderBoundaryTests.cpp" \
     -o "$OUT_VALUE_HEADER"
 "$OUT_VALUE_HEADER"
+
+# PartyCoordinatorCommandAccess declares Coordinator/Party/snapshot/lease
+# dependencies opaquely; verify the adapter header stands alone.
+c++ -std=c++14 -Wall -Wextra -pedantic -fsyntax-only \
+    -I "$ROOT/src/game/PlayerBots/Engine" \
+    "$ROOT/src/game/PlayerBots/Engine/tests/PartyCoordinatorCommandAccessHeaderBoundaryTests.cpp"

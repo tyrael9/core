@@ -10162,3 +10162,36 @@ if grep -Fq '#include "DecisionContext.h"' "$value_header" ||
     exit 1
 fi
 echo "[CoreBoundary] PASS: Value<T> is context-opaque; CachedValue owns its complete policy/cache implementation dependencies."
+
+
+# The command-access adapter is a narrow interface. It owns detached scalar
+# aliases and forward declarations; Core Coordinator and snapshot implementations
+# belong to implementation/test consumers.
+command_access_header="$ROOT/src/game/PlayerBots/Engine/PartyCoordinatorCommandAccess.h"
+command_access_header_test="$ROOT/src/game/PlayerBots/Engine/tests/PartyCoordinatorCommandAccessHeaderBoundaryTests.cpp"
+partybot_engine_source="$ROOT/src/game/PlayerBots/Engine/PartyBotEngine.cpp"
+partybot_engine_tests="$ROOT/src/game/PlayerBots/Engine/tests/PartyBotEngineTests.cpp"
+engine_test_runner="$ROOT/src/game/PlayerBots/Engine/tests/run_tests.sh"
+if grep -Fq '#include "PartyCoordinator.h"' "$command_access_header" ||
+   grep -Fq '#include "PartySnapshot.h"' "$command_access_header" ||
+   grep -Fq '#include "HostileOwnership.h"' "$command_access_header" ||
+   ! grep -Fq '#include "DecisionTypes.h"' "$command_access_header" ||
+   ! grep -Fq 'class PartyCoordinator;' "$command_access_header" ||
+   ! grep -Fq 'struct Reservation;' "$command_access_header" ||
+   ! grep -Fq 'struct ThreatReservation;' "$command_access_header" ||
+   ! grep -Fq 'struct PartySnapshot;' "$command_access_header" ||
+   ! grep -Fq 'struct HostileOwnershipLease;' "$command_access_header" ||
+   ! grep -Fq 'enum class HostileAssignmentKind : std::uint8_t;' "$command_access_header" ||
+   ! grep -Fq 'enum class EncounterTraceEventClass : std::uint8_t;' "$command_access_header" ||
+   ! grep -Fq 'enum class EncounterTraceAdmission : std::uint8_t;' "$command_access_header" ||
+   grep -Eq '#include "(PartyCoordinator|PartySnapshot|HostileOwnership)\.h"' "$command_access_header_test" ||
+   ! grep -Fq '#include "PartyCoordinatorCommandAccess.h"' "$command_access_header_test" ||
+   ! grep -Fq 'PartyCoordinatorCommandAccessHeaderBoundaryTests.cpp' "$engine_test_runner" ||
+   ! grep -Fq '#include "PartyCoordinator.h"' "$partybot_engine_source" ||
+   ! grep -Fq '#include "PartyCoordinatorCommandAccess.h"' "$partybot_engine_source" ||
+   ! grep -Fq '#include "PartyCoordinator.h"' "$partybot_engine_tests" ||
+   ! grep -Fq '#include "PartyCoordinatorCommandAccess.h"' "$partybot_engine_tests"; then
+    echo "::error::PartyCoordinatorCommandAccess must expose only forward-declared Coordinator/snapshot/lease contracts, while implementation and test consumers own complete definitions."
+    exit 1
+fi
+echo "[CoreBoundary] PASS: PartyCoordinatorCommandAccess is detached from the full PartyCoordinator implementation header."

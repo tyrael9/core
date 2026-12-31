@@ -12,6 +12,7 @@
 #include "PartyCoordinatorLease.h"
 #include "PartySnapshotGroupObservation.h"
 #include "PartyCoordinator.h"
+#include "PartyCoordinatorCommandAccess.h"
 #include "Runtime/CoreRuntimeIdentity.h"
 #include "GroupRaidContract.h"
 #include "GroupRaidAssignmentTypes.h"

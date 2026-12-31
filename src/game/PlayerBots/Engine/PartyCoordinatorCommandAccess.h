@@ -1,12 +1,21 @@
 #ifndef MANGOS_PARTYBOT_PARTY_COORDINATOR_COMMAND_ACCESS_H
 #define MANGOS_PARTYBOT_PARTY_COORDINATOR_COMMAND_ACCESS_H
 
-#include "PartyCoordinator.h"
+#include "DecisionTypes.h"
 #include <cstdint>
 #include <memory>
 
 namespace PartyBotEngine
 {
+class PartyCoordinator;
+struct Reservation;
+struct ThreatReservation;
+struct PartySnapshot;
+struct HostileOwnershipLease;
+enum class HostileAssignmentKind : std::uint8_t;
+enum class EncounterTraceEventClass : std::uint8_t;
+enum class EncounterTraceAdmission : std::uint8_t;
+
 struct PartyCoordinatorShardIdentity
 {
     std::uint64_t incarnationId = 0;

@@ -10452,6 +10452,8 @@ if ! grep -Fq '#include "GroupRaidIdentityTypes.h"' "$group_raid_contract_header
    ! grep -Fq '#include "GroupRaidAssignmentContract.h"' "$group_raid_contract_header" ||
    grep -Eq '^struct GroupIdentity|^struct MembershipGeneration|^struct ObservationEpoch|^struct EncounterIdentity|^struct AssignmentId|^struct AssignmentGeneration|^struct MemberBindingGeneration' "$group_raid_contract_header" ||
    grep -Eq '^enum class AssignmentState|^enum class AssignmentEventKind|^struct AssignmentRecord|^struct AssignmentEvent|^inline AssignmentApplyResult ApplyAssignmentEvent' "$group_raid_contract_header" ||
+   grep -Fq 'case AssignmentEventKind::' "$group_raid_contract_header" ||
+   grep -Fq 'AssignmentDeadlineReached' "$group_raid_contract_header" ||
    ! grep -Fq 'struct GroupIdentity' "$group_raid_identity_header" ||
    ! grep -Fq 'struct MemberBindingGeneration' "$group_raid_identity_header" ||
    grep -Fq '#include "GroupRaidContract.h"' "$group_raid_identity_header" ||

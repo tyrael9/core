@@ -539,73 +539,85 @@ inline MapMemberPartitionApplyResult ApplyMapMemberPartitionObservation(
         return MapMemberPartitionApplyResult::InvalidCompleteness;
 
     if (cursor.initialized)
-   ewals are heartbeats, not new work: keep the same assignment
-            // generation and require a strictly later, bounded deadline.
-            if (!ownerMatches)
-                return record.ownerGuid ? AssignmentApplyResult::WrongOwner :
-                    AssignmentApplyResult::MissingOwner;
-            if (record.state != AssignmentState::InFlight || !record.hasExpiry)
-                return AssignmentApplyResult::IllegalTransition;
-            if (AssignmentDeadlineReached(event.nowMs, record.expiresAtMs))
-                return AssignmentApplyResult::StaleLease;
+    {
+        if (observation.group != cursor.group)
+            return MapMemberPartitionApplyResult::WrongGroup;
+        if (observation.partition != cursor.partition)
+            return MapMemberPartitionApplyResult::WrongPartition;
+        if (observation.membership.value < cursor.membership.value)
+            return MapMemberPartitionApplyResult::StaleMembership;
+        if (!ObservationSampleIsNotOlder(
+                observation.sampledAtMs, cursor.sampledAtMs))
+            return MapMemberPartitionApplyResult::StaleSampleTime;
+        if (observation.epoch.value < cursor.epoch.value)
+            return MapMemberPartitionApplyResult::OutOfOrderEpoch;
+        if (observation.epoch == cursor.epoch)
+            return MapMemberPartitionApplyResult::Duplicate;
+    }
 
-            std::uint32_t const requestedDuration =
-                static_cast<std::uint32_t>(event.leaseUntilMs - event.nowMs);
-            if (!requestedDuration ||
-                requestedDuration > MaxAssignmentLeaseDurationMs)
-                return AssignmentApplyResult::InvalidLease;
-
-            std::uint32_t const currentRemaining =
-                static_cast<std::uint32_t>(record.expiresAtMs - event.nowMs);
-            if (requestedDuration == currentRemaining)
-                return AssignmentApplyResult::Duplicate;
-            if (requestedDuration < currentRemaining)
-                return AssignmentApplyResult::StaleLease;
-
-            record.expiresAtMs = event.leaseUntilMs;
-            return AssignmentApplyResult::Applied;
-        }
-
-        case AssignmentEventKind::BindAction:
-            if (!ownerMatches)
-                return record.ownerGuid ? AssignmentApplyResult::WrongOwner :
-                    AssignmentApplyResult::MissingOwner;
-            if (record.state != AssignmentState::InFlight)
-                return AssignmentApplyResult::IllegalTransition;
-            if (!event.actionId || !event.actionTargetGuid || !event.actionSpellId ||
-                record.executionActionId ||
-                event.actionId == record.lastCoreActionId)
-                return AssignmentApplyResult::WrongAction;
-            record.executionActionId = event.actionId;
-            record.executionTargetGuid = event.actionTargetGuid;
-            record.executionSpellId = event.actionSpellId;
-            return AssignmentApplyResult::Applied;
-
-        case AssignmentEventKind::CoreActionSucceeded:
-        case AssignmentEventKind::CoreActionFailed:
-        case AssignmentEventKind::CoreActionInterrupted:
-        case AssignmentEventKind::CoreActionRejected:
+    bool const membershipChanged = cursor.initialized &&
+        observation.membership != cursor.membership;
+    if (observation.completeness != ObservationCompleteness::Complete)
+    {
+        if (!cursor.initialized)
         {
-            if (!ownerMatches)
-                return record.ownerGuid ? AssignmentApplyResult::WrongOwner :
-                    AssignmentApplyResult::MissingOwner;
-            if (record.state != AssignmentState::InFlight ||
-                !record.executionActionId || !exactCurrentActionIdentity)
-                return AssignmentApplyResult::WrongAction;
-            record.lastCoreActionId = record.executionActionId;
-            record.lastCoreActionTargetGuid = record.executionTargetGuid;
-            record.lastCoreActionSpellId = record.executionSpellId;
-            record.lastCoreActionOutcome = CoreActionOutcomeForEvent(event.kind);
-            // Clear only the completed action binding. The Group/Raid
-            // responsibility remains InFlight and retains its global slot.
-            record.executionActionId = 0;
-            record.executionTargetGuid = 0;
-            record.executionSpellId = 0;
-            return AssignmentApplyResult::Applied;
+            cursor.group = observation.group;
+            cursor.partition = observation.partition;
+            cursor.initialized = true;
+        }
+        if (membershipChanged)
+        {
+            cursor.members.clear();
+            cursor.hasCompleteObservation = false;
+        }
+        cursor.membership = observation.membership;
+        cursor.epoch = observation.epoch;
+        cursor.sampledAtMs = observation.sampledAtMs;
+        cursor.completeness = observation.completeness;
+        return MapMemberPartitionApplyResult::AcceptedIncomplete;
+    }
+
+    std::vector<MapMemberObservation> canonical = observation.members;
+    std::sort(canonical.begin(), canonical.end(),
+        [](MapMemberObservation const& left, MapMemberObservation const& right)
+        { return left.memberGuid < right.memberGuid; });
+
+    for (std::size_t i = 0; i < canonical.size(); ++i)
+    {
+        if (!canonical[i].IsValid())
+            return MapMemberPartitionApplyResult::InvalidMember;
+        if (i && canonical[i - 1].memberGuid == canonical[i].memberGuid)
+            return MapMemberPartitionApplyResult::DuplicateMember;
+    }
+
+    // Within one unchanged membership/Map partition, a lower actor binding
+    // can never overwrite a newer reconnect or local actor rebind.
+    if (!membershipChanged && cursor.hasCompleteObservation)
+    {
+        for (MapMemberObservation const& incoming : canonical)
+        {
+            auto previous = std::lower_bound(cursor.members.begin(),
+                cursor.members.end(), incoming.memberGuid,
+                [](MapMemberObservation const& member, Guid guid)
+                { return member.memberGuid < guid; });
+            if (previous != cursor.members.end() &&
+                previous->memberGuid == incoming.memberGuid &&
+                incoming.bindingGeneration.value <
+                    previous->bindingGeneration.value)
+                return MapMemberPartitionApplyResult::StaleBinding;
         }
     }
 
-    return AssignmentApplyResult::IllegalTransition;
+    cursor.group = observation.group;
+    cursor.membership = observation.membership;
+    cursor.partition = observation.partition;
+    cursor.epoch = observation.epoch;
+    cursor.sampledAtMs = observation.sampledAtMs;
+    cursor.completeness = ObservationCompleteness::Complete;
+    cursor.members.swap(canonical);
+    cursor.initialized = true;
+    cursor.hasCompleteObservation = true;
+    return MapMemberPartitionApplyResult::AcceptedComplete;
 }
 
 } // namespace GroupRaid

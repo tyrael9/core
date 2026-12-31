@@ -2,6 +2,7 @@
 #define MANGOS_PARTYBOT_RESURRECT_GROUP_MEMBER_ACTION_H
 
 #include "CoreCommandAction.h"
+#include "PartyCoordinatorReservationTypes.h"
 
 namespace PartyBotEngine
 {

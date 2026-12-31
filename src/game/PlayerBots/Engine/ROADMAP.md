@@ -2187,3 +2187,12 @@ The first full ARM64 build after §123 found that PartyBotAI.cpp had relied on D
 A standalone PartyCoordinatorEncounterEventsHeaderBoundaryTests.cpp verifies the event records remain trivially copyable scalar/value contracts and keeps the DTO header independently compilable. The pure runner executes that test and the Core Boundary ratchet requires the definitions to stay out of PartyCoordinator.h, the implementation header to import the DTO, and PartyBotAI to own its direct include.
 
 This correction preserves all field types, enum values, member order, method signatures and runtime behavior. It does not reintroduce the full Coordinator header into DecisionContext.h. Trusted and PR-safe validation is pending; Architecture Gate remains OPEN.
+
+
+## 125. 2026-12-30 PT — detach reservation value rows from PartyCoordinator.h (source-integrated; CI pending)
+
+The ARM64 build after §124 found a remaining implementation-header leak: ResurrectGroupMemberAction.h constructs a complete Reservation row, but it had obtained that definition only because its include chain previously exposed PartyCoordinator.h. Reservation and ThreatReservation are detached value records, not Coordinator implementation types. Their unchanged field layouts now live in PartyCoordinatorReservationTypes.h, which includes only DecisionTypes.h. PartyCoordinator.h includes the new DTO contract for its method declarations; ResurrectGroupMemberAction.h includes it directly because the action creates a Reservation value.
+
+A standalone PartyCoordinatorReservationTypesHeaderBoundaryTests.cpp verifies both rows are complete, trivially-copyable value types without importing PartyCoordinator.h. The pure Engine runner compiles that fixture, and the Core Boundary ratchet ensures definitions stay out of PartyCoordinator.h and action consumers own the direct DTO dependency.
+
+This is a declaration/include ownership change only. ReservationType defaults, GUIDs, expiry, amount, spell/action IDs, threat owner/hostile IDs, threat points, expiry values, Coordinator arbitration and release semantics are unchanged. No cast, encounter, action-selection or gameplay behavior changes. Trusted and PR-safe validation is pending; Architecture Gate remains OPEN.

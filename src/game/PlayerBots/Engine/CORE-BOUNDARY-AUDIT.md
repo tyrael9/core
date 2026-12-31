@@ -1210,3 +1210,12 @@ The initial full ARM64 build after §123 showed PartyBotAI.cpp still needed comp
 The standalone DTO header test checks the three record types remain trivially copyable and the enum representation remains uint8. The pure runner and Core Boundary ratchet protect the detached header, direct PartyBotAI ownership and removal of duplicate definitions from PartyCoordinator.h.
 
 No event layout, field, enum value, Coordinator behavior, encounter accounting, trace policy, action invalidation or Bot behavior changes. The full DecisionContext/PartyCoordinator decoupling remains in place. Trusted and PR-safe validation is pending; Architecture Gate remains OPEN.
+
+
+## 125. 2026-12-30 PT — move reservation rows into a detached Coordinator DTO header (source-integrated; CI pending)
+
+The second full-build attempt after §124 found that ResurrectGroupMemberAction.h constructed a Reservation value using a definition that had previously arrived transitively from DecisionContext.h → PartyCoordinator.h. The complete Coordinator header must not be restored to the action dependency chain. Reservation and ThreatReservation are now defined in PartyCoordinatorReservationTypes.h, which owns only DecisionTypes.h. PartyCoordinator.h includes the detached contract for its method declarations, and ResurrectGroupMemberAction.h includes it directly for the value it constructs.
+
+A new PartyCoordinatorReservationTypesHeaderBoundaryTests.cpp confirms both reservation records are complete, trivially-copyable values without importing PartyCoordinator.h. The pure runner and ratchet protect the detached definitions, the implementation header's direct include, and the action's direct include.
+
+All record fields/defaults and all TryReserve/release/arbitration behavior remain identical. This is compile-time dependency ownership only; no Coordinator lifecycle, trace, action, decision or Bot behavior changes. Trusted and PR-safe validation is pending; Architecture Gate remains OPEN.

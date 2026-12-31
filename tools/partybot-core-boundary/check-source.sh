@@ -10293,3 +10293,24 @@ if ! grep -Fq '#include "PartyCoordinatorEncounterEvents.h"' "$coordinator_heade
     exit 1
 fi
 echo "[CoreBoundary] PASS: PartyBot encounter/trace consumers own the detached Coordinator event contract."
+
+# Reservation and threat-reservation rows are detached values shared by Engine
+# Actions and the Coordinator implementation. Consumers that construct rows
+# must import the DTO contract directly rather than inheriting Coordinator.h.
+coordinator_header="$ROOT/src/game/PlayerBots/Engine/PartyCoordinator.h"
+reservation_types_header="$ROOT/src/game/PlayerBots/Engine/PartyCoordinatorReservationTypes.h"
+reservation_types_test="$ROOT/src/game/PlayerBots/Engine/tests/PartyCoordinatorReservationTypesHeaderBoundaryTests.cpp"
+resurrect_action_header="$ROOT/src/game/PlayerBots/Engine/ResurrectGroupMemberAction.h"
+if ! grep -Fq '#include "PartyCoordinatorReservationTypes.h"' "$coordinator_header" ||
+   grep -Eq '^struct Reservation|^struct ThreatReservation' "$coordinator_header" ||
+   ! grep -Fq 'struct Reservation' "$reservation_types_header" ||
+   ! grep -Fq 'struct ThreatReservation' "$reservation_types_header" ||
+   grep -Fq '#include "PartyCoordinator.h"' "$reservation_types_header" ||
+   ! grep -Fq '#include "PartyCoordinatorReservationTypes.h"' "$resurrect_action_header" ||
+   ! grep -Fq 'PartyCoordinatorReservationTypesHeaderBoundaryTests.cpp' "$engine_test_runner" ||
+   ! grep -Fq '#include "PartyCoordinatorReservationTypes.h"' "$reservation_types_test" ||
+   grep -Fq 'PartyCoordinator.h' "$reservation_types_test"; then
+    echo "::error::Reservation DTOs must live in their own value header; Coordinator and action consumers must include that contract explicitly."
+    exit 1
+fi
+echo "[CoreBoundary] PASS: reservation and threat-reservation DTOs are independent of PartyCoordinator.h."

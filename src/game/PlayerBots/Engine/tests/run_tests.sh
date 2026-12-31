@@ -164,3 +164,9 @@ c++ -std=c++14 -Wall -Wextra -pedantic -fsyntax-only \
 c++ -std=c++14 -Wall -Wextra -pedantic -fsyntax-only \
     -I "$ROOT/src/game/PlayerBots/Engine" \
     "$ROOT/src/game/PlayerBots/Engine/tests/PartyCoordinatorEncounterEventsHeaderBoundaryTests.cpp"
+
+# Coordinator reservation rows are detached Engine values. Compile their DTO
+# header without importing the Coordinator implementation or registry.
+c++ -std=c++14 -Wall -Wextra -pedantic -fsyntax-only \
+    -I "$ROOT/src/game/PlayerBots/Engine" \
+    "$ROOT/src/game/PlayerBots/Engine/tests/PartyCoordinatorReservationTypesHeaderBoundaryTests.cpp"

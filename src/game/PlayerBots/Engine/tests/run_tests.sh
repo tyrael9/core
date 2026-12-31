@@ -236,3 +236,9 @@ c++ -std=c++14 -Wall -Wextra -pedantic -fsyntax-only \
 c++ -std=c++14 -Wall -Wextra -pedantic -fsyntax-only \
     -I "$ROOT/src/game/PlayerBots/Engine" \
     "$ROOT/src/game/PlayerBots/Engine/tests/GroupRaidSourceObservationAlgorithmsHeaderBoundaryTests.cpp"
+
+# The World-thread roster registry imports only the source-observation algorithm
+# contract required by PublishFrame; it does not need assignment lifecycle state.
+c++ -std=c++14 -Wall -Wextra -pedantic -fsyntax-only \
+    -I "$ROOT/src/game/PlayerBots/Engine" \
+    "$ROOT/src/game/PlayerBots/Engine/tests/GroupRosterRegistryHeaderBoundaryTests.cpp"

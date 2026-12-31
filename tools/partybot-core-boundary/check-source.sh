@@ -10486,6 +10486,8 @@ group_raid_observation_types="$ROOT/src/game/PlayerBots/Engine/GroupRaidObservat
 group_raid_source_types_test="$ROOT/src/game/PlayerBots/Engine/tests/GroupRaidSourceObservationTypesHeaderBoundaryTests.cpp"
 group_raid_source_algorithms_test="$ROOT/src/game/PlayerBots/Engine/tests/GroupRaidSourceObservationAlgorithmsHeaderBoundaryTests.cpp"
 group_raid_reducer="$ROOT/src/game/PlayerBots/Engine/GroupRaidObservationReducer.h"
+group_roster_registry="$ROOT/src/game/PlayerBots/Engine/GroupRosterRegistry.h"
+group_roster_registry_test="$ROOT/src/game/PlayerBots/Engine/tests/GroupRosterRegistryHeaderBoundaryTests.cpp"
 if ! grep -Fq '#include "GroupRaidSourceObservationTypes.h"' "$group_raid_contract_header" ||
    ! grep -Fq '#include "GroupRaidSourceObservationAlgorithms.h"' "$group_raid_contract_header" ||
    ! grep -Fq '#include "GroupRaidAssignmentContract.h"' "$group_raid_contract_header" ||
@@ -10514,6 +10516,12 @@ if ! grep -Fq '#include "GroupRaidSourceObservationTypes.h"' "$group_raid_contra
    grep -Fq 'inline MapMemberPartitionApplyResult ApplyMapMemberPartitionObservation' "$group_raid_contract_header" ||
    ! grep -Fq 'GroupRaidSourceObservationTypesHeaderBoundaryTests.cpp' "$engine_test_runner" ||
    ! grep -Fq 'GroupRaidSourceObservationAlgorithmsHeaderBoundaryTests.cpp' "$engine_test_runner" ||
+    ! grep -Fq 'GroupRosterRegistryHeaderBoundaryTests.cpp' "$engine_test_runner" ||
+    ! grep -Fq '#include "GroupRosterRegistry.h"' "$group_roster_registry_test" ||
+    grep -Fq 'GroupRaidContract.h' "$group_roster_registry_test" ||
+    ! grep -Fq '#include "GroupRaidSourceObservationAlgorithms.h"' "$group_roster_registry" ||
+    grep -Fq '#include "GroupRaidContract.h"' "$group_roster_registry" ||
+    grep -Fq '#include "GroupRaidAssignmentContract.h"' "$group_roster_registry" ||
    ! grep -Fq '#include "GroupRaidSourceObservationTypes.h"' "$group_raid_source_types_test" ||
    grep -Fq 'GroupRaidContract.h' "$group_raid_source_types_test" ||
    ! grep -Fq '#include "GroupRaidSourceObservationAlgorithms.h"' "$group_raid_source_algorithms_test" ||
@@ -10523,6 +10531,7 @@ if ! grep -Fq '#include "GroupRaidSourceObservationTypes.h"' "$group_raid_contra
     exit 1
 fi
 echo "[CoreBoundary] PASS: Group/Raid source DTOs, pure cursor algorithms and compatibility aggregate have separate direct dependencies."
+echo "[CoreBoundary] PASS: GroupRosterRegistry imports the focused source-observation algorithms contract, not the compatibility aggregate or assignment contract."
 
 # F66c proves real Core Smite impact, not level-based spell-hit chance. The
 # disposable target must be pinned so randomized template levels cannot cause

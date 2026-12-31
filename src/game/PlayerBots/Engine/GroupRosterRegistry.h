@@ -1,7 +1,7 @@
 #ifndef MANGOS_PARTYBOT_GROUP_ROSTER_REGISTRY_H
 #define MANGOS_PARTYBOT_GROUP_ROSTER_REGISTRY_H
 
-#include "GroupRaidContract.h"
+#include "GroupRaidSourceObservationAlgorithms.h
 #include <cstddef>
 #include <cstdint>
 #include <limits>

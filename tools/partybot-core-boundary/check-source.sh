@@ -8795,8 +8795,8 @@ echo "[CoreBoundary] PASS: alive/damage/legacy target-change traces use detached
 # for member-state, decision-summary, trigger and candidate trace rows.
 engine_trace_block="$(sed -n '/^void PartyBotAI::UpdatePartyBotEngine(/,/^}/p' "$cast_view_host_source")"
 for forbidden_engine_read in 'm_partyCoordinator->HasActiveEncounter(' 'm_partyCoordinator->GetEncounterId(' 'm_partyCoordinator->GetEncounterGroupId(' 'm_partyCoordinator->GetEncounterMapId(' 'm_partyCoordinator->GetEncounterInstanceId(' 'm_partyCoordinator->GetEncounterElapsedMs('; do
-    if grep -Fq "$forbidden_shadow_read" <<<"$engine_trace_block"; then
-        echo "::error::UpdatePartyBotEngine must not inspect Coordinator encounter state directly: $forbidden_shadow_read"
+    if grep -Fq "$forbidden_engine_read" <<<"$engine_trace_block"; then
+        echo "::error::UpdatePartyBotEngine must not inspect Coordinator encounter state directly: $forbidden_engine_read"
         exit 1
     fi
 done

@@ -399,6 +399,7 @@ void TestMissingStaleAndIncompletePartitionsFailClosed()
         group, membership, mapA, 995, EncounterMapActivityState::Active,
         { MakeCreature(1101, 14507, mapA) });
     inputA.epoch.value = 1;
+    inputA.instanceSources = MakeInstanceSources();
     ApplyEncounterMapPartitionObservation(sourceA, inputA);
 
     EncounterObservationCursor cursor;
@@ -412,6 +413,10 @@ void TestMissingStaleAndIncompletePartitionsFailClosed()
     Check(frame.subjects.size() == 1 &&
           !CanTreatMissingAsAbsent(frame.completeness),
           "known subjects survive Partial but absence cannot be inferred");
+    Check(frame.instanceSourcePartitions.size() == 1 &&
+          frame.instanceSourcePartitions.front().partition == mapA &&
+          frame.instanceSourcePartitions.front().snapshot.sourceSetId == 309,
+          "only the fresh Map contributes its current instance-source roster");
     Check((frame.issues & EncounterObservationIssueMask(
               EncounterObservationIssue::MissingPartition)) != 0,
           "missing partition is explicitly reported");
@@ -429,6 +434,9 @@ void TestMissingStaleAndIncompletePartitionsFailClosed()
           (frame.issues & EncounterObservationIssueMask(
               EncounterObservationIssue::StalePartition)) != 0,
           "stale Map source cannot contribute to a current encounter frame");
+    Check(frame.instanceSourcePartitions.size() == 1 &&
+          frame.instanceSourcePartitions.front().partition == mapA,
+          "stale Map source roster is not copied into the Group frame");
 
     EncounterMapPartitionCursor partialB;
     EncounterMapPartitionObservation partialInput = MakeMapObservation(

@@ -348,7 +348,8 @@ inline EncounterObservationReductionResult ReduceEncounterObservation(
             });
 
         for (auto const& duplicate : duplicateSubjects)
-            subjectsByGuid.erase(duplicate.first);        reduced.subjects.reserve(subjectsByGuid.size());
+            subjectsByGuid.erase(duplicate.first);
+        reduced.subjects.reserve(subjectsByGuid.size());
         for (auto const& subject : subjectsByGuid)
             reduced.subjects.push_back(subject.second);
     }

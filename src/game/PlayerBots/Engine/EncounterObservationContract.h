@@ -271,7 +271,8 @@ inline EncounterObservationValidationResult ValidateEncounterObservationFrame(
             return EncounterObservationValidationResult::MissingInstanceSourcePartition;
     }
 
-    for (std::size_t i = 0; i < frame.subjects.size(); ++i)    {
+    for (std::size_t i = 0; i < frame.subjects.size(); ++i)
+    {
         EncounterSubjectObservation const& subject = frame.subjects[i];
         if (!IsValidEncounterSubjectObservation(subject))
             return EncounterObservationValidationResult::InvalidSubject;

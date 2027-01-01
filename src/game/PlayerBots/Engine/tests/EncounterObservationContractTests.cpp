@@ -186,6 +186,12 @@ void TestInstanceSourcePartitionContract()
               EncounterObservationValidationResult::AcceptedComplete,
           "Partial script roster does not downgrade complete subject census");
 
+    frame.instanceSourcePartitions.clear();
+    Check(ValidateEncounterObservationFrame(frame, frame.group, frame.membership, 1010, 100) ==
+              EncounterObservationValidationResult::MissingInstanceSourcePartition,
+          "usable Map partition cannot silently omit even an Unknown source snapshot");
+    frame.instanceSourcePartitions.push_back(first);
+
     EncounterObservationInstanceSourcePartition duplicate = first;
     frame.instanceSourcePartitions.push_back(duplicate);
     Check(ValidateEncounterObservationFrame(frame, frame.group, frame.membership, 1010, 100) ==

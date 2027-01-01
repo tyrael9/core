@@ -174,10 +174,9 @@ inline EncounterObservationReductionResult ReduceEncounterObservation(
         stamp.completeness = match->completeness;
         std::uint32_t sourceAgeMs = 0;
         bool const sourceFresh = match->initialized &&
-            match->hasCompleteObservation &&
+            match->group == groupObservation.group &&
             match->membership == groupObservation.membership &&
-            match->completeness == ObservationCompleteness::Complete &&
-            IsValidEncounterMapActivityState(match->activity) &&
+            match->partition == expected.partition &&
             EncounterObservationSampleAge(
                 nowMs, match->sampledAtMs, maxAgeMs, sourceAgeMs);
         stamp.fresh = sourceFresh;
@@ -186,6 +185,16 @@ inline EncounterObservationReductionResult ReduceEncounterObservation(
             complete = false;
             reduced.issues |= EncounterObservationIssueMask(
                 EncounterObservationIssue::StalePartition);
+            reduced.partitions.push_back(stamp);
+            continue;
+        }
+        if (!match->hasCompleteObservation ||
+            match->completeness != ObservationCompleteness::Complete ||
+            !IsValidEncounterMapActivityState(match->activity))
+        {
+            complete = false;
+            reduced.issues |= EncounterObservationIssueMask(
+                EncounterObservationIssue::IncompletePartition);
             reduced.partitions.push_back(stamp);
             continue;
         }

@@ -31,6 +31,7 @@ c++ -std=c++14 -Wall -Wextra -pedantic -pthread \
     "$ROOT/src/game/PlayerBots/Engine/GroupRaidOwnerReceiptEngine.cpp" \
     "$ROOT/src/game/PlayerBots/Engine/GroupRaidWorldCoordinator.cpp" \
     "$ROOT/src/game/PlayerBots/Engine/GroupRaidObservationStore.cpp" \
+    "$ROOT/src/game/PlayerBots/Engine/EncounterObservationStore.cpp" \
     "$ROOT/src/game/PlayerBots/Engine/ObservedDamageNotification.cpp" \
     "$ROOT/src/game/PlayerBots/Engine/ShadowStrategies.cpp" \
     "$ROOT/src/game/PlayerBots/Engine/tests/PartyBotEngineTests.cpp" \

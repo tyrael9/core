@@ -32,6 +32,7 @@
 #include "PlayerBots/Engine/StopFollowingAction.h"
 #include "PlayerBots/Engine/AttackTargetAction.h"
 #include "PlayerBots/Engine/DpsAssistTrigger.h"
+#include "PlayerBots/Engine/ProductionStrategies.h"
 #include "PlayerBots/Engine/TankThreatTrigger.h"
 #include "PlayerBots/Engine/TankAggroRecoveryTrigger.h"
 #include "PlayerBots/Engine/TankTauntAction.h"
@@ -36947,16 +36948,10 @@ bool RunEngineCoreDpsAssistSmokeTest(Map& map)
     };
 
     PartyBotEngine engine;
-    std::shared_ptr<SelectHostileTargetAction> selectAction(
-        new SelectHostileTargetAction());
-    std::shared_ptr<AttackTargetAction> attackAction(
-        new AttackTargetAction());
-    bool const selectRegistered = engine.RegisterAction(selectAction);
-    bool const attackRegistered = engine.RegisterAction(attackAction);
-
-    std::shared_ptr<Strategy> strategy(new Strategy("dps_assist"));
-    strategy->AddTrigger(std::make_shared<DpsAssistTrigger>());
-    engine.AddStrategy(strategy);
+    bool const productionRegistryRegistered =
+        RegisterInitialNewEngineStrategies(engine);
+    bool const selectRegistered = productionRegistryRegistered;
+    bool const attackRegistered = productionRegistryRegistered;
 
     PartySnapshot firstSnapshot = makeSnapshot(0xF460u);
     PartyCoordinator firstCoordinator;
@@ -37069,8 +37064,8 @@ bool RunEngineCoreDpsAssistSmokeTest(Map& map)
         targetPrioritiesCorrect && mainTankTargetSelected &&
         attackSelectedOnFreshSnapshot && attackStarted && cleaned;
     sLog.Out(LOG_BASIC, passed ? LOG_LVL_MINIMAL : LOG_LVL_ERROR,
-        "[PartyBotSimulator] DpsAssistTargetPolicy: registered=%u actionsRegistered=%u groupReady=%u mainTankTargetStarted=%u targetPrioritiesCorrect=%u mainTankSelected=%u ccExcluded=%u stagedAttackSelected=%u attackStarted=%u statePreserved=%u cleanup=%u.",
-        (selectRegistered && attackRegistered) ? 1u : 0u,
+        "[PartyBotSimulator] DpsAssistTargetPolicy: productionRegistry=%u selectAndAttackActionsRegistered=%u groupReady=%u mainTankTargetStarted=%u targetPrioritiesCorrect=%u mainTankSelected=%u ccExcluded=%u stagedAttackSelected=%u attackStarted=%u statePreserved=%u cleanup=%u.",
+        productionRegistryRegistered ? 1u : 0u,
         (selectRegistered && attackRegistered) ? 1u : 0u,
         mainTankAssigned ? 1u : 0u,
         mainTankTargetStarted ? 1u : 0u,
@@ -37083,7 +37078,7 @@ bool RunEngineCoreDpsAssistSmokeTest(Map& map)
         cleaned ? 1u : 0u);
     if (passed)
         sLog.Out(LOG_BASIC, LOG_LVL_MINIMAL,
-            "[PartyBotSimulator] PASS: DpsAssistTrigger selected the Main Tank's target ahead of a healer-peel candidate, excluded a crowd-control-protected hostile, and on a fresh snapshot dispatched the existing Core AttackTargetAction.");
+            "[PartyBotSimulator] PASS: RegisterInitialNewEngineStrategies registered the production DpsAssistTrigger and detached select/attack actions; the Engine selected the Main Tank target ahead of healer peel, excluded a crowd-controlled hostile, and dispatched Core AttackTargetAction only after a fresh selected-target snapshot.");
     return passed;
 }
 

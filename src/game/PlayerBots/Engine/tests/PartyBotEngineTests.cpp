@@ -47,6 +47,7 @@
 #include "ValueCache.h"
 #include "ShadowStrategies.h"
 #include "DpsAssistTrigger.h"
+#include "ProductionStrategies.h"
 #include "TankThreatTrigger.h"
 #include "TankAggroRecoveryTrigger.h"
 #include "TankTauntTrigger.h"
@@ -13527,6 +13528,95 @@ void TestDpsAssistPolicyComposition()
     assert(!trigger.IsActive(nonDpsContext));
 }
 
+
+void TestProductionStrategyRegistryIncludesDpsAssist()
+{
+    PartySnapshot snapshot;
+    snapshot.groupId = 900;
+    snapshot.mapId = 33;
+    snapshot.instanceId = 101;
+    snapshot.epoch = 9001;
+    snapshot.hostilesComplete = true;
+
+    PartyMemberSnapshot dpsBot, mainTank, healer;
+    ConfigureMember(dpsBot, 11, PartyRole::RangedDamage, 100, 100);
+    ConfigureMember(mainTank, 22, PartyRole::MainTank, 100, 100, true);
+    ConfigureMember(healer, 33, PartyRole::Healer, 100, 100);
+    snapshot.groupLeaderGuid = dpsBot.guid;
+    mainTank.victimGuid = 4002;
+    healer.victimGuid = 4001;
+    snapshot.members = {dpsBot, mainTank, healer};
+
+    HostileSnapshot healerPeel;
+    healerPeel.guid = 4001;
+    healerPeel.victimGuid = healer.guid;
+    healerPeel.alive = true;
+    HostileSnapshot mainTankTarget;
+    mainTankTarget.guid = 4002;
+    mainTankTarget.alive = true;
+    HostileSnapshot crowdControlTarget;
+    crowdControlTarget.guid = 4003;
+    crowdControlTarget.alive = true;
+    crowdControlTarget.crowdControlProtected = true;
+    snapshot.hostiles = {healerPeel, mainTankTarget, crowdControlTarget};
+
+    PartyCoordinator coordinator;
+    TestCoreAdapter runtime;
+    PartyBotEngine::PartyBotEngine engine;
+    assert(RegisterInitialNewEngineStrategies(engine));
+
+    DecisionContext selectContext(snapshot, snapshot.members[0], coordinator, 1000);
+    selectContext.coreActionRuntime = &runtime;
+    DecisionReport selectReport = engine.Evaluate(selectContext);
+    std::size_t mainTankSelectIndex = selectReport.candidates.size();
+    std::size_t healerPeelIndex = selectReport.candidates.size();
+    for (std::size_t i = 0; i < selectReport.candidates.size(); ++i)
+    {
+        CandidateEvaluation const& candidate = selectReport.candidates[i];
+        if (candidate.candidate.targetGuid == mainTankTarget.guid &&
+            candidate.candidate.actionName == "core_select_hostile_target")
+            mainTankSelectIndex = i;
+        if (candidate.candidate.targetGuid == healerPeel.guid &&
+            candidate.candidate.actionName == "core_select_hostile_target")
+            healerPeelIndex = i;
+        assert(candidate.candidate.targetGuid != crowdControlTarget.guid);
+    }
+    assert(mainTankSelectIndex < selectReport.candidates.size());
+    assert(healerPeelIndex < selectReport.candidates.size());
+    assert(selectReport.candidates[mainTankSelectIndex].candidate.strategyName ==
+           "new_engine_dps_assist");
+    assert(selectReport.candidates[mainTankSelectIndex].status ==
+           CandidateStatus::Selected);
+    assert(selectReport.candidates[healerPeelIndex].status ==
+           CandidateStatus::NotSelected);
+    assert(selectReport.selectedIndices.size() == 1);
+    assert(selectReport.selectedIndices[0] == mainTankSelectIndex);
+
+    PartySnapshot attackSnapshot = snapshot;
+    ++attackSnapshot.epoch;
+    attackSnapshot.members[0].selectionGuid = mainTankTarget.guid;
+    DecisionContext attackContext(
+        attackSnapshot, attackSnapshot.members[0], coordinator, 2500);
+    attackContext.coreActionRuntime = &runtime;
+    DecisionReport attackReport = engine.Evaluate(attackContext);
+    std::size_t mainTankAttackIndex = attackReport.candidates.size();
+    for (std::size_t i = 0; i < attackReport.candidates.size(); ++i)
+    {
+        CandidateEvaluation const& candidate = attackReport.candidates[i];
+        if (candidate.candidate.targetGuid == mainTankTarget.guid &&
+            candidate.candidate.actionName == "core_attack_target")
+            mainTankAttackIndex = i;
+        assert(candidate.candidate.targetGuid != crowdControlTarget.guid);
+    }
+    assert(mainTankAttackIndex < attackReport.candidates.size());
+    assert(attackReport.candidates[mainTankAttackIndex].candidate.strategyName ==
+           "new_engine_dps_assist");
+    assert(attackReport.candidates[mainTankAttackIndex].status ==
+           CandidateStatus::Selected);
+    assert(attackReport.selectedIndices.size() == 1);
+    assert(attackReport.selectedIndices[0] == mainTankAttackIndex);
+}
+
 ActionCandidate const* FindTankThreatCandidate(
     std::vector<ActionCandidate> const& candidates, Guid targetGuid)
 {
@@ -18816,6 +18906,7 @@ int main() {
     TestTankPeelTargetShadowStrategy();
     TestDpsAssistTargetShadowStrategy();
     TestDpsAssistPolicyComposition();
+    TestProductionStrategyRegistryIncludesDpsAssist();
     TestTankThreatPolicyComposition();
     TestWarriorLastStandSnapshotPolicyAndCoreDispatchFailClosed();
     TestWarriorShieldBlockSnapshotPolicyAndCoreDispatchFailClosed();

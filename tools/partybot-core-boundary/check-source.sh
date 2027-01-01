@@ -10808,3 +10808,29 @@ if [[ -e "$ROOT/src/game/PlayerBots/Engine/ExecutionAuthority.h" ]] ||
     exit 1
 fi
 echo "[CoreBoundary] PASS: PartyBot runtime is Engine-only, has no Legacy/Shadow authority path, and defaults disabled."
+
+
+# §147: production registry ownership for the validated two-stage DPS assist.
+production_strategies_source="$ROOT/src/game/PlayerBots/Engine/ProductionStrategies.cpp"
+production_strategy_tests="$ROOT/src/game/PlayerBots/Engine/tests/PartyBotEngineTests.cpp"
+production_strategy_runner="$ROOT/src/game/PlayerBots/Engine/tests/run_tests.sh"
+dps_production_fixture="$(sed -n '/bool RunEngineCoreDpsAssistSmokeTest(Map& map)/,/bool RunEngineCoreDpsAssistGroupSnapshotSmokeTest(/p' "$core_combat_simulator_source")"
+if ! grep -Fq '#include "DpsAssistTrigger.h"' "$production_strategies_source" ||
+   ! grep -Fq '#include "SelectHostileTargetAction.h"' "$production_strategies_source" ||
+   ! grep -Fq '#include "AttackTargetAction.h"' "$production_strategies_source" ||
+   ! grep -Fq 'new SelectHostileTargetAction()' "$production_strategies_source" ||
+   ! grep -Fq 'new AttackTargetAction()' "$production_strategies_source" ||
+   ! grep -Fq 'new Strategy("new_engine_dps_assist")' "$production_strategies_source" ||
+   ! grep -Fq 'new DpsAssistTrigger()' "$production_strategies_source" ||
+   ! grep -Fq 'ProductionStrategies.cpp' "$production_strategy_runner" ||
+   ! grep -Fq '#include "ProductionStrategies.h"' "$production_strategy_tests" ||
+   ! grep -Fq 'void TestProductionStrategyRegistryIncludesDpsAssist()' "$production_strategy_tests" ||
+   ! grep -Fq 'TestProductionStrategyRegistryIncludesDpsAssist();' "$production_strategy_tests" ||
+   ! grep -Fq 'RegisterInitialNewEngineStrategies(engine)' <<<"$dps_production_fixture" ||
+   ! grep -Fq 'RegisterInitialNewEngineStrategies registered the production DpsAssistTrigger' "$core_combat_simulator_source" ||
+   ! grep -Fq 'RegisterInitialNewEngineStrategies registered the production DpsAssistTrigger' "$ROOT/tools/partybot-simulator/run-ci.sh" ||
+   ! grep -Fq 'PlayerBot.EngineEnabled = 0' "$partybot_config"; then
+    echo "::error::The production DPS assist registry must register the validated two-stage action path, pass the pure registry regression and Core-backed simulator fixture, and retain the default-off runtime switch."
+    exit 1
+fi
+echo "[CoreBoundary] PASS: production DPS assist is registered through NewEngine with select/fresh-snapshot attack, pure registry coverage, Core-backed fixture and default-off config."

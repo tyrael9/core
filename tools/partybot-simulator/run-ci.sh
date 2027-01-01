@@ -764,6 +764,11 @@ if ! grep -Fq "[PartyBotSimulator] PASS: F62c selected the Shadow-only Warrior T
     exit 1
 fi
 
+if ! grep -Fq "[PartyBotSimulator] PASS: RegisterInitialNewEngineStrategies registered the production DpsAssistTrigger and detached select/attack actions; the Engine selected the Main Tank target ahead of healer peel, excluded a crowd-controlled hostile, and dispatched Core AttackTargetAction only after a fresh selected-target snapshot." "$LOG_FILE"; then
+    echo "[PartyBotSimulator] Production DpsAssist registry/selection/attack PASS marker missing." | tee -a "$LOG_FILE"
+    exit 1
+fi
+
 dps_group_cc_line="$(grep -F '[PartyBotSimulator] DpsAssistGroupSnapshot:' "$LOG_FILE" | tail -n 1)"
 for expected in "ccSpellKnown=1" "ccTargetTypeValid=1" "ccTargetCreatureType=7" "ccTargetInRange=1" "ccCastResult=255" "ccCastAccepted=1" "ccAuraApplied=1" "ccThreatSeeded=1" "ccSnapshotCaptured=1" "ccSelectRaceCandidate=1" "ccSelectRaceRejected=1" "ccSelectRaceNoSideEffect=1" "ccFreshSnapshotExcluded=1" "ccAttackRaceCandidate=1" "ccAttackRaceRejected=1" "ccAttackRaceNoSideEffect=1" "staleMainTankAssistCandidate=1" "staleMainTankAssistRejected=1" "staleMainTankAssistNoSideEffect=1"; do
     if [[ "$dps_group_cc_line" != *"$expected"* ]]; then

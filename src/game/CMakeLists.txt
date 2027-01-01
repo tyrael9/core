@@ -210,6 +210,7 @@ set (game_SRCS
     PlayerBots/Engine/GroupRaidOwnerReceiptEngine.cpp
     PlayerBots/Engine/GroupRaidWorldCoordinator.cpp
     PlayerBots/Engine/GroupRaidObservationStore.cpp
+    PlayerBots/Engine/EncounterObservationStore.cpp
     PlayerBots/Engine/ObservedDamageNotification.cpp
     PlayerBots/Engine/ProductionStrategies.cpp
     PlayerBots/PartySnapshotBuilder.cpp

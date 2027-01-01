@@ -86,6 +86,18 @@ inline EncounterObservationReductionResult ReduceEncounterObservation(
     if (sourcePartitions.size() > MaxEncounterObservationPartitions ||
         groupObservation.partitions.size() > MaxEncounterObservationPartitions)
         return EncounterObservationReductionResult::TooManyPartitions;
+
+    for (std::size_t i = 0; i < groupObservation.partitions.size(); ++i)
+    {
+        GroupRaidObservationPartition const& expected =
+            groupObservation.partitions[i];
+        if (!expected.partition.IsValid() || !expected.epoch.IsValid())
+            return EncounterObservationReductionResult::InvalidGroupObservation;
+        for (std::size_t j = 0; j < i; ++j)
+            if (groupObservation.partitions[j].partition ==
+                expected.partition)
+                return EncounterObservationReductionResult::InvalidGroupObservation;
+    }
     if (publicationCursor.initialized &&
         (publicationCursor.group != groupObservation.group ||
          publicationCursor.encounter != session.identity))

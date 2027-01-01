@@ -14861,7 +14861,7 @@ bool RunEngineCoreRealGroupThreatSnapshotSmokeTest(
 
     if (instanceTransferTracePassed)
         sLog.Out(LOG_BASIC, LOG_LVL_MINIMAL,
-                 "[PartyBotSimulator] PASS: a real five-Player Group left the source Map, closed its last-PartyBot encounter exactly once, reacquired a distinct destination-map coordinator through PartyBotAI::UpdatePartyBotEngineShadow, started a new encounter from the destination roster, then closed it, removed its temporary GroupBind and restored every Player to the source instance.");
+                 "[PartyBotSimulator] PASS: a real five-Player Group left the source Map, closed its last-PartyBot encounter exactly once, reacquired a distinct destination-map coordinator through PartyBotAI::UpdatePartyBotEngine, started a new encounter from the destination roster, then closed it, removed its temporary GroupBind and restored every Player to the source instance.");
 
     // F17: exercise the Engine's sampled trigger observations and their
     // encounter-correlated log format with the real strategy registry.
@@ -52752,7 +52752,7 @@ bool RunGroupRaidPhase2cScaleSmokeTest(uint32 preferredMapId,
 
                                 // A freshly attached PartyBotAI has no
                                 // Map-local coordinator until its first UpdateAI
-                                // enters UpdatePartyBotEngineShadow. Invalidate
+                                // enters UpdatePartyBotEngine. Invalidate
                                 // only an existing shard; do not make an
                                 // initialized coordinator a precondition for
                                 // the first addressed tick.

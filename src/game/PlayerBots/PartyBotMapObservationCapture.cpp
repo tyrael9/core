@@ -44,7 +44,7 @@ void CaptureEncounterCreature(
         return;
     }
 
-    Guid const guid = creature->GetObjectGuid().GetRawValue();
+    PartyBotEngine::Guid const guid = creature->GetObjectGuid().GetRawValue();
     if (!guid)
     {
         sourceComplete = false;
@@ -86,7 +86,7 @@ void CaptureEncounterCreature(
     Unit* const victim = creature->GetVictim();
     if (victim)
     {
-        Guid const victimGuid = victim->GetObjectGuid().GetRawValue();
+        PartyBotEngine::Guid const victimGuid = victim->GetObjectGuid().GetRawValue();
         if (victimGuid)
         {
             subject.victim.state = EncounterGuidFactState::Present;

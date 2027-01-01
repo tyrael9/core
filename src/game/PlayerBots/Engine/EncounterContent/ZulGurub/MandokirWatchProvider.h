@@ -243,17 +243,18 @@ public:
                 continue;
             }
 
-            HardActionConstraint noAttackOrCast;
-            noAttackOrCast.actorGuid = state.actorGuid;
-            noAttackOrCast.referenceGuid = state.bossGuid;
-            noAttackOrCast.encounterId = encounterId;
-            noAttackOrCast.observedAtMs = state.observedAtMs;
-            noAttackOrCast.lifetimeMs = state.lifetimeMs;
-            noAttackOrCast.kind = HardActionConstraintKind::NoAutoAttack;
-            constraints.constraints.push_back(noAttackOrCast);
-
             if (state.bossGuid)
             {
+                HardActionConstraint noAutoAttackAgainstBoss;
+                noAutoAttackAgainstBoss.actorGuid = state.actorGuid;
+                noAutoAttackAgainstBoss.referenceGuid = state.bossGuid;
+                noAutoAttackAgainstBoss.encounterId = encounterId;
+                noAutoAttackAgainstBoss.observedAtMs = state.observedAtMs;
+                noAutoAttackAgainstBoss.lifetimeMs = state.lifetimeMs;
+                noAutoAttackAgainstBoss.kind =
+                    HardActionConstraintKind::NoAutoAttackAgainst;
+                constraints.constraints.push_back(noAutoAttackAgainstBoss);
+
                 // Predicted impact for the Bot's next action, never hidden
                 // current ThreatManager state or a script-captured baseline.
                 HardActionConstraint noThreatIncrease;
@@ -266,6 +267,8 @@ public:
                     HardActionConstraintKind::NoThreatIncreaseAgainst;
                 constraints.constraints.push_back(noThreatIncrease);
             }
+            else
+                AddUnique(incompleteActors, state.actorGuid);
 
             HardActionConstraint movement;
             movement.actorGuid = state.actorGuid;

@@ -745,7 +745,7 @@ void TestMandokirWatchBuildsScopedConstraintsAndTracksFearReanchor()
     assert(FindConstraint(initialSet, watchedHumanGuid,
                           HardActionConstraintKind::NoMovement));
     assert(FindConstraint(initialSet, watchedHumanGuid,
-                          HardActionConstraintKind::NoAutoAttack));
+                          HardActionConstraintKind::NoAutoAttackAgainst));
     assert(FindConstraint(initialSet, watchedHumanGuid,
                           HardActionConstraintKind::NoThreatIncreaseAgainst));
 
@@ -772,9 +772,24 @@ void TestMandokirWatchBuildsScopedConstraintsAndTracksFearReanchor()
     ActionCandidate attack = Candidate("arbitrary_attack_action", 20.0f,
                                        ActionChannel::Targeting);
     attack.capabilities = ActionCapabilityAutoAttack;
+    attack.targetGuid = 9000u;
     assert(EvaluateHardActionConstraints(
         initialSet, initialSet.snapshotEpoch, encounterId,
         watchedHumanGuid, attack, noThreat, 1000u) ==
+        HardActionConstraintResult::AutoAttackForbidden);
+
+    ActionCandidate attackOtherAdd = attack;
+    attackOtherAdd.targetGuid = 9001u;
+    assert(EvaluateHardActionConstraints(
+        initialSet, initialSet.snapshotEpoch, encounterId,
+        watchedHumanGuid, attackOtherAdd, noThreat, 1000u) ==
+        HardActionConstraintResult::Allowed);
+
+    ActionCandidate attackUnknownTarget = attack;
+    attackUnknownTarget.targetGuid = 0;
+    assert(EvaluateHardActionConstraints(
+        initialSet, initialSet.snapshotEpoch, encounterId,
+        watchedHumanGuid, attackUnknownTarget, noThreat, 1000u) ==
         HardActionConstraintResult::AutoAttackForbidden);
 
     // Diagnostic names do not grant semantics; typed capabilities do.

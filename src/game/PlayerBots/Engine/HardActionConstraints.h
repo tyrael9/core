@@ -24,7 +24,7 @@ enum class HardActionConstraintKind : std::uint8_t
     StayWithinRadius2D = 0,
     NoThreatIncreaseAgainst,
     NoMovement,
-    NoAutoAttack
+    NoAutoAttackAgainst
 };
 static_assert(static_cast<std::uint8_t>(HardActionConstraintKind::NoThreatIncreaseAgainst) == 1u,
               "existing hard-action constraint kinds must retain their ordinals");
@@ -67,9 +67,9 @@ struct HardActionConstraint
             case HardActionConstraintKind::NoMovement:
                 return !referenceGuid && anchorX == 0.0f &&
                     anchorY == 0.0f && radiusYards == 0.0f;
-            case HardActionConstraintKind::NoAutoAttack:
-                return anchorX == 0.0f && anchorY == 0.0f &&
-                    radiusYards == 0.0f;
+            case HardActionConstraintKind::NoAutoAttackAgainst:
+                return referenceGuid && anchorX == 0.0f &&
+                    anchorY == 0.0f && radiusYards == 0.0f;
         }
         return false;
     }
@@ -223,13 +223,14 @@ inline HardActionConstraintResult EvaluateHardActionConstraints(
             continue;
         }
 
-        if (constraint.kind == HardActionConstraintKind::NoAutoAttack)
+        if (constraint.kind == HardActionConstraintKind::NoAutoAttackAgainst)
         {
-            // Watch prohibits attacking. Non-threatening casts remain possible;
-            // the separate NoThreatIncreaseAgainst constraint checks their
-            // prospective same-epoch ThreatImpact estimate.
+            // The watched Player may still attack unrelated adds. Unknown
+            // auto-attack targets fail closed because they may be Mandokir.
             if (HasActionCapability(candidate.capabilities,
-                                    ActionCapabilityAutoAttack))
+                                    ActionCapabilityAutoAttack) &&
+                (!candidate.targetGuid ||
+                 candidate.targetGuid == constraint.referenceGuid))
                 return HardActionConstraintResult::AutoAttackForbidden;
             continue;
         }

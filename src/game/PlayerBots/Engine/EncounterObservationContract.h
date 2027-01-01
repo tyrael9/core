@@ -1,0 +1,240 @@
+#ifndef MANGOS_PARTYBOT_ENCOUNTER_OBSERVATION_CONTRACT_H
+#define MANGOS_PARTYBOT_ENCOUNTER_OBSERVATION_CONTRACT_H
+
+#include "EncounterObservationTypes.h"
+
+#include <cmath>
+#include <cstddef>
+#include <cstdint>
+#include <vector>
+
+namespace PartyBotEngine {
+namespace GroupRaid {
+
+enum class EncounterObservationValidationResult : std::uint8_t
+{
+    AcceptedComplete,
+    AcceptedPartial,
+    AcceptedUnknown,
+    InvalidIdentity,
+    WrongGroup,
+    StaleMembership,
+    InvalidEpoch,
+    InvalidCompleteness,
+    InvalidLifecycle,
+    InvalidPhase,
+    FutureSample,
+    StaleSample,
+    TooManyPartitions,
+    MissingPartition,
+    InvalidPartition,
+    DuplicatePartition,
+    IncompletePartition,
+    TooManySubjects,
+    InvalidSubject,
+    DuplicateSubject,
+    SubjectPartitionMissing
+};
+
+inline bool IsAcceptedEncounterObservation(
+    EncounterObservationValidationResult result)
+{
+    return result == EncounterObservationValidationResult::AcceptedComplete ||
+        result == EncounterObservationValidationResult::AcceptedPartial ||
+        result == EncounterObservationValidationResult::AcceptedUnknown;
+}
+
+inline bool SameEncounterPartitionIdentity(
+    MapPartitionIdentity const& left, MapPartitionIdentity const& right)
+{
+    return left.mapId == right.mapId &&
+        left.instanceId == right.instanceId &&
+        left.lifetimeGeneration == right.lifetimeGeneration;
+}
+
+inline bool HasEncounterObservationPartition(
+    std::vector<EncounterObservationPartition> const& partitions,
+    MapPartitionIdentity const& identity)
+{
+    for (EncounterObservationPartition const& partition : partitions)
+        if (SameEncounterPartitionIdentity(partition.identity, identity))
+            return true;
+    return false;
+}
+
+inline bool IsValidEncounterSubjectObservation(
+    EncounterSubjectObservation const& subject)
+{
+    if (subject.guid == 0 || subject.entry == 0 ||
+        !IsValidEncounterSubjectKind(subject.kind) ||
+        !subject.sourcePartition.IsValid() ||
+        (subject.validFields & ~EncounterSubjectKnownFields) != 0 ||
+        !IsValidEncounterFactState(subject.alive))
+        return false;
+
+    if (subject.validFields & EncounterSubjectHasPosition)
+    {
+        if (!std::isfinite(subject.position.x) ||
+            !std::isfinite(subject.position.y) ||
+            !std::isfinite(subject.position.z) ||
+            !std::isfinite(subject.position.orientation))
+            return false;
+    }
+
+    if (subject.validFields & EncounterSubjectHasHealth)
+    {
+        if (subject.kind != EncounterSubjectKind::Creature ||
+            subject.maxHealth == 0 || subject.health > subject.maxHealth)
+            return false;
+    }
+    else if (subject.health != 0 || subject.maxHealth != 0)
+        return false;
+
+    if (subject.validFields & EncounterSubjectHasVictim)
+    {
+        if (!subject.victim.IsValid() ||
+            subject.victim.state == EncounterGuidFactState::Unknown)
+            return false;
+    }
+    else if (!subject.victim.IsValid() ||
+             subject.victim.state != EncounterGuidFactState::Unknown)
+        return false;
+
+    if (subject.validFields & EncounterSubjectHasCast)
+    {
+        if (!IsValidEncounterFactState(subject.hasCast) ||
+            subject.hasCast == EncounterFactState::Unknown)
+            return false;
+        if (subject.hasCast == EncounterFactState::True)
+        {
+            if (!subject.cast.IsValid())
+                return false;
+        }
+        else if (!subject.cast.IsEmpty())
+            return false;
+    }
+    else if (subject.hasCast != EncounterFactState::Unknown ||
+             !subject.cast.IsEmpty())
+        return false;
+
+    if (subject.validFields & EncounterSubjectHasAuras)
+    {
+        if (subject.auras.size() > MaxEncounterObservationAurasPerSubject)
+            return false;
+        for (std::size_t i = 0; i < subject.auras.size(); ++i)
+        {
+            EncounterAuraObservation const& aura = subject.auras[i];
+            if (!aura.IsValidFor(subject.guid))
+                return false;
+            for (std::size_t j = 0; j < i; ++j)
+                if (subject.auras[j].spellId == aura.spellId &&
+                    subject.auras[j].casterGuid == aura.casterGuid)
+                    return false;
+        }
+    }
+    else if (!subject.auras.empty())
+        return false;
+
+    if (subject.validFields & EncounterSubjectHasInteraction)
+    {
+        if (subject.kind != EncounterSubjectKind::GameObject ||
+            !IsValidEncounterFactState(subject.interactionAvailable) ||
+            subject.interactionAvailable == EncounterFactState::Unknown)
+            return false;
+    }
+    else if (subject.interactionAvailable != EncounterFactState::Unknown)
+        return false;
+
+    return true;
+}
+
+// Validates only detached values. It never resolves a Core object and never
+// upgrades Unknown/Partial evidence to Complete. Unknown and stale observations
+// remain explicit so callers can fail closed instead of inferring absence.
+inline EncounterObservationValidationResult ValidateEncounterObservationFrame(
+    EncounterObservationFrame const& frame,
+    GroupIdentity const& expectedGroup,
+    MembershipGeneration expectedMembership,
+    std::uint32_t nowMs,
+    std::uint32_t maxAgeMs)
+{
+    if (!expectedGroup.IsValid() || !expectedMembership.IsValid() ||
+        !frame.group.IsValid() || !frame.membership.IsValid() ||
+        !frame.encounter.IsValid())
+        return EncounterObservationValidationResult::InvalidIdentity;
+    if (frame.group != expectedGroup || frame.encounter.group != frame.group)
+        return EncounterObservationValidationResult::WrongGroup;
+    if (frame.membership != expectedMembership)
+        return EncounterObservationValidationResult::StaleMembership;
+    if (!frame.epoch.IsValid())
+        return EncounterObservationValidationResult::InvalidEpoch;
+    if (!IsValidObservationCompleteness(frame.completeness))
+        return EncounterObservationValidationResult::InvalidCompleteness;
+    if (!IsValidEncounterLifecycleState(frame.lifecycle))
+        return EncounterObservationValidationResult::InvalidLifecycle;
+    if ((frame.phaseKnown && frame.phaseId == 0) ||
+        (!frame.phaseKnown && frame.phaseId != 0))
+        return EncounterObservationValidationResult::InvalidPhase;
+
+    if (!ObservationSampleIsNotOlder(nowMs, frame.sampledAtMs))
+        return EncounterObservationValidationResult::FutureSample;
+    if (static_cast<std::uint32_t>(nowMs - frame.sampledAtMs) > maxAgeMs)
+        return EncounterObservationValidationResult::StaleSample;
+
+    if (frame.partitions.size() > MaxGroupRaidPartitions)
+        return EncounterObservationValidationResult::TooManyPartitions;
+    if (frame.completeness == ObservationCompleteness::Complete &&
+        frame.partitions.empty())
+        return EncounterObservationValidationResult::MissingPartition;
+    if (frame.subjects.size() > MaxEncounterObservationSubjects)
+        return EncounterObservationValidationResult::TooManySubjects;
+
+    for (std::size_t i = 0; i < frame.partitions.size(); ++i)
+    {
+        EncounterObservationPartition const& partition = frame.partitions[i];
+        if (!partition.IsValid() ||
+            !ObservationSampleIsNotOlder(frame.sampledAtMs,
+                                         partition.sampledAtMs) ||
+            !ObservationSampleIsNotOlder(nowMs, partition.sampledAtMs))
+            return EncounterObservationValidationResult::InvalidPartition;
+        if (static_cast<std::uint32_t>(nowMs - partition.sampledAtMs) >
+            maxAgeMs)
+            return EncounterObservationValidationResult::StaleSample;
+        if (frame.completeness == ObservationCompleteness::Complete &&
+            partition.completeness != ObservationCompleteness::Complete)
+            return EncounterObservationValidationResult::IncompletePartition;
+        for (std::size_t j = 0; j < i; ++j)
+            if (SameEncounterPartitionIdentity(
+                    frame.partitions[j].identity, partition.identity))
+                return EncounterObservationValidationResult::DuplicatePartition;
+    }
+
+    for (std::size_t i = 0; i < frame.subjects.size(); ++i)
+    {
+        EncounterSubjectObservation const& subject = frame.subjects[i];
+        if (!IsValidEncounterSubjectObservation(subject))
+            return EncounterObservationValidationResult::InvalidSubject;
+        if (!HasEncounterObservationPartition(
+                frame.partitions, subject.sourcePartition))
+            return EncounterObservationValidationResult::SubjectPartitionMissing;
+        for (std::size_t j = 0; j < i; ++j)
+            if (frame.subjects[j].guid == subject.guid)
+                return EncounterObservationValidationResult::DuplicateSubject;
+    }
+
+    switch (frame.completeness)
+    {
+        case ObservationCompleteness::Complete:
+            return EncounterObservationValidationResult::AcceptedComplete;
+        case ObservationCompleteness::Partial:
+            return EncounterObservationValidationResult::AcceptedPartial;
+        case ObservationCompleteness::Unknown:
+            return EncounterObservationValidationResult::AcceptedUnknown;
+    }
+    return EncounterObservationValidationResult::InvalidCompleteness;
+}
+
+} // namespace GroupRaid
+} // namespace PartyBotEngine
+
+#endif

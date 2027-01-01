@@ -189,8 +189,7 @@ inline EncounterObservationReductionResult ReduceEncounterObservation(
             continue;
         }
         bool const sourceComplete = match->hasCompleteObservation &&
-            match->completeness == ObservationCompleteness::Complete &&
-            match->activity != EncounterMapActivityState::Unknown;
+            match->completeness == ObservationCompleteness::Complete;
         if (!sourceComplete)
         {
             complete = false;
@@ -198,14 +197,9 @@ inline EncounterObservationReductionResult ReduceEncounterObservation(
                 EncounterObservationIssue::IncompletePartition);
         }
 
-        // A fresh Partial source may contribute positive facts captured in
-        // this exact epoch. It can never prove that missing subjects are absent.
-        if (!IsValidEncounterMapActivityState(match->activity))
-        {
-            complete = false;
-            reduced.issues |= EncounterObservationIssueMask(
-                EncounterObservationIssue::IncompletePartition);
-        }
+        // Activity knowledge is deliberately orthogonal to subject-set
+        // completeness. Unknown activity cannot end an encounter, but it does
+        // not invalidate a source that otherwise proves a complete census.
         stamp.usable = true;
         reduced.partitions.push_back(stamp);
         if (sourceAgeMs > oldestAgeMs)

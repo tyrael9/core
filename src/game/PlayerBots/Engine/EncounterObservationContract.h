@@ -181,7 +181,7 @@ inline EncounterObservationValidationResult ValidateEncounterObservationFrame(
     if (static_cast<std::uint32_t>(nowMs - frame.sampledAtMs) > maxAgeMs)
         return EncounterObservationValidationResult::StaleSample;
 
-    if (frame.partitions.size() > MaxGroupRaidPartitions)
+    if (frame.partitions.size() > MaxEncounterObservationPartitions)
         return EncounterObservationValidationResult::TooManyPartitions;
     if (frame.completeness == ObservationCompleteness::Complete &&
         frame.partitions.empty())

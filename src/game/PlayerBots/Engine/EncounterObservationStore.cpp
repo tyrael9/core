@@ -318,6 +318,23 @@ EncounterMapActivityState EvaluateGroupEncounterActivity(
             allInactive = false;
     }
 
+    // A source present in the encounter registry but absent from the
+    // authoritative Group/Raid partition set signals a topology mismatch.
+    // It must never be mistaken for proof that every Map is inactive.
+    for (EncounterMapPartitionCursor const& source : sources)
+    {
+        bool expected = false;
+        for (GroupRaidObservationPartition const& partition :
+             groupObservation.partitions)
+            if (source.partition == partition.partition)
+            {
+                expected = true;
+                break;
+            }
+        if (!expected)
+            allInactive = false;
+    }
+
     if (anyActive)
         return EncounterMapActivityState::Active;
     if (allInactive)

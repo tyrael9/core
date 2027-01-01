@@ -212,7 +212,6 @@ set (game_SRCS
     PlayerBots/Engine/GroupRaidObservationStore.cpp
     PlayerBots/Engine/ObservedDamageNotification.cpp
     PlayerBots/Engine/ProductionStrategies.cpp
-    PlayerBots/Engine/ShadowStrategies.cpp
     PlayerBots/PartySnapshotBuilder.cpp
     PlayerBots/CombatBotBaseAI.cpp
     PlayerBots/BattleBotAI.cpp
@@ -676,6 +675,7 @@ if(BUILD_PARTYBOT_CORE_SIMULATOR)
 
   add_library(partybot_simulator STATIC
     PlayerBots/Engine/CoreCombatSimulator.cpp
+    PlayerBots/Engine/ShadowStrategies.cpp
     PlayerBots/Engine/AuraScriptProcSimulator.cpp
     PlayerBots/Engine/NaturalMeleeDamageSimulator.cpp
     PlayerBots/Engine/NaturalSpellDamageSimulator.cpp
@@ -689,7 +689,7 @@ if(BUILD_PARTYBOT_CORE_SIMULATOR)
   endif()
   target_link_libraries(partybot_simulator PUBLIC game)
   source_group("PartyBot Simulator"
-    REGULAR_EXPRESSION "PlayerBots/Engine/(CoreCombatSimulator|AuraScriptProcSimulator|NaturalMeleeDamageSimulator|NaturalSpellDamageSimulator|NaturalPeriodicDamageSimulator|ScriptMgrSimulatorAccess)\\.cpp"
+    REGULAR_EXPRESSION "PlayerBots/Engine/(CoreCombatSimulator|ShadowStrategies|AuraScriptProcSimulator|NaturalMeleeDamageSimulator|NaturalSpellDamageSimulator|NaturalPeriodicDamageSimulator|ScriptMgrSimulatorAccess)\\.cpp"
   )
   set_target_properties(partybot_simulator PROPERTIES FOLDER "Test Hosts")
 endif()

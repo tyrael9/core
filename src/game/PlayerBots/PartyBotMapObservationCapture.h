@@ -2,6 +2,7 @@
 #define MANGOS_PARTYBOT_MAP_OBSERVATION_CAPTURE_H
 
 #include "Engine/GroupRaidObservationReducer.h"
+#include "Engine/EncounterObservationTypes.h"
 #include "Maps/MapRuntimeObserver.h"
 #include <cstdint>
 #include <vector>
@@ -16,6 +17,8 @@ struct MapMemberPartitionFrame
     PartyBotEngine::GroupRaid::MapPartitionIdentity partition;
     std::uint32_t sampledAtMs = 0;
     std::vector<PartyBotEngine::GroupRaid::MapMemberPartitionObservation> observations;
+    std::vector<PartyBotEngine::GroupRaid::EncounterMapPartitionObservation>
+        encounterObservations;
 };
 
 // Host-only Core sampling; the returned frame contains values only.

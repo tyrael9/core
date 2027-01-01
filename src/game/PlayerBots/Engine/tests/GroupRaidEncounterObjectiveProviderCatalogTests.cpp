@@ -109,6 +109,39 @@ EncounterObjectiveProviderResult EmitStaleObjective(
         output.front().sourceObservationEpoch.value++;
     return result;
 }
+
+EncounterObjectiveProviderResult EmitDuplicateLogicalObjective(
+    GroupRaidObservation const& group, EncounterObservationFrame const& encounter,
+    std::uint32_t nowMs, std::vector<EncounterObjectiveCandidate>& output)
+{
+    EncounterObjectiveProviderResult const result =
+        EmitOneObjective(group, encounter, nowMs, output);
+    if (!output.empty())
+        ++output.front().identity.generation;
+    return result;
+}
+
+EncounterObjectiveProviderResult EmitNoCandidates(
+    GroupRaidObservation const&, EncounterObservationFrame const&,
+    std::uint32_t, std::vector<EncounterObjectiveCandidate>&)
+{
+    return EncounterObjectiveProviderResult::NoCandidates;
+}
+
+EncounterObjectiveProviderResult EmitNoCandidatesWithOutput(
+    GroupRaidObservation const& group, EncounterObservationFrame const& encounter,
+    std::uint32_t nowMs, std::vector<EncounterObjectiveCandidate>& output)
+{
+    EmitOneObjective(group, encounter, nowMs, output);
+    return EncounterObjectiveProviderResult::NoCandidates;
+}
+
+EncounterObjectiveProviderResult EmitProducedWithoutOutput(
+    GroupRaidObservation const&, EncounterObservationFrame const&,
+    std::uint32_t, std::vector<EncounterObjectiveCandidate>&)
+{
+    return EncounterObjectiveProviderResult::Produced;
+}
 }
 
 void TestProviderCatalogBuildsExactGroupEncounterDefinitions()
@@ -163,11 +196,83 @@ void TestProviderCatalogNoProviderMeansNoObjectiveStrategy()
           "empty provider catalog does not invent a Boss objective or activate a strategy");
 }
 
+void TestProviderCatalogRejectsDuplicateLogicalObjectivesAcrossProviders()
+{
+    GroupRaidObservation group = MakeGroupObservation();
+    EncounterObservationFrame encounter = MakeEncounterObservation(group);
+    GroupRaidEncounterObjectiveProviderCatalog catalog;
+    Check(catalog.RegisterProvider(1u, EmitOneObjective),
+          "first objective provider registers");
+    Check(catalog.RegisterProvider(2u, EmitDuplicateLogicalObjective),
+          "second objective provider registers");
+
+    std::vector<EncounterObjectiveCandidate> objectives;
+    Check(catalog.BuildCandidates(group, encounter, 1200u, objectives) ==
+              EncounterObjectiveProviderResult::InvalidObservation &&
+              objectives.empty(),
+          "two providers cannot publish the same logical objective under different generations");
+}
+
+void TestProviderCatalogDoesNotPublishPartialOutputWhenLaterProviderFails()
+{
+    GroupRaidObservation group = MakeGroupObservation();
+    EncounterObservationFrame encounter = MakeEncounterObservation(group);
+    GroupRaidEncounterObjectiveProviderCatalog catalog;
+    Check(catalog.RegisterProvider(1u, EmitOneObjective),
+          "valid provider registers before failing provider");
+    Check(catalog.RegisterProvider(2u, EmitStaleObjective),
+          "stale provider registers after valid provider");
+
+    std::vector<EncounterObjectiveCandidate> objectives(1u);
+    Check(catalog.BuildCandidates(group, encounter, 1200u, objectives) ==
+              EncounterObjectiveProviderResult::InvalidObservation &&
+              objectives.empty(),
+          "later invalid provider output rejects the complete batch atomically");
+}
+
+void TestProviderCatalogHandlesNoCandidateAndMalformedProviderResults()
+{
+    GroupRaidObservation group = MakeGroupObservation();
+    EncounterObservationFrame encounter = MakeEncounterObservation(group);
+    std::vector<EncounterObjectiveCandidate> objectives;
+
+    GroupRaidEncounterObjectiveProviderCatalog validCatalog;
+    Check(validCatalog.RegisterProvider(1u, EmitOneObjective),
+          "candidate provider registers");
+    Check(validCatalog.RegisterProvider(2u, EmitNoCandidates),
+          "empty provider registers beside candidate provider");
+    Check(validCatalog.BuildCandidates(group, encounter, 1200u, objectives) ==
+              EncounterObjectiveProviderResult::Produced &&
+              objectives.size() == 1u,
+          "NoCandidates with an empty payload does not discard another provider's valid objective");
+
+    GroupRaidEncounterObjectiveProviderCatalog contradictoryCatalog;
+    Check(contradictoryCatalog.RegisterProvider(1u, EmitOneObjective),
+          "candidate provider registers before contradictory provider");
+    Check(contradictoryCatalog.RegisterProvider(2u, EmitNoCandidatesWithOutput),
+          "contradictory provider registers");
+    Check(contradictoryCatalog.BuildCandidates(group, encounter, 1200u, objectives) ==
+              EncounterObjectiveProviderResult::InvalidObservation &&
+              objectives.empty(),
+          "NoCandidates cannot carry objective output and partial results stay private");
+
+    GroupRaidEncounterObjectiveProviderCatalog emptyProducedCatalog;
+    Check(emptyProducedCatalog.RegisterProvider(1u, EmitProducedWithoutOutput),
+          "empty Produced provider registers");
+    Check(emptyProducedCatalog.BuildCandidates(group, encounter, 1200u, objectives) ==
+              EncounterObjectiveProviderResult::InvalidObservation &&
+              objectives.empty(),
+          "Produced requires a non-empty objective payload");
+}
+
 int main()
 {
     TestProviderCatalogBuildsExactGroupEncounterDefinitions();
     TestProviderCatalogRejectsStaleAndUnobservedProviderOutput();
     TestProviderCatalogNoProviderMeansNoObjectiveStrategy();
+    TestProviderCatalogRejectsDuplicateLogicalObjectivesAcrossProviders();
+    TestProviderCatalogDoesNotPublishPartialOutputWhenLaterProviderFails();
+    TestProviderCatalogHandlesNoCandidateAndMalformedProviderResults();
     if (failures) return EXIT_FAILURE;
     std::cout << "PASS: Group/Raid encounter objective provider catalog tests" << std::endl;
     return EXIT_SUCCESS;

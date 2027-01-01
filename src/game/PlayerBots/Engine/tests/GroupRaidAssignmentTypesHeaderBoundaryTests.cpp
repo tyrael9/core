@@ -10,3 +10,7 @@ static_assert(sizeof(AssignmentSlot) > 0 && sizeof(AssignmentCandidate) > 0 &&
 static_assert(std::is_same<decltype(AuthorizedAssignment::lifecycle),
                            AssignmentRecord>::value,
               "authorized rows must own the standalone assignment lifecycle record");
+
+static_assert(std::is_same<decltype(AssignmentRecord::objective),
+                           EncounterObjectiveIdentity>::value,
+              "the authoritative lifecycle row must retain the exact objective generation");

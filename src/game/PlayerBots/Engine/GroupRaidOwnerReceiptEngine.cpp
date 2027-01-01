@@ -17,9 +17,20 @@ bool IsCurrentOwnerAssignmentReceipt(
     GroupRaid::ObservationEpoch currentObservationEpoch)
 {
     GroupRaid::AssignmentRecord const& lifecycle = assignment.lifecycle;
+    bool const objectiveIdentityMatches = assignment.hasObjective
+        ? (lifecycle.hasObjective && assignment.slot.hasObjective &&
+           assignment.objective.IsValid() &&
+           lifecycle.objective == assignment.objective.identity &&
+           assignment.slot.objective == assignment.objective.identity &&
+           assignment.objective.subjectGuid == assignment.slot.subjectGuid)
+        : (!lifecycle.hasObjective && !assignment.slot.hasObjective &&
+           lifecycle.objective.IsEmpty() &&
+           assignment.objective.identity.IsEmpty() &&
+           assignment.slot.objective.IsEmpty());
     return expectedGroup.IsValid() && expectedMembership.IsValid() &&
         expectedOwnerGuid && expectedOwnerBinding.IsValid() &&
-        currentObservationEpoch.IsValid() && assignment.slot.subjectGuid &&
+        currentObservationEpoch.IsValid() && assignment.slot.IsValid() &&
+        objectiveIdentityMatches &&
         lifecycle.IsValid() && lifecycle.ownerGuid == expectedOwnerGuid &&
         lifecycle.group == expectedGroup &&
         lifecycle.membership == expectedMembership &&

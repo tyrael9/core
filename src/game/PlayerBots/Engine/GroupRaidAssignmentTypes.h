@@ -20,6 +20,21 @@ struct AssignmentSlot
     AssignmentResponsibility responsibility = AssignmentResponsibility::PrimaryTarget;
     Guid subjectGuid = 0;
     std::uint32_t discriminator = 0;
+    bool hasObjective = false;
+    EncounterObjectiveIdentity objective;
+
+    bool IsValid() const
+    {
+        if (!subjectGuid ||
+            static_cast<std::uint8_t>(responsibility) >
+                static_cast<std::uint8_t>(AssignmentResponsibility::WorldInteraction))
+            return false;
+        if (!hasObjective)
+            return objective.IsEmpty();
+        return objective.IsValid() &&
+            (responsibility == AssignmentResponsibility::EncounterMechanic ||
+             responsibility == AssignmentResponsibility::WorldInteraction);
+    }
 };
 
 inline bool operator<(AssignmentSlot const& a, AssignmentSlot const& b)
@@ -29,7 +44,25 @@ inline bool operator<(AssignmentSlot const& a, AssignmentSlot const& b)
             static_cast<std::uint8_t>(b.responsibility);
     if (a.subjectGuid != b.subjectGuid)
         return a.subjectGuid < b.subjectGuid;
+    if (a.hasObjective != b.hasObjective)
+        return a.hasObjective < b.hasObjective;
+    if (a.hasObjective && a.objective != b.objective)
+        return a.objective < b.objective;
     return a.discriminator < b.discriminator;
+}
+
+inline bool operator==(AssignmentSlot const& a, AssignmentSlot const& b)
+{
+    return a.responsibility == b.responsibility &&
+        a.subjectGuid == b.subjectGuid &&
+        a.discriminator == b.discriminator &&
+        a.hasObjective == b.hasObjective &&
+        (a.hasObjective ? a.objective == b.objective :
+                          a.objective.IsEmpty() && b.objective.IsEmpty());
+}
+inline bool operator!=(AssignmentSlot const& a, AssignmentSlot const& b)
+{
+    return !(a == b);
 }
 
 struct AssignmentCandidate
@@ -47,6 +80,8 @@ struct AssignmentCandidate
     std::uint32_t healCoverageAmount = 0;
     std::uint32_t healManaCost = 0;
     std::uint32_t healCastTimeMs = 0;
+    bool hasObjective = false;
+    EncounterObjectiveCandidate objective;
 };
 
 struct AuthorizedAssignment
@@ -59,6 +94,8 @@ struct AuthorizedAssignment
     std::uint32_t healCoverageAmount = 0;
     std::uint32_t healManaCost = 0;
     std::uint32_t healCastTimeMs = 0;
+    bool hasObjective = false;
+    EncounterObjectiveCandidate objective;
 };
 
 enum class AuthorityResult : std::uint8_t

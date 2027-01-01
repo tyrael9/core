@@ -13,3 +13,11 @@ static_assert(std::is_same<
                   AssignmentApplyResult (*)(AssignmentRecord&,
                                              AssignmentEvent const&)>::value,
               "the lifecycle transition function must remain part of the standalone assignment contract");
+
+static_assert(std::is_same<decltype(AssignmentCandidate::objective),
+                           EncounterObjectiveCandidate>::value &&
+                  std::is_same<decltype(AuthorizedAssignment::objective),
+                               EncounterObjectiveCandidate>::value,
+              "assignment producers and owner receipts must retain the objective value contract");
+static_assert(sizeof(AssignmentSlot) > 0,
+              "objective identity must be part of the detached assignment conflict key");

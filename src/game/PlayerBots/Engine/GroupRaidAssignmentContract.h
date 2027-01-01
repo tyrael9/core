@@ -1,7 +1,7 @@
 #ifndef MANGOS_PARTYBOT_GROUP_RAID_ASSIGNMENT_CONTRACT_H
 #define MANGOS_PARTYBOT_GROUP_RAID_ASSIGNMENT_CONTRACT_H
 
-#include "GroupRaidIdentityTypes.h"
+#include "GroupRaidEncounterObjectiveContract.h"
 
 #include <cstdint>
 #include <limits>
@@ -113,7 +113,8 @@ enum class AssignmentApplyResult : std::uint8_t
     InvalidNewOwner,
     InvalidLease,
     StaleLease,
-    WrongAction
+    WrongAction,
+    StaleObjective
 };
 
 // Candidate and renewal leases are deliberately short. Renewal must be
@@ -127,6 +128,8 @@ struct AssignmentRecord
     MembershipGeneration membership;
     bool hasEncounter = false;
     EncounterIdentity encounter;
+    bool hasObjective = false;
+    EncounterObjectiveIdentity objective;
     AssignmentId id;
     AssignmentGeneration generation;
     ObservationEpoch sourceObservationEpoch;
@@ -158,7 +161,11 @@ struct AssignmentRecord
               lastCoreActionSpellId && lastCoreActionOutcome != CoreActionOutcome::None)) &&
             IsValidCoreActionOutcome(lastCoreActionOutcome) &&
             (!executionActionId || executionActionId != lastCoreActionId) &&
-            (!hasEncounter || (encounter.IsValid() && encounter.group == group));
+            (!hasEncounter || (encounter.IsValid() && encounter.group == group)) &&
+            (hasObjective
+                ? (hasEncounter && objective.IsValid() &&
+                   objective.encounter == encounter)
+                : objective.IsEmpty());
     }
 };
 
@@ -169,6 +176,8 @@ struct AssignmentEvent
     MembershipGeneration membership;
     bool hasEncounter = false;
     EncounterIdentity encounter;
+    bool hasObjective = false;
+    EncounterObjectiveIdentity objective;
     AssignmentId id;
     AssignmentGeneration generation;
     // Owner-originated events carry both the stable owner GUID and the exact
@@ -190,13 +199,19 @@ inline bool InitializeAssignmentProposal(
     MembershipGeneration membership, bool hasEncounter,
     EncounterIdentity const& encounter, AssignmentId id,
     AssignmentGeneration generation, ObservationEpoch sourceObservationEpoch,
-    bool hasExpiry, std::uint32_t expiresAtMs)
+    bool hasExpiry, std::uint32_t expiresAtMs,
+    EncounterObjectiveIdentity const& objective = EncounterObjectiveIdentity())
 {
     if (!group.IsValid() || !membership.IsValid() || !id.IsValid() ||
         !generation.IsValid() || !sourceObservationEpoch.IsValid())
         return false;
     if (hasEncounter &&
         (!encounter.IsValid() || encounter.group != group))
+        return false;
+    if (objective.IsValid() &&
+        (!hasEncounter || objective.encounter != encounter))
+        return false;
+    if (!objective.IsValid() && !objective.IsEmpty())
         return false;
 
     AssignmentRecord proposal;
@@ -205,6 +220,8 @@ inline bool InitializeAssignmentProposal(
     proposal.hasEncounter = hasEncounter;
     if (hasEncounter)
         proposal.encounter = encounter;
+    proposal.hasObjective = objective.IsValid();
+    proposal.objective = objective;
     proposal.id = id;
     proposal.generation = generation;
     proposal.sourceObservationEpoch = sourceObservationEpoch;
@@ -253,6 +270,10 @@ inline AssignmentApplyResult ApplyAssignmentEvent(
     if (event.hasEncounter != record.hasEncounter ||
         (record.hasEncounter && event.encounter != record.encounter))
         return AssignmentApplyResult::StaleEncounter;
+    if (event.hasObjective != record.hasObjective ||
+        (record.hasObjective && event.objective != record.objective) ||
+        (!record.hasObjective && !event.objective.IsEmpty()))
+        return AssignmentApplyResult::StaleObjective;
     if (event.id != record.id)
         return AssignmentApplyResult::StaleAssignmentId;
     if (event.generation != record.generation)

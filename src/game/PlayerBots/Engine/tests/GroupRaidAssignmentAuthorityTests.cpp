@@ -1329,8 +1329,266 @@ void TestProcessWideRegistryAndLifetimeFencing() {
     registry.Retire(replacement);
 }
 
+
+EncounterObjectiveCandidate MakeObjective(
+    Guid subject, std::uint32_t objectiveId, std::uint64_t objectiveGeneration,
+    std::uint64_t encounterGeneration, std::uint64_t sourceEpoch,
+    std::uint8_t requiredActors = 1, std::uint8_t maximumActors = 1)
+{
+    EncounterObjectiveCandidate objective;
+    objective.identity.encounter.group = MakeGroup();
+    objective.identity.encounter.encounterId = 4001u;
+    objective.identity.encounter.generation = encounterGeneration;
+    objective.identity.objectiveId = objectiveId;
+    objective.identity.generation = objectiveGeneration;
+    objective.sourceObservationEpoch.value = sourceEpoch;
+    objective.subjectGuid = subject;
+    objective.requiredActorCount = requiredActors;
+    objective.maximumActorCount = maximumActors;
+    objective.successEvidence.kind =
+        EncounterObjectiveEvidenceKind::ObservedSpellAction;
+    objective.successEvidence.spellId = 7001u;
+    return objective;
+}
+
+AssignmentCandidate MakeObjectiveAssignment(
+    Guid owner, EncounterObjectiveCandidate const& objective,
+    std::uint32_t seat, std::uint32_t priority)
+{
+    AssignmentCandidate candidate;
+    candidate.slot.responsibility = AssignmentResponsibility::EncounterMechanic;
+    candidate.slot.subjectGuid = objective.subjectGuid;
+    candidate.slot.discriminator = seat;
+    candidate.slot.hasObjective = true;
+    candidate.slot.objective = objective.identity;
+    candidate.ownerGuid = owner;
+    candidate.ownerBinding.value = 1u;
+    candidate.priority = priority;
+    candidate.hasObjective = true;
+    candidate.objective = objective;
+    candidate.hasExpiry = false;
+    return candidate;
+}
+
+void TestEncounterObjectiveAssignmentsUseGroupWideGenerationScopedSeats()
+{
+    GroupRaidAssignmentAuthority authority(MakeGroup());
+    Check(authority.PublishObservation(MakeObservation(1u)) ==
+              AuthorityResult::Accepted,
+          "objective seats require one complete Group observation");
+    EncounterObjectiveCandidate first =
+        MakeObjective(900u, 0x5001u, 1u, 3u, 1u, 2u, 3u);
+    EncounterObjectiveCandidate secondObjective =
+        MakeObjective(900u, 0x5002u, 1u, 3u, 1u, 1u, 1u);
+    EncounterObjectiveCandidate otherEncounter =
+        MakeObjective(900u, 0x5001u, 1u, 4u, 1u, 1u, 1u);
+    std::vector<AssignmentCandidate> candidates;
+    candidates.push_back(MakeObjectiveAssignment(100u, first, 0u, 100u));
+    candidates.push_back(MakeObjectiveAssignment(200u, first, 0u, 95u));
+    candidates.push_back(MakeObjectiveAssignment(100u, first, 1u, 90u));
+    candidates.push_back(MakeObjectiveAssignment(200u, first, 1u, 85u));
+    candidates.push_back(MakeObjectiveAssignment(200u, secondObjective, 0u, 80u));
+    candidates.push_back(MakeObjectiveAssignment(200u, otherEncounter, 0u, 75u));
+    std::vector<AuthorizedAssignment> accepted;
+    Check(authority.Arbitrate(candidates, 100u, accepted) ==
+              AuthorityResult::Accepted,
+          "one complete Group objective candidate batch is arbitrated globally");
+    Check(accepted.size() == 4u,
+          "seat and per-objective Bot exclusivity coexist with independent objective keys");
+    std::size_t firstSeats = 0u, secondObjectives = 0u, otherEncounters = 0u;
+    bool owner100Seat0 = false, owner200Seat1 = false;
+    for (AuthorizedAssignment const& assignment : accepted)
+    {
+        Check(assignment.hasObjective && assignment.slot.hasObjective &&
+                  assignment.lifecycle.hasObjective &&
+                  assignment.objective.identity == assignment.slot.objective &&
+                  assignment.lifecycle.objective == assignment.objective.identity,
+              "slot, authority receipt and lifecycle carry the exact objective identity");
+        if (assignment.objective.identity.objectiveId == 0x5001u &&
+            assignment.objective.identity.encounter.generation == 3u)
+        {
+            ++firstSeats;
+            owner100Seat0 = owner100Seat0 ||
+                (assignment.lifecycle.ownerGuid == 100u &&
+                 assignment.slot.discriminator == 0u);
+            owner200Seat1 = owner200Seat1 ||
+                (assignment.lifecycle.ownerGuid == 200u &&
+                 assignment.slot.discriminator == 1u);
+        }
+        else if (assignment.objective.identity.objectiveId == 0x5002u)
+            ++secondObjectives;
+        else if (assignment.objective.identity.encounter.generation == 4u)
+            ++otherEncounters;
+    }
+    Check(firstSeats == 2u && owner100Seat0 && owner200Seat1,
+          "different Bots win distinct seats while one Bot cannot reserve multiple seats");
+    Check(secondObjectives == 1u && otherEncounters == 1u,
+          "different objectives and encounter generations do not collide on subject/seat alone");
+}
+
+void TestEncounterObjectiveGenerationRolloverCancelsOldOwner()
+{
+    GroupRaidAssignmentAuthority authority(MakeGroup());
+    Check(authority.PublishObservation(MakeObservation(1u)) ==
+              AuthorityResult::Accepted,
+          "objective activation starts from a complete Group observation");
+    EncounterObjectiveCandidate generationOne =
+        MakeObjective(901u, 0x6001u, 1u, 7u, 1u, 1u, 2u);
+    std::vector<AuthorizedAssignment> accepted;
+    Check(authority.Arbitrate({
+              MakeObjectiveAssignment(100u, generationOne, 0u, 100u)},
+              100u, accepted) == AuthorityResult::Accepted && accepted.size() == 1u,
+          "first objective generation receives one Group-wide owner");
+    if (accepted.empty())
+        return;
+
+    AuthorizedAssignment const oldAssignment = accepted.front();
+    AssignmentEvent start;
+    start.kind = AssignmentEventKind::Start;
+    start.group = oldAssignment.lifecycle.group;
+    start.membership = oldAssignment.lifecycle.membership;
+    start.hasEncounter = oldAssignment.lifecycle.hasEncounter;
+    start.encounter = oldAssignment.lifecycle.encounter;
+    start.hasObjective = oldAssignment.lifecycle.hasObjective;
+    start.objective = oldAssignment.lifecycle.objective;
+    start.id = oldAssignment.lifecycle.id;
+    start.generation = oldAssignment.lifecycle.generation;
+    start.actorGuid = oldAssignment.lifecycle.ownerGuid;
+    start.actorBinding = oldAssignment.ownerBinding;
+    start.nowMs = 101u;
+    Check(authority.ApplyEvent(start) == AuthorityResult::Accepted,
+          "the predecessor enters InFlight under its exact Bot binding");
+
+    Check(authority.PublishObservation(MakeObservation(2u)) ==
+              AuthorityResult::Accepted,
+          "a newer Group observation can carry a reactivated objective");
+    EncounterObjectiveCandidate generationTwo = generationOne;
+    generationTwo.identity.generation = 2u;
+    generationTwo.sourceObservationEpoch.value = 2u;
+    std::vector<AuthorizedAssignment> replacement;
+    Check(authority.Arbitrate({
+              MakeObjectiveAssignment(200u, generationTwo, 0u, 100u)},
+              200u, replacement) == AuthorityResult::Accepted && replacement.size() == 1u,
+          "strictly newer objective generation receives replacement ownership");
+    if (replacement.empty())
+        return;
+
+    AuthorizedAssignment oldCurrent;
+    Check(authority.CopyAssignment(oldAssignment.lifecycle.id, oldCurrent) &&
+              oldCurrent.lifecycle.state == AssignmentState::Cancelled,
+          "reactivation cancels predecessor work through the shared lifecycle");
+    Check(replacement.front().objective.identity.generation == 2u &&
+              replacement.front().lifecycle.encounter == generationTwo.identity.encounter,
+          "the replacement lifecycle retains exact Encounter and objective generations");
+
+    AssignmentEvent wrongObjectiveTerminal = start;
+    wrongObjectiveTerminal.kind = AssignmentEventKind::Succeed;
+    ++wrongObjectiveTerminal.objective.generation;
+    wrongObjectiveTerminal.nowMs = 201u;
+    Check(authority.ApplyEvent(wrongObjectiveTerminal) == AuthorityResult::LifecycleRejected,
+          "a terminal with a different objective identity is rejected");
+    AssignmentEvent staleSuccess = start;
+    staleSuccess.kind = AssignmentEventKind::Succeed;
+    staleSuccess.nowMs = 202u;
+    Check(authority.ApplyEvent(staleSuccess) == AuthorityResult::LifecycleRejected,
+          "an old owner terminal cannot satisfy a cancelled predecessor generation");
+    AuthorizedAssignment stillCurrent;
+    Check(authority.CopyAssignment(replacement.front().lifecycle.id, stillCurrent) &&
+              stillCurrent.lifecycle.state == AssignmentState::Assigned &&
+              stillCurrent.lifecycle.objective.generation == 2u,
+          "predecessor terminals cannot mutate the successor objective");
+}
+
+void TestEncounterObjectiveCandidatesFailClosedOnEpochDefinitionAndSeat()
+{
+    GroupRaidAssignmentAuthority authority(MakeGroup());
+    Check(authority.PublishObservation(MakeObservation(1u)) ==
+              AuthorityResult::Accepted,
+          "objective validation begins with a complete Group observation");
+    EncounterObjectiveCandidate objective =
+        MakeObjective(902u, 0x7001u, 1u, 8u, 1u, 1u, 2u);
+    std::vector<AssignmentCandidate> candidates;
+    AssignmentCandidate staleEpoch =
+        MakeObjectiveAssignment(100u, objective, 0u, 100u);
+    staleEpoch.objective.sourceObservationEpoch.value = 2u;
+    candidates.push_back(staleEpoch);
+    AssignmentCandidate wrongIdentity =
+        MakeObjectiveAssignment(200u, objective, 0u, 90u);
+    ++wrongIdentity.slot.objective.generation;
+    candidates.push_back(wrongIdentity);
+    AssignmentCandidate outOfRangeSeat =
+        MakeObjectiveAssignment(200u, objective, 2u, 80u);
+    candidates.push_back(outOfRangeSeat);
+    std::vector<AuthorizedAssignment> accepted;
+    Check(authority.Arbitrate(candidates, 100u, accepted) ==
+              AuthorityResult::Accepted && accepted.empty(),
+          "stale source epochs, mismatched slot identities and out-of-range seats fail closed");
+
+    Check(authority.PublishObservation(MakeObservation(2u)) ==
+              AuthorityResult::Accepted,
+          "a later Group observation can be used after the invalid objective batch");
+    EncounterObjectiveCandidate current = objective;
+    current.sourceObservationEpoch.value = 2u;
+    std::vector<AssignmentCandidate> conflicting;
+    conflicting.push_back(MakeObjectiveAssignment(100u, current, 0u, 100u));
+    EncounterObjectiveCandidate changedDefinition = current;
+    changedDefinition.maximumActorCount = 3u;
+    conflicting.push_back(MakeObjectiveAssignment(200u, changedDefinition, 1u, 90u));
+    Check(authority.Arbitrate(conflicting, 101u, accepted) ==
+              AuthorityResult::Accepted && accepted.empty(),
+          "one objective generation cannot be redefined within one batch");
+}
+
+void TestEncounterObjectiveAssignmentLeaseCannotOutliveDeadline()
+{
+    GroupRaidAssignmentAuthority authority(MakeGroup());
+    Check(authority.PublishObservation(MakeObservation(1u)) ==
+              AuthorityResult::Accepted,
+          "objective deadline test starts from a complete Group observation");
+    EncounterObjectiveCandidate objective =
+        MakeObjective(903u, 0x7002u, 1u, 9u, 1u, 1u, 1u);
+    objective.hasDeadline = true;
+    objective.deadlineAtMs = 150u;
+    std::vector<AuthorizedAssignment> accepted;
+    Check(authority.Arbitrate({
+              MakeObjectiveAssignment(100u, objective, 0u, 100u)},
+              100u, accepted) == AuthorityResult::Accepted && accepted.size() == 1u,
+          "deadline-bearing objective receives a bounded owner lease");
+    if (accepted.empty())
+        return;
+    Check(accepted.front().lifecycle.hasExpiry &&
+              accepted.front().lifecycle.expiresAtMs == 150u,
+          "the initial assignment lease is capped at the objective deadline");
+
+    AssignmentEvent start;
+    start.kind = AssignmentEventKind::Start;
+    start.group = accepted.front().lifecycle.group;
+    start.membership = accepted.front().lifecycle.membership;
+    start.hasEncounter = accepted.front().lifecycle.hasEncounter;
+    start.encounter = accepted.front().lifecycle.encounter;
+    start.hasObjective = accepted.front().lifecycle.hasObjective;
+    start.objective = accepted.front().lifecycle.objective;
+    start.id = accepted.front().lifecycle.id;
+    start.generation = accepted.front().lifecycle.generation;
+    start.actorGuid = 100u;
+    start.actorBinding.value = 1u;
+    start.nowMs = 101u;
+    Check(authority.ApplyEvent(start) == AuthorityResult::Accepted,
+          "the exact objective owner can start before its deadline");
+    AssignmentEvent renew = start;
+    renew.kind = AssignmentEventKind::RenewLease;
+    renew.nowMs = 102u;
+    renew.leaseUntilMs = 151u;
+    Check(authority.ApplyEvent(renew) == AuthorityResult::InvalidLease,
+          "owner heartbeat cannot extend beyond the objective deadline");
+}
+
 }
 int main() {
+    TestEncounterObjectiveAssignmentsUseGroupWideGenerationScopedSeats();
+    TestEncounterObjectiveGenerationRolloverCancelsOldOwner();
+    TestEncounterObjectiveCandidatesFailClosedOnEpochDefinitionAndSeat();
+    TestEncounterObjectiveAssignmentLeaseCannotOutliveDeadline();
     TestHealAssignmentsAllowMultipleOwnersPerTarget();
     TestHealAssignmentCancelledWhenTargetMovesToAnotherMap();
     TestBindInFlightHealActionInGroupAuthority();

@@ -1082,6 +1082,8 @@ GroupRaid::AuthorityResult ApplyGroupRaidOwnerAssignmentTransition(
     event.membership = assignment.lifecycle.membership;
     event.hasEncounter = assignment.lifecycle.hasEncounter;
     event.encounter = assignment.lifecycle.encounter;
+    event.hasObjective = assignment.lifecycle.hasObjective;
+    event.objective = assignment.lifecycle.objective;
     event.id = assignment.lifecycle.id;
     event.generation = assignment.lifecycle.generation;
     event.actorGuid = assignment.lifecycle.ownerGuid;

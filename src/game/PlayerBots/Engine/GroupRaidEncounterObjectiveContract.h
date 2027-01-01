@@ -30,6 +30,13 @@ struct EncounterObjectiveIdentity
     {
         return encounter.IsValid() && objectiveId != 0 && generation != 0;
     }
+
+    bool IsEmpty() const
+    {
+        return !encounter.group.coreGroupId && !encounter.group.generation &&
+            !encounter.encounterId && !encounter.generation &&
+            !objectiveId && !generation;
+    }
 };
 
 inline bool operator==(EncounterObjectiveIdentity const& left,
@@ -44,6 +51,22 @@ inline bool operator!=(EncounterObjectiveIdentity const& left,
                        EncounterObjectiveIdentity const& right)
 {
     return !(left == right);
+}
+
+inline bool operator<(EncounterObjectiveIdentity const& left,
+                      EncounterObjectiveIdentity const& right)
+{
+    if (left.encounter.group.coreGroupId != right.encounter.group.coreGroupId)
+        return left.encounter.group.coreGroupId < right.encounter.group.coreGroupId;
+    if (left.encounter.group.generation != right.encounter.group.generation)
+        return left.encounter.group.generation < right.encounter.group.generation;
+    if (left.encounter.encounterId != right.encounter.encounterId)
+        return left.encounter.encounterId < right.encounter.encounterId;
+    if (left.encounter.generation != right.encounter.generation)
+        return left.encounter.generation < right.encounter.generation;
+    if (left.objectiveId != right.objectiveId)
+        return left.objectiveId < right.objectiveId;
+    return left.generation < right.generation;
 }
 
 enum class EncounterObjectiveEvidenceKind : std::uint8_t
@@ -140,6 +163,28 @@ struct EncounterObjectiveCandidate
             static_cast<std::uint32_t>(nowMs - deadlineAtMs) < 0x80000000u;
     }
 };
+
+// Priority and sourceObservationEpoch may change between Group frames;
+// identity-bound work must otherwise remain immutable within one generation.
+inline bool SameEncounterObjectiveDefinition(
+    EncounterObjectiveCandidate const& left,
+    EncounterObjectiveCandidate const& right)
+{
+    EncounterObjectiveSuccessEvidence const& a = left.successEvidence;
+    EncounterObjectiveSuccessEvidence const& b = right.successEvidence;
+    return left.identity == right.identity &&
+        left.subjectGuid == right.subjectGuid &&
+        left.requiredActorCount == right.requiredActorCount &&
+        left.maximumActorCount == right.maximumActorCount &&
+        left.eligibleRoleMask == right.eligibleRoleMask &&
+        left.eligibleClassMask == right.eligibleClassMask &&
+        left.requiredSpellIds == right.requiredSpellIds &&
+        left.hasDeadline == right.hasDeadline &&
+        left.deadlineAtMs == right.deadlineAtMs &&
+        a.kind == b.kind && a.actorGuid == b.actorGuid &&
+        a.spellId == b.spellId && a.stateValue == b.stateValue &&
+        a.requiresCompleteObservation == b.requiresCompleteObservation;
+}
 
 } // namespace GroupRaid
 } // namespace PartyBotEngine

@@ -86,6 +86,10 @@ public:
                 if (a.slot.responsibility != b.slot.responsibility)
                     return static_cast<std::uint8_t>(a.slot.responsibility) <
                         static_cast<std::uint8_t>(b.slot.responsibility);
+                if (a.slot.hasObjective != b.slot.hasObjective)
+                    return a.slot.hasObjective < b.slot.hasObjective;
+                if (a.slot.hasObjective && a.slot.objective != b.slot.objective)
+                    return a.slot.objective < b.slot.objective;
                 if (a.slot.discriminator != b.slot.discriminator)
                     return a.slot.discriminator < b.slot.discriminator;
                 if (a.id.value != b.id.value)
@@ -98,9 +102,7 @@ public:
             });
 
         for (AssignmentCandidate const& candidate : candidates) {
-            if (!candidate.ownerGuid || !candidate.slot.subjectGuid ||
-                static_cast<std::uint8_t>(candidate.slot.responsibility) >
-                    static_cast<std::uint8_t>(AssignmentResponsibility::WorldInteraction) ||
+            if (!candidate.ownerGuid || !candidate.slot.IsValid() ||
                 !candidate.ownerBinding.IsValid() ||
                 (candidate.slot.responsibility == AssignmentResponsibility::Healer &&
                  (!candidate.healSpellId || !candidate.healCoverageAmount)) ||
@@ -109,6 +111,22 @@ public:
                 continue;
             if (!OwnerIsCurrentBot(candidate.ownerGuid, candidate.ownerBinding))
                 continue;
+            if (candidate.hasObjective)
+            {
+                if (!IsObjectiveCandidateCurrentLocked(candidate, candidates, nowMs) ||
+                    !ObjectiveDefinitionMatchesExistingLocked(candidate.objective))
+                    continue;
+                RetireSupersededObjectiveAssignmentsLocked(
+                    candidate.objective.identity);
+                if (HasActiveObjectiveOwnerLocked(
+                        candidate.objective.identity, candidate.ownerGuid) ||
+                    ObjectiveSeatAlreadySatisfiedLocked(candidate.slot))
+                    continue;
+            }
+            else if (candidate.slot.hasObjective ||
+                     !candidate.objective.identity.IsEmpty())
+                continue;
+
             if (m_slots.find(candidate.slot) != m_slots.end())
                 continue;
 
@@ -122,10 +140,34 @@ public:
                 continue;
 
             AuthorizedAssignment item;
+            bool const hasEncounter = candidate.hasObjective;
+            EncounterIdentity const encounter = hasEncounter
+                ? candidate.objective.identity.encounter : EncounterIdentity();
+            bool assignmentHasExpiry = candidate.hasExpiry;
+            std::uint32_t assignmentExpiresAtMs = candidate.expiresAtMs;
+            if (candidate.hasObjective)
+            {
+                std::uint32_t const maximumLeaseAtMs =
+                    nowMs + MaxAssignmentLeaseDurationMs;
+                assignmentHasExpiry = true;
+                assignmentExpiresAtMs = maximumLeaseAtMs;
+                if (candidate.hasExpiry &&
+                    static_cast<std::uint32_t>(candidate.expiresAtMs - nowMs) <
+                        static_cast<std::uint32_t>(assignmentExpiresAtMs - nowMs))
+                    assignmentExpiresAtMs = candidate.expiresAtMs;
+                if (candidate.objective.hasDeadline &&
+                    static_cast<std::uint32_t>(
+                        candidate.objective.deadlineAtMs - nowMs) <
+                        static_cast<std::uint32_t>(assignmentExpiresAtMs - nowMs))
+                    assignmentExpiresAtMs = candidate.objective.deadlineAtMs;
+            }
             if (!InitializeAssignmentProposal(item.lifecycle, m_group,
-                    m_observation.membership, false, EncounterIdentity(),
+                    m_observation.membership, hasEncounter, encounter,
                     id, AssignmentGeneration{1}, m_observation.epoch,
-                    candidate.hasExpiry, candidate.expiresAtMs))
+                    assignmentHasExpiry, assignmentExpiresAtMs,
+                    candidate.hasObjective
+                        ? candidate.objective.identity
+                        : EncounterObjectiveIdentity()))
                 continue;
             item.slot = candidate.slot;
             item.ownerBinding = candidate.ownerBinding;
@@ -134,11 +176,17 @@ public:
             item.healCoverageAmount = candidate.healCoverageAmount;
             item.healManaCost = candidate.healManaCost;
             item.healCastTimeMs = candidate.healCastTimeMs;
+            item.hasObjective = candidate.hasObjective;
+            item.objective = candidate.objective;
 
             AssignmentEvent assign;
             assign.kind = AssignmentEventKind::Assign;
             assign.group = m_group;
             assign.membership = m_observation.membership;
+            assign.hasEncounter = hasEncounter;
+            assign.encounter = encounter;
+            assign.hasObjective = item.lifecycle.hasObjective;
+            assign.objective = item.lifecycle.objective;
             assign.id = id;
             assign.generation = item.lifecycle.generation;
             assign.newOwnerGuid = candidate.ownerGuid;
@@ -198,6 +246,12 @@ public:
             (!assignment.healSpellId ||
              event.actionSpellId != assignment.healSpellId))
             return AuthorityResult::LifecycleRejected;
+        if (event.kind == AssignmentEventKind::RenewLease &&
+            assignment.hasObjective && assignment.objective.hasDeadline &&
+            AssignmentDeadlineReached(
+                event.leaseUntilMs, assignment.objective.deadlineAtMs) &&
+            event.leaseUntilMs != assignment.objective.deadlineAtMs)
+            return AuthorityResult::InvalidLease;
         AssignmentRecord next = assignment.lifecycle;
         AssignmentApplyResult result = ApplyAssignmentEvent(next, event);
         if (result == AssignmentApplyResult::Duplicate)
@@ -495,6 +549,8 @@ public:
         bind.membership = membership;
         bind.hasEncounter = matching->lifecycle.hasEncounter;
         bind.encounter = matching->lifecycle.encounter;
+        bind.hasObjective = matching->lifecycle.hasObjective;
+        bind.objective = matching->lifecycle.objective;
         bind.id = matching->lifecycle.id;
         bind.generation = matching->lifecycle.generation;
         bind.actorGuid = ownerGuid;
@@ -611,6 +667,135 @@ private:
         return matches == 1;
     }
 
+    static bool SameLogicalObjective(
+        EncounterObjectiveIdentity const& left,
+        EncounterObjectiveIdentity const& right)
+    {
+        return left.encounter == right.encounter &&
+            left.objectiveId == right.objectiveId;
+    }
+
+    static bool ObjectiveBatchIsConsistent(
+        std::vector<AssignmentCandidate> const& candidates,
+        EncounterObjectiveCandidate const& objective)
+    {
+        for (AssignmentCandidate const& other : candidates)
+        {
+            if (!other.hasObjective ||
+                !SameLogicalObjective(other.objective.identity, objective.identity))
+                continue;
+            if (!other.objective.IsValid() ||
+                !other.slot.hasObjective ||
+                other.slot.objective != other.objective.identity ||
+                other.slot.subjectGuid != other.objective.subjectGuid ||
+                (other.slot.responsibility != AssignmentResponsibility::EncounterMechanic &&
+                 other.slot.responsibility != AssignmentResponsibility::WorldInteraction) ||
+                other.objective.identity.generation != objective.identity.generation ||
+                !SameEncounterObjectiveDefinition(other.objective, objective))
+                return false;
+        }
+        return true;
+    }
+
+    bool IsObjectiveCandidateCurrentLocked(
+        AssignmentCandidate const& candidate,
+        std::vector<AssignmentCandidate> const& candidates,
+        std::uint32_t nowMs) const
+    {
+        EncounterObjectiveCandidate const& objective = candidate.objective;
+        EncounterObjectiveIdentity const& identity = objective.identity;
+        if (!candidate.hasObjective || !candidate.slot.hasObjective ||
+            !candidate.slot.IsValid() || !objective.IsValid() ||
+            candidate.slot.objective != identity ||
+            candidate.slot.subjectGuid != objective.subjectGuid ||
+            (candidate.slot.responsibility != AssignmentResponsibility::EncounterMechanic &&
+             candidate.slot.responsibility != AssignmentResponsibility::WorldInteraction) ||
+            candidate.slot.discriminator >= objective.maximumActorCount ||
+            identity.encounter.group != m_group ||
+            objective.sourceObservationEpoch != m_observation.epoch ||
+            objective.IsExpired(nowMs) ||
+            !ObjectiveBatchIsConsistent(candidates, objective))
+            return false;
+
+        std::uint64_t highestGeneration = 0;
+        for (auto const& pair : m_records)
+        {
+            AssignmentRecord const& record = pair.second.lifecycle;
+            if (!record.hasObjective ||
+                !SameLogicalObjective(record.objective, identity))
+                continue;
+            highestGeneration = std::max(highestGeneration,
+                                         record.objective.generation);
+        }
+        return identity.generation >= highestGeneration;
+    }
+
+    bool ObjectiveDefinitionMatchesExistingLocked(
+        EncounterObjectiveCandidate const& objective) const
+    {
+        for (auto const& pair : m_records)
+        {
+            AuthorizedAssignment const& assignment = pair.second;
+            if (!assignment.lifecycle.hasObjective ||
+                assignment.lifecycle.objective != objective.identity)
+                continue;
+            if (!assignment.hasObjective ||
+                !assignment.slot.hasObjective ||
+                assignment.slot.objective != objective.identity ||
+                assignment.objective.identity != objective.identity ||
+                !assignment.objective.IsValid() ||
+                !SameEncounterObjectiveDefinition(
+                    assignment.objective, objective))
+                return false;
+        }
+        return true;
+    }
+
+    void RetireSupersededObjectiveAssignmentsLocked(
+        EncounterObjectiveIdentity const& current)
+    {
+        for (auto& pair : m_records)
+        {
+            AuthorizedAssignment& assignment = pair.second;
+            AssignmentRecord const& record = assignment.lifecycle;
+            if (!record.hasObjective || !IsActiveAssignmentState(record.state) ||
+                !SameLogicalObjective(record.objective, current) ||
+                record.objective.generation >= current.generation)
+                continue;
+            CancelAssignmentLocked(assignment);
+            m_slots.erase(assignment.slot);
+        }
+    }
+
+    bool HasActiveObjectiveOwnerLocked(
+        EncounterObjectiveIdentity const& objective, Guid ownerGuid) const
+    {
+        for (auto const& pair : m_records)
+        {
+            AuthorizedAssignment const& assignment = pair.second;
+            if (assignment.lifecycle.hasObjective &&
+                assignment.lifecycle.objective == objective &&
+                assignment.lifecycle.ownerGuid == ownerGuid &&
+                IsActiveAssignmentState(assignment.lifecycle.state))
+                return true;
+        }
+        return false;
+    }
+
+    bool ObjectiveSeatAlreadySatisfiedLocked(AssignmentSlot const& slot) const
+    {
+        for (auto const& pair : m_records)
+        {
+            AuthorizedAssignment const& assignment = pair.second;
+            if (assignment.lifecycle.hasObjective &&
+                assignment.lifecycle.objective == slot.objective &&
+                assignment.slot == slot &&
+                assignment.lifecycle.state == AssignmentState::Satisfied)
+                return true;
+        }
+        return false;
+    }
+
     void CancelAssignmentLocked(AuthorizedAssignment& assignment)
     {
         AssignmentRecord& record = assignment.lifecycle;
@@ -622,6 +807,8 @@ private:
         cancel.membership = record.membership;
         cancel.hasEncounter = record.hasEncounter;
         cancel.encounter = record.encounter;
+        cancel.hasObjective = record.hasObjective;
+        cancel.objective = record.objective;
         cancel.id = record.id;
         cancel.generation = record.generation;
         ApplyAssignmentEvent(record, cancel);
@@ -640,6 +827,8 @@ private:
         expire.membership = record.membership;
         expire.hasEncounter = record.hasEncounter;
         expire.encounter = record.encounter;
+        expire.hasObjective = record.hasObjective;
+        expire.objective = record.objective;
         expire.id = record.id;
         expire.generation = record.generation;
         expire.nowMs = nowMs;

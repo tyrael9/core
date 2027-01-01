@@ -230,14 +230,16 @@ enum MemberObservationField : std::uint32_t
     MemberFieldHealerIdentity = 1u << 5,
     MemberFieldInFlightHeal = 1u << 6,
     MemberFieldIncomingHealCredit = 1u << 7,
-    MemberFieldHealSpellProfiles = 1u << 8
+    MemberFieldHealSpellProfiles = 1u << 8,
+    MemberFieldAuras = 1u << 9
 };
 inline std::uint32_t KnownMemberObservationFieldMask()
 {
     return MemberFieldHealthResources | MemberFieldPosition |
         MemberFieldCombat | MemberFieldTarget | MemberFieldCurrentSpell |
         MemberFieldHealerIdentity | MemberFieldInFlightHeal |
-        MemberFieldIncomingHealCredit | MemberFieldHealSpellProfiles;
+        MemberFieldIncomingHealCredit | MemberFieldHealSpellProfiles |
+        MemberFieldAuras;
 }
 
 // Small scalar copy of a class-allowlisted direct-heal spell. The Core
@@ -253,6 +255,27 @@ struct MapMemberDirectHealSpellProfile
     bool IsValid() const { return spellId != 0 && baseHealing != 0; }
 };
 static std::uint32_t const MaxMemberDirectHealSpellProfiles = 32u;
+
+// Detached scalar Aura identity/effect data. This deliberately contains no
+// Core Aura/Spell pointers. Multiple applications of one spell are distinct
+// only when their caster GUIDs differ.
+struct MapMemberAuraObservation
+{
+    std::uint32_t spellId = 0;
+    Guid casterGuid = 0;
+    std::uint8_t stackCount = 0;
+    bool stackCountKnown = false;
+    std::uint32_t remainingMs = 0;
+    bool remainingTimeKnown = false;
+
+    bool IsValid() const
+    {
+        return spellId != 0 &&
+            (stackCountKnown ? stackCount != 0 : stackCount == 0) &&
+            (remainingTimeKnown || remainingMs == 0);
+    }
+};
+static std::size_t const MaxMapMemberAuras = 128u;
 
 // Values copied on the owning Map thread only. Fields are independently
 // optional; consumers must inspect validFields before using a family.
@@ -277,6 +300,8 @@ struct MapMemberObservation
     std::uint32_t periodicHealRemainingAmount = 0;
     std::uint32_t allSchoolAbsorbRemainingAmount = 0;
     std::vector<MapMemberDirectHealSpellProfile> directHealSpellProfiles;
+    std::vector<MapMemberAuraObservation> auras;
+    ObservationCompleteness auraCompleteness = ObservationCompleteness::Unknown;
     float x = 0.0f;
     float y = 0.0f;
     float z = 0.0f;
@@ -286,6 +311,14 @@ struct MapMemberObservation
     std::uint32_t currentSpellState = 0;
     bool alive = false;
     bool inCombat = false;
+
+    // Absence is authoritative only for a Complete Aura list. Partial lists
+    // retain positive observations but must never prove that an Aura is absent.
+    bool HasCompleteAuraList() const
+    {
+        return (validFields & MemberFieldAuras) &&
+            auraCompleteness == ObservationCompleteness::Complete;
+    }
 
     bool IsValid() const
     {
@@ -323,6 +356,30 @@ struct MapMemberObservation
                 for (std::size_t j = 0; j < i; ++j)
                     if (directHealSpellProfiles[j].spellId ==
                         directHealSpellProfiles[i].spellId)
+                        return false;
+            }
+        }
+        bool const hasAuraField = (validFields & MemberFieldAuras) != 0;
+        if (!hasAuraField)
+        {
+            if (!auras.empty() ||
+                auraCompleteness != ObservationCompleteness::Unknown)
+                return false;
+        }
+        else
+        {
+            if (auraCompleteness != ObservationCompleteness::Partial &&
+                auraCompleteness != ObservationCompleteness::Complete)
+                return false;
+            if (auras.size() > MaxMapMemberAuras)
+                return false;
+            for (std::size_t i = 0; i < auras.size(); ++i)
+            {
+                if (!auras[i].IsValid())
+                    return false;
+                for (std::size_t j = 0; j < i; ++j)
+                    if (auras[j].spellId == auras[i].spellId &&
+                        auras[j].casterGuid == auras[i].casterGuid)
                         return false;
             }
         }

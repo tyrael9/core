@@ -211,6 +211,133 @@ void TestGroupHealValuesRemainBoundToTheirMemberAcrossMaps()
 }
 
 
+void TestPlayerAuraListsAreBoundedAndPreserveCompleteness()
+{
+    GroupRosterCursor roster = MakeRoster(2);
+    MapMemberPartitionCursor partition =
+        MakePartition(roster, 1, 11, 1, {100, 101});
+
+    MapMemberObservation& watched = partition.members.front();
+    watched.validFields |= MemberFieldAuras;
+    watched.auraCompleteness = ObservationCompleteness::Complete;
+    MapMemberAuraObservation watchAura;
+    watchAura.spellId = 24314; // Zul'Gurub Mandokir Watch.
+    watchAura.casterGuid = 9000;
+    watchAura.stackCount = 1;
+    watchAura.stackCountKnown = true;
+    watchAura.remainingMs = 5000;
+    watchAura.remainingTimeKnown = true;
+    watched.auras.push_back(watchAura);
+
+    MapMemberAuraObservation fearAura = watchAura;
+    fearAura.spellId = 19134; // Mandokir's Fear; Watch briefly permits movement.
+    fearAura.casterGuid = 9001;
+    fearAura.remainingMs = 250;
+    watched.auras.push_back(fearAura);
+
+    MapMemberObservation& partial = partition.members.back();
+    partial.validFields |= MemberFieldAuras;
+    partial.auraCompleteness = ObservationCompleteness::Partial;
+    // An empty Partial list is deliberately not evidence of Aura absence.
+
+    Check(watched.IsValid() && watched.HasCompleteAuraList(),
+          "complete Player Aura list, including Watch/Fear, is valid");
+    Check(partial.IsValid() && !partial.HasCompleteAuraList() &&
+          partial.auras.empty(),
+          "empty Partial Player Aura list never proves absence");
+    Check(MakeMember(100).IsValid() &&
+          !MakeMember(100).HasCompleteAuraList(),
+          "unavailable Player Aura field remains Unknown");
+
+    MapMemberObservation emptyComplete = MakeMember(100);
+    emptyComplete.validFields |= MemberFieldAuras;
+    emptyComplete.auraCompleteness = ObservationCompleteness::Complete;
+    Check(emptyComplete.IsValid() && emptyComplete.HasCompleteAuraList() &&
+          emptyComplete.auras.empty(),
+          "Complete empty Player Aura list is an authoritative absence sample");
+
+    MapMemberObservation orphanAura = MakeMember(100);
+    orphanAura.auras.push_back(watchAura);
+    Check(!orphanAura.IsValid(),
+          "Player Aura payload without its field-validity bit is rejected");
+
+    MapMemberObservation unknownCompleteness = MakeMember(100);
+    unknownCompleteness.validFields |= MemberFieldAuras;
+    Check(!unknownCompleteness.IsValid(),
+          "Player Aura field cannot advertise Unknown completeness");
+
+    MapMemberObservation invalidUnknownStack = MakeMember(100);
+    invalidUnknownStack.validFields |= MemberFieldAuras;
+    invalidUnknownStack.auraCompleteness = ObservationCompleteness::Complete;
+    MapMemberAuraObservation invalidStack = watchAura;
+    invalidStack.stackCountKnown = false;
+    invalidStack.stackCount = 1;
+    invalidUnknownStack.auras.push_back(invalidStack);
+    Check(!invalidUnknownStack.IsValid(),
+          "unknown Player Aura stack count cannot carry a guessed value");
+
+    MapMemberObservation duplicateAuras = MakeMember(100);
+    duplicateAuras.validFields |= MemberFieldAuras;
+    duplicateAuras.auraCompleteness = ObservationCompleteness::Complete;
+    duplicateAuras.auras.push_back(watchAura);
+    duplicateAuras.auras.push_back(watchAura);
+    Check(!duplicateAuras.IsValid(),
+          "duplicate Player Aura spell/caster identities are rejected");
+
+    MapMemberObservation sameSpellDifferentCasters = MakeMember(100);
+    sameSpellDifferentCasters.validFields |= MemberFieldAuras;
+    sameSpellDifferentCasters.auraCompleteness = ObservationCompleteness::Complete;
+    sameSpellDifferentCasters.auras.push_back(watchAura);
+    MapMemberAuraObservation secondCaster = watchAura;
+    secondCaster.casterGuid = 9002;
+    sameSpellDifferentCasters.auras.push_back(secondCaster);
+    Check(sameSpellDifferentCasters.IsValid(),
+          "same Player Aura spell from distinct casters remains representable");
+
+    MapMemberObservation oversized = MakeMember(100);
+    oversized.validFields |= MemberFieldAuras;
+    oversized.auraCompleteness = ObservationCompleteness::Partial;
+    for (std::size_t i = 0; i <= MaxMapMemberAuras; ++i)
+    {
+        MapMemberAuraObservation aura;
+        aura.spellId = static_cast<std::uint32_t>(i + 1);
+        aura.casterGuid = static_cast<Guid>(10000 + i);
+        oversized.auras.push_back(aura);
+    }
+    Check(!oversized.IsValid(),
+          "Player Aura observation is bounded by the DTO capacity");
+
+    std::vector<MapMemberPartitionCursor> partitions;
+    partitions.push_back(partition);
+    GroupObservationCursor cursor;
+    GroupRaidObservation reduced;
+    Check(ReduceGroupRaidObservation(
+              roster, partitions, 1000, 200, 100, cursor, reduced) ==
+              GroupRaidReductionResult::AcceptedComplete,
+          "Player Aura values reduce through the complete Group frame");
+    GroupRaidObservationMember const* reducedWatched = nullptr;
+    GroupRaidObservationMember const* reducedPartial = nullptr;
+    for (GroupRaidObservationMember const& member : reduced.members)
+    {
+        if (member.rosterMember.guid == 100)
+            reducedWatched = &member;
+        else if (member.rosterMember.guid == 101)
+            reducedPartial = &member;
+    }
+    Check(reducedWatched && reducedWatched->hasMapObservation &&
+          reducedWatched->mapObservation.HasCompleteAuraList() &&
+          reducedWatched->mapObservation.auras.size() == 2 &&
+          reducedWatched->mapObservation.auras[0].spellId == 24314 &&
+          reducedWatched->mapObservation.auras[1].spellId == 19134,
+          "Watch and Fear Aura values survive Group-wide reduction");
+    Check(reducedPartial && reducedPartial->hasMapObservation &&
+          reducedPartial->mapObservation.auraCompleteness ==
+              ObservationCompleteness::Partial &&
+          !reducedPartial->mapObservation.HasCompleteAuraList() &&
+          reducedPartial->mapObservation.auras.empty(),
+          "Partial Aura completeness survives Group-wide reduction without absence inference");
+}
+
 bool HasMemberObservation(
     GroupRaidObservation const& observation, Guid guid)
 {
@@ -471,6 +598,7 @@ int main()
 {
     TestCompleteTwoMapReductionAndPublicationEpoch();
     TestGroupHealValuesRemainBoundToTheirMemberAcrossMaps();
+    TestPlayerAuraListsAreBoundedAndPreserveCompleteness();
     TestMissingMemberRemainsUnknownAndPartial();
     TestPartialPartitionNeverContributesRetainedRows();
     TestDuplicateMemberAcrossMapsIsAmbiguous();

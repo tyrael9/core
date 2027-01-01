@@ -130,6 +130,81 @@ bool CaptureEncounterCreatureAuras(
     return true;
 }
 
+void CaptureGroupPlayerAuras(
+    Player* player, PartyBotEngine::Guid guid,
+    PartyBotEngine::GroupRaid::MapMemberObservation& member)
+{
+    using namespace PartyBotEngine::GroupRaid;
+    if (!player || !guid)
+        return;
+
+    Unit::SpellAuraHolderMap const& holders = player->GetSpellAuraHolderMap();
+    std::size_t const captureLimit =
+        std::min<std::size_t>(holders.size(), MaxMapMemberAuras);
+    std::vector<MapMemberAuraObservation> captured;
+    captured.reserve(captureLimit);
+    bool complete = holders.size() <= MaxMapMemberAuras;
+    std::size_t visited = 0;
+    for (Unit::SpellAuraHolderMap::const_iterator itr = holders.begin();
+         itr != holders.end(); ++itr)
+    {
+        if (visited >= MaxMapMemberAuras)
+        {
+            complete = false;
+            break;
+        }
+        ++visited;
+        SpellAuraHolder* const holder = itr->second;
+        if (!holder || holder->IsDeleted())
+        {
+            complete = false;
+            continue;
+        }
+
+        MapMemberAuraObservation aura;
+        aura.spellId = holder->GetId();
+        aura.casterGuid = holder->GetCasterGuid().GetRawValue();
+        std::uint32_t const stackCount = holder->GetStackAmount();
+        if (stackCount && stackCount <= 0xffu)
+        {
+            aura.stackCount = static_cast<std::uint8_t>(stackCount);
+            aura.stackCountKnown = true;
+        }
+        std::int32_t const remainingMs = holder->GetAuraDuration();
+        if (remainingMs >= 0)
+        {
+            aura.remainingMs = static_cast<std::uint32_t>(remainingMs);
+            aura.remainingTimeKnown = true;
+        }
+        if (!aura.IsValid())
+        {
+            complete = false;
+            continue;
+        }
+
+        bool duplicate = false;
+        for (MapMemberAuraObservation const& previous : captured)
+            if (previous.spellId == aura.spellId &&
+                previous.casterGuid == aura.casterGuid)
+            {
+                duplicate = true;
+                break;
+            }
+        if (duplicate)
+        {
+            complete = false;
+            continue;
+        }
+        captured.push_back(aura);
+    }
+
+    member.auras.swap(captured);
+    member.auraCompleteness = complete
+        ? ObservationCompleteness::Complete
+        : ObservationCompleteness::Partial;
+    member.validFields |= MemberFieldAuras;
+}
+
 void CaptureEncounterMapCreature(
     Creature* creature, Map* map,
     PartyBotEngine::GroupRaid::MapPartitionIdentity const& partition,
@@ -518,6 +593,10 @@ MapMemberPartitionFrame CapturePartyBotMapMemberPartitionFrame(
         MapMemberObservation member;
         member.memberGuid = memberGuid;
         member.bindingGeneration.value = bindingGeneration;
+
+        // Aura values are copied on this exact owning Map thread. A bounded
+        // Partial list retains positive facts but never implies absence.
+        CaptureGroupPlayerAuras(player, memberGuid, member);
 
         // Class/role facts are copied locally. Only a Bot in the authoritative
         // roster can become a healer candidate; Human healer casts still

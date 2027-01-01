@@ -1,0 +1,304 @@
+#ifndef MANGOS_PARTYBOT_ENCOUNTER_OBSERVATION_REDUCER_H
+#define MANGOS_PARTYBOT_ENCOUNTER_OBSERVATION_REDUCER_H
+
+#include "EncounterObservationSourceAlgorithms.h"
+#include "GroupRaidObservationTypes.h"
+
+#include <algorithm>
+#include <cstddef>
+#include <cstdint>
+#include <limits>
+#include <map>
+#include <vector>
+
+namespace PartyBotEngine {
+namespace GroupRaid {
+
+enum class EncounterObservationReductionResult : std::uint8_t
+{
+    AcceptedComplete,
+    AcceptedPartial,
+    InvalidGroupObservation,
+    InvalidSession,
+    InvalidTimeWindow,
+    TooManyPartitions,
+    WrongGroup,
+    EpochExhausted,
+    StalePublication
+};
+
+inline bool EncounterObservationSampleAge(
+    std::uint32_t nowMs, std::uint32_t sampleAtMs,
+    std::uint32_t maxAgeMs, std::uint32_t& ageMs)
+{
+    if (!ObservationSampleIsNotOlder(nowMs, sampleAtMs))
+        return false;
+    ageMs = static_cast<std::uint32_t>(nowMs - sampleAtMs);
+    return ageMs <= maxAgeMs;
+}
+
+inline bool EncounterObservationPartitionLess(
+    EncounterObservationPartition const& left,
+    EncounterObservationPartition const& right)
+{
+    if (left.identity.mapId != right.identity.mapId)
+        return left.identity.mapId < right.identity.mapId;
+    if (left.identity.instanceId != right.identity.instanceId)
+        return left.identity.instanceId < right.identity.instanceId;
+    return left.identity.lifetimeGeneration < right.identity.lifetimeGeneration;
+}
+
+inline bool EncounterMapPartitionCursorMatches(
+    EncounterMapPartitionCursor const& cursor,
+    GroupIdentity const& group, MembershipGeneration membership,
+    MapPartitionIdentity const& partition)
+{
+    return cursor.initialized && cursor.group == group &&
+        cursor.membership == membership && cursor.partition == partition;
+}
+
+// Reduces Map-owned encounter source frames against the exact partition set in
+// the already-reduced Group/Raid observation. Missing/stale/partial partitions
+// make the result Partial; subjects from only fresh Complete partitions may
+// remain visible, but consumers must not infer absence from a Partial frame.
+inline EncounterObservationReductionResult ReduceEncounterObservation(
+    GroupRaidObservation const& groupObservation,
+    EncounterSessionView const& session,
+    std::vector<EncounterMapPartitionCursor> const& sourcePartitions,
+    std::uint32_t nowMs, std::uint32_t maxAgeMs, std::uint32_t maxSkewMs,
+    EncounterObservationCursor& publicationCursor,
+    EncounterObservationFrame& output)
+{
+    if (!groupObservation.group.IsValid() ||
+        !groupObservation.membership.IsValid() ||
+        !groupObservation.epoch.IsValid() ||
+        !IsValidObservationCompleteness(groupObservation.completeness))
+        return EncounterObservationReductionResult::InvalidGroupObservation;
+    if (!session.hasIdentity || !session.identity.IsValid() ||
+        session.identity.group != groupObservation.group ||
+        !IsValidEncounterLifecycleState(session.lifecycle) ||
+        session.lifecycle == EncounterLifecycleState::Unknown ||
+        session.lifecycle == EncounterLifecycleState::Inactive)
+        return EncounterObservationReductionResult::InvalidSession;
+    if (maxAgeMs >= 0x80000000u || maxSkewMs >= 0x80000000u ||
+        maxSkewMs > maxAgeMs)
+        return EncounterObservationReductionResult::InvalidTimeWindow;
+    if (sourcePartitions.size() > MaxEncounterObservationPartitions ||
+        groupObservation.partitions.size() > MaxEncounterObservationPartitions)
+        return EncounterObservationReductionResult::TooManyPartitions;
+    if (publicationCursor.initialized &&
+        (publicationCursor.group != groupObservation.group ||
+         publicationCursor.encounter != session.identity))
+        publicationCursor = EncounterObservationCursor();
+    if (publicationCursor.initialized &&
+        publicationCursor.epoch.value ==
+            std::numeric_limits<std::uint64_t>::max())
+        return EncounterObservationReductionResult::EpochExhausted;
+
+    EncounterObservationFrame reduced;
+    reduced.group = groupObservation.group;
+    reduced.membership = groupObservation.membership;
+    reduced.encounter = session.identity;
+    reduced.sampledAtMs = nowMs;
+    reduced.lifecycle = session.lifecycle;
+    reduced.phaseKnown = false;
+    reduced.phaseId = 0;
+    bool complete = groupObservation.completeness ==
+        ObservationCompleteness::Complete;
+
+    std::uint32_t groupAgeMs = 0;
+    if (!EncounterObservationSampleAge(
+            nowMs, groupObservation.sampledAtMs, maxAgeMs, groupAgeMs))
+    {
+        complete = false;
+        reduced.issues |= EncounterObservationIssueMask(
+            EncounterObservationIssue::InvalidGroupObservation);
+    }
+
+    std::uint32_t oldestAgeMs = groupAgeMs;
+    std::uint32_t newestAgeMs = groupAgeMs;
+    bool haveSourceSample = true;
+
+    // The Group/Raid frame defines the complete expected Map set. A stale or
+    // unusable partition in that frame cannot be omitted from this decision.
+    for (GroupRaidObservationPartition const& expected :
+         groupObservation.partitions)
+    {
+        EncounterObservationPartition stamp;
+        stamp.identity = expected.partition;
+        stamp.sampledAtMs = expected.sampledAtMs;
+        stamp.completeness = expected.completeness;
+        stamp.fresh = expected.fresh;
+        stamp.usable = false;
+
+        if (!expected.partition.IsValid() || !expected.fresh ||
+            !expected.usable ||
+            expected.completeness != ObservationCompleteness::Complete)
+        {
+            complete = false;
+            reduced.issues |= EncounterObservationIssueMask(
+                EncounterObservationIssue::IncompletePartition);
+            reduced.partitions.push_back(stamp);
+            continue;
+        }
+
+        std::size_t matchCount = 0;
+        EncounterMapPartitionCursor const* match = nullptr;
+        for (EncounterMapPartitionCursor const& source : sourcePartitions)
+        {
+            if (source.partition == expected.partition &&
+                source.group == groupObservation.group)
+            {
+                ++matchCount;
+                match = &source;
+            }
+        }
+        if (matchCount != 1 || !match)
+        {
+            complete = false;
+            reduced.issues |= EncounterObservationIssueMask(
+                matchCount > 1 ? EncounterObservationIssue::DuplicatePartition
+                               : EncounterObservationIssue::MissingPartition);
+            reduced.partitions.push_back(stamp);
+            continue;
+        }
+
+        stamp.epoch = match->epoch;
+        stamp.sampledAtMs = match->sampledAtMs;
+        stamp.subjectCount = static_cast<std::uint32_t>(match->subjects.size());
+        stamp.completeness = match->completeness;
+        std::uint32_t sourceAgeMs = 0;
+        bool const sourceFresh = match->initialized &&
+            match->hasCompleteObservation &&
+            match->membership == groupObservation.membership &&
+            match->completeness == ObservationCompleteness::Complete &&
+            IsValidEncounterMapActivityState(match->activity) &&
+            EncounterObservationSampleAge(
+                nowMs, match->sampledAtMs, maxAgeMs, sourceAgeMs);
+        stamp.fresh = sourceFresh;
+        if (!sourceFresh)
+        {
+            complete = false;
+            reduced.issues |= EncounterObservationIssueMask(
+                EncounterObservationIssue::StalePartition);
+            reduced.partitions.push_back(stamp);
+            continue;
+        }
+
+        stamp.usable = true;
+        reduced.partitions.push_back(stamp);
+        if (sourceAgeMs > oldestAgeMs)
+            oldestAgeMs = sourceAgeMs;
+        if (!haveSourceSample || sourceAgeMs < newestAgeMs)
+            newestAgeMs = sourceAgeMs;
+        haveSourceSample = true;
+    }
+
+    // Any source cursor not represented by the exact Group/Raid partition set
+    // is stale, foreign or from a previous Map lifetime. Never merge it.
+    for (EncounterMapPartitionCursor const& source : sourcePartitions)
+    {
+        bool expected = false;
+        for (GroupRaidObservationPartition const& partition :
+             groupObservation.partitions)
+            if (source.partition == partition.partition)
+            {
+                expected = true;
+                break;
+            }
+        if (!expected)
+        {
+            complete = false;
+            reduced.issues |= EncounterObservationIssueMask(
+                EncounterObservationIssue::UnexpectedPartition);
+        }
+    }
+
+    if (oldestAgeMs - newestAgeMs > maxSkewMs)
+    {
+        complete = false;
+        reduced.issues |= EncounterObservationIssueMask(
+            EncounterObservationIssue::SampleSkewExceeded);
+        // Incoherent source samples are not exposed as one raid-wide view.
+        for (EncounterObservationPartition& partition : reduced.partitions)
+            partition.usable = false;
+    }
+    reduced.oldestSourceAgeMs = oldestAgeMs;
+    reduced.newestSourceAgeMs = newestAgeMs;
+
+    bool const coherent = oldestAgeMs - newestAgeMs <= maxSkewMs;
+    if (coherent)
+    {
+        std::map<Guid, EncounterSubjectObservation> subjectsByGuid;
+        std::map<Guid, bool> duplicateSubjects;
+        for (EncounterObservationPartition const& stamp : reduced.partitions)
+        {
+            if (!stamp.usable)
+                continue;
+
+            EncounterMapPartitionCursor const* source = nullptr;
+            for (EncounterMapPartitionCursor const& candidate : sourcePartitions)
+                if (candidate.partition == stamp.identity &&
+                    candidate.group == groupObservation.group)
+                {
+                    source = &candidate;
+                    break;
+                }
+            if (!source)
+                continue;
+
+            for (EncounterSubjectObservation const& subject : source->subjects)
+            {
+                if (!IsEncounterSubjectObservationValidForPartition(
+                        subject, source->partition))
+                {
+                    complete = false;
+                    reduced.issues |= EncounterObservationIssueMask(
+                        EncounterObservationIssue::InvalidSubject);
+                    continue;
+                }
+                if (subjectsByGuid.find(subject.guid) != subjectsByGuid.end())
+                {
+                    duplicateSubjects[subject.guid] = true;
+                    complete = false;
+                    reduced.issues |= EncounterObservationIssueMask(
+                        EncounterObservationIssue::DuplicateSubject);
+                    continue;
+                }
+                subjectsByGuid.emplace(subject.guid, subject);
+            }
+        }
+
+        for (auto const& duplicate : duplicateSubjects)
+            subjectsByGuid.erase(duplicate.first);
+        reduced.subjects.reserve(subjectsByGuid.size());
+        for (auto const& subject : subjectsByGuid)
+            reduced.subjects.push_back(subject.second);
+    }
+
+    reduced.completeness = complete
+        ? ObservationCompleteness::Complete
+        : ObservationCompleteness::Partial;
+
+    if (publicationCursor.initialized &&
+        publicationCursor.epoch.value ==
+            std::numeric_limits<std::uint64_t>::max())
+        return EncounterObservationReductionResult::EpochExhausted;
+    EncounterObservationCursor next = publicationCursor;
+    next.group = groupObservation.group;
+    next.encounter = session.identity;
+    next.epoch.value = next.initialized ? next.epoch.value + 1 : 1;
+    next.initialized = true;
+    reduced.epoch = next.epoch;
+    publicationCursor = next;
+    output = std::move(reduced);
+
+    return output.completeness == ObservationCompleteness::Complete
+        ? EncounterObservationReductionResult::AcceptedComplete
+        : EncounterObservationReductionResult::AcceptedPartial;
+}
+
+} // namespace GroupRaid
+} // namespace PartyBotEngine
+
+#endif

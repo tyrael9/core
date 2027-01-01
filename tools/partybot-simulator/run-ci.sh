@@ -180,7 +180,7 @@ replacements = {
     "PartyBot.Simulator.DatabaseNamePrefix": "partybot_sim_",
     "PartyBot.Simulator.MapId": "33",
     "PlayerBot.DecisionTrace": "1",
-    "PlayerBot.EngineShadow": "1",
+    "PlayerBot.EngineEnabled": "1",
 }
 
 for key, value in replacements.items():
@@ -2218,7 +2218,7 @@ if ! grep -Fq "[PartyBotSimulator] PASS: source Map::Remove retained an encounte
     exit 1
 fi
 
-if ! grep -Fq "[PartyBotSimulator] PASS: a real five-Player Group left the source Map, closed its last-PartyBot encounter exactly once, reacquired a distinct destination-map coordinator through PartyBotAI::UpdatePartyBotEngineShadow, started a new encounter from the destination roster, then closed it, removed its temporary GroupBind and restored every Player to the source instance." "$LOG_FILE"; then
+if ! grep -Fq "[PartyBotSimulator] PASS: a real five-Player Group left the source Map, closed its last-PartyBot encounter exactly once, reacquired a distinct destination-map coordinator through PartyBotAI::UpdatePartyBotEngine, started a new encounter from the destination roster, then closed it, removed its temporary GroupBind and restored every Player to the source instance." "$LOG_FILE"; then
     echo "[PartyBotSimulator] Missing Core-backed source-to-destination dungeon-map transfer PASS marker." | tee -a "$LOG_FILE"
     exit 1
 fi

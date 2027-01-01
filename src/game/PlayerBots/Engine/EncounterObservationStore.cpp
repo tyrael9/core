@@ -12,8 +12,11 @@ namespace {
 
 struct MapPartitionKey
 {
-    std::uint32_t mapId = 0;
-    std::uint32_t instanceId = 0;
+    std::uint32_t mapId;
+    std::uint32_t instanceId;
+
+    MapPartitionKey(std::uint32_t map, std::uint32_t instance)
+        : mapId(map), instanceId(instance) {}
 
     bool operator<(MapPartitionKey const& other) const
     {
@@ -138,7 +141,7 @@ public:
 
         std::lock_guard<std::mutex> lock(m_mutex);
         auto stateItr = m_partitions.find(
-            MapPartitionKey{partition.mapId, partition.instanceId});
+            MapPartitionKey(partition.mapId, partition.instanceId));
         if (stateItr == m_partitions.end() ||
             stateItr->second.identity != partition ||
             stateItr->second.retired)
@@ -253,11 +256,12 @@ EncounterMapActivityState EvaluateGroupEncounterActivity(
     std::vector<EncounterMapPartitionCursor> const& sources,
     std::uint32_t nowMs, std::uint32_t maxAgeMs)
 {
+    std::uint32_t groupAgeMs = 0;
     if (!groupObservation.group.IsValid() ||
         !groupObservation.membership.IsValid() ||
         !groupObservation.epoch.IsValid() ||
         !EncounterObservationSampleAge(
-            nowMs, groupObservation.sampledAtMs, maxAgeMs, maxAgeMs))
+            nowMs, groupObservation.sampledAtMs, maxAgeMs, groupAgeMs))
         return EncounterMapActivityState::Unknown;
 
     bool allInactive = groupObservation.completeness ==
@@ -482,10 +486,20 @@ public:
                     active = true;
                     break;
                 }
-            if (!active || itr->second.session.lastSeenFrame != m_frameGeneration)
+            if (!active)
                 itr = m_entries.erase(itr);
             else
+            {
+                // A Group can remain live while its current Group/Raid
+                // observation is temporarily unavailable. Preserve an active
+                // session identity, but never keep publishing its prior frame.
+                if (itr->second.session.lastSeenFrame != m_frameGeneration)
+                {
+                    itr->second.hasObservation = false;
+                    itr->second.observation = EncounterObservationFrame();
+                }
                 ++itr;
+            }
         }
     }
 

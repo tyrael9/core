@@ -36,6 +36,15 @@ void TestCompleteAndPartialSourceSets()
     Check(snapshot.IsValid(), "complete stable source set is accepted");
     Check(snapshot.sources.front().subjectEntry == 14515,
           "optional source-to-Creature entry mapping is retained as a value");
+    snapshot.sources.front().phaseEvidenceAuraSpellId = 24190;
+    snapshot.sources.front().positivePhaseId = 2;
+    Check(snapshot.IsValid(), "paired positive phase evidence marker is accepted");
+    snapshot.sources.front().positivePhaseId = 0;
+    Check(!snapshot.IsValid(), "phase evidence marker cannot omit its positive phase ID");
+    snapshot.sources.front().positivePhaseId = 2;
+    snapshot.sources.front().subjectEntry = 0;
+    Check(!snapshot.IsValid(), "phase evidence marker requires an audited subject entry");
+    snapshot.sources.front().subjectEntry = 14515;
 
     snapshot.completeness = InstanceEncounterSourceCompleteness::Partial;
     snapshot.sources.pop_back();

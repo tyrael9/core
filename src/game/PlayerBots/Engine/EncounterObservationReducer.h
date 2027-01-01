@@ -373,6 +373,7 @@ inline EncounterObservationReductionResult ReduceEncounterObservation(
                 binding.sourceId = sourceRow.sourceId;
                 std::size_t matchCount = 0;
                 Guid matchedGuid = 0;
+                EncounterSubjectObservation const* matchedSubject = nullptr;
                 if (sourceRow.subjectEntry != 0)
                 {
                     for (EncounterSubjectObservation const& subject : reduced.subjects)
@@ -382,6 +383,7 @@ inline EncounterObservationReductionResult ReduceEncounterObservation(
                         {
                             ++matchCount;
                             matchedGuid = subject.guid;
+                            matchedSubject = &subject;
                         }
                 }
                 if (matchCount == 1)
@@ -389,6 +391,15 @@ inline EncounterObservationReductionResult ReduceEncounterObservation(
                     binding.state =
                         EncounterInstanceSourceSubjectBindingState::Unique;
                     binding.subjectGuid = matchedGuid;
+                    if (sourceRow.phaseEvidenceAuraSpellId != 0 &&
+                        matchedSubject &&
+                        (matchedSubject->validFields & EncounterSubjectHasAuras))
+                        for (EncounterAuraObservation const& aura : matchedSubject->auras)
+                            if (aura.spellId == sourceRow.phaseEvidenceAuraSpellId)
+                            {
+                                binding.observedPhaseId = sourceRow.positivePhaseId;
+                                break;
+                            }
                 }
                 else if (matchCount > 1)
                 {

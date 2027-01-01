@@ -23,6 +23,7 @@
 #include <cmath>
 #include <map>
 #include <utility>
+#include <vector>
 
 namespace PartyBotHost
 {
@@ -55,6 +56,8 @@ bool CopyDetachedInstanceEncounterSources(
         EncounterInstanceSourceObservation copy;
         copy.sourceId = row.sourceId;
         copy.subjectEntry = row.subjectEntry;
+        copy.phaseEvidenceAuraSpellId = row.phaseEvidenceAuraSpellId;
+        copy.positivePhaseId = row.positivePhaseId;
         switch (row.state)
         {
             case ::InstanceEncounterSourceState::Unknown: copy.state = EncounterInstanceSourceState::Unknown; break;
@@ -73,6 +76,54 @@ bool CopyDetachedInstanceEncounterSources(
         detached = EncounterInstanceSourceSnapshot();
         return false;
     }
+    return true;
+}
+
+bool CaptureEncounterCreatureAuras(
+    Creature* creature, PartyBotEngine::Guid guid,
+    PartyBotEngine::GroupRaid::EncounterSubjectObservation& subject)
+{
+    using namespace PartyBotEngine::GroupRaid;
+    if (!creature || !guid)
+        return false;
+    Unit::SpellAuraHolderMap const& holders = creature->GetSpellAuraHolderMap();
+    if (holders.size() > MaxEncounterObservationAurasPerSubject)
+        return false;
+
+    std::vector<EncounterAuraObservation> captured;
+    captured.reserve(holders.size());
+    for (Unit::SpellAuraHolderMap::const_iterator itr = holders.begin();
+         itr != holders.end(); ++itr)
+    {
+        SpellAuraHolder* const holder = itr->second;
+        if (!holder || holder->IsDeleted())
+            return false;
+        EncounterAuraObservation aura;
+        aura.spellId = holder->GetId();
+        aura.casterGuid = holder->GetCasterGuid().GetRawValue();
+        aura.targetGuid = guid;
+        std::uint32_t const stackCount = holder->GetStackAmount();
+        if (stackCount && stackCount <= 0xffu)
+        {
+            aura.stackCount = static_cast<std::uint8_t>(stackCount);
+            aura.stackCountKnown = true;
+        }
+        std::int32_t const remainingMs = holder->GetAuraDuration();
+        if (remainingMs >= 0)
+        {
+            aura.remainingMs = static_cast<std::uint32_t>(remainingMs);
+            aura.remainingTimeKnown = true;
+        }
+        if (!aura.IsValidFor(guid))
+            return false;
+        for (EncounterAuraObservation const& previous : captured)
+            if (previous.spellId == aura.spellId &&
+                previous.casterGuid == aura.casterGuid)
+                return false;
+        captured.push_back(aura);
+    }
+    subject.auras.swap(captured);
+    subject.validFields |= EncounterSubjectHasAuras;
     return true;
 }
 
@@ -132,6 +183,8 @@ void CaptureEncounterMapCreature(
         subject.position.z = z; subject.position.orientation = o;
         subject.validFields |= EncounterSubjectHasPosition;
     }
+    // Publish Aura completeness only when the entire bounded list is valid.
+    CaptureEncounterCreatureAuras(creature, guid, subject);
     subjects.emplace(guid, std::move(subject));
 }
 
@@ -296,48 +349,8 @@ void CaptureEncounterCreature(
         subject.validFields |= EncounterSubjectHasCast;
     }
 
-    Unit::SpellAuraHolderMap const& holders =
-        creature->GetSpellAuraHolderMap();
-    subject.auras.reserve(std::min(
-        holders.size(), MaxEncounterObservationAurasPerSubject));
-    for (Unit::SpellAuraHolderMap::const_iterator itr = holders.begin();
-         itr != holders.end(); ++itr)
-    {
-        SpellAuraHolder* const holder = itr->second;
-        if (!holder || holder->IsDeleted())
-        {
-            sourceComplete = false;
-            continue;
-        }
-        if (subject.auras.size() >= MaxEncounterObservationAurasPerSubject)
-        {
-            sourceComplete = false;
-            break;
-        }
-
-        EncounterAuraObservation aura;
-        aura.spellId = holder->GetId();
-        aura.casterGuid = holder->GetCasterGuid().GetRawValue();
-        aura.targetGuid = guid;
-
-        std::uint32_t const stackCount = holder->GetStackAmount();
-        if (stackCount && stackCount <= 0xffu)
-        {
-            aura.stackCount = static_cast<std::uint8_t>(stackCount);
-            aura.stackCountKnown = true;
-        }
-        else if (stackCount > 0xffu)
-            sourceComplete = false;
-
-        std::int32_t const remainingMs = holder->GetAuraDuration();
-        if (remainingMs >= 0)
-        {
-            aura.remainingMs = static_cast<std::uint32_t>(remainingMs);
-            aura.remainingTimeKnown = true;
-        }
-        subject.auras.push_back(aura);
-    }
-    subject.validFields |= EncounterSubjectHasAuras;
+    if (!CaptureEncounterCreatureAuras(creature, guid, subject))
+        sourceComplete = false;
 
     subjects.emplace(guid, std::move(subject));
 }

@@ -52,10 +52,17 @@ struct InstanceEncounterSourceObservation
     // Optional positive identity join to a Creature entry in the same Map.
     // Zero means that this source has no audited Creature-entry mapping.
     std::uint32_t subjectEntry = 0;
+    // Optional positive phase marker; both values require an audited subject entry.
+    std::uint32_t phaseEvidenceAuraSpellId = 0;
+    std::uint32_t positivePhaseId = 0;
 
     bool IsValid() const
     {
-        return sourceId != 0 && IsValidInstanceEncounterSourceState(state);
+        bool const hasPhaseEvidence = phaseEvidenceAuraSpellId != 0 ||
+            positivePhaseId != 0;
+        return sourceId != 0 && IsValidInstanceEncounterSourceState(state) &&
+            (!hasPhaseEvidence || (subjectEntry != 0 &&
+                phaseEvidenceAuraSpellId != 0 && positivePhaseId != 0));
     }
 };
 

@@ -267,9 +267,15 @@ struct EncounterInstanceSourceObservation
     std::uint32_t sourceId = 0;
     EncounterInstanceSourceState state = EncounterInstanceSourceState::Unknown;
     std::uint32_t subjectEntry = 0;
+    std::uint32_t phaseEvidenceAuraSpellId = 0;
+    std::uint32_t positivePhaseId = 0;
     bool IsValid() const
     {
-        return sourceId != 0 && IsValidEncounterInstanceSourceState(state);
+        bool const hasPhaseEvidence = phaseEvidenceAuraSpellId != 0 ||
+            positivePhaseId != 0;
+        return sourceId != 0 && IsValidEncounterInstanceSourceState(state) &&
+            (!hasPhaseEvidence || (subjectEntry != 0 &&
+                phaseEvidenceAuraSpellId != 0 && positivePhaseId != 0));
     }
 };
 
@@ -321,11 +327,15 @@ struct EncounterInstanceSourceSubjectBinding
     EncounterInstanceSourceSubjectBindingState state =
         EncounterInstanceSourceSubjectBindingState::Unknown;
     Guid subjectGuid = 0;
+    std::uint32_t observedPhaseId = 0; // Zero means phase evidence is Unknown.
 
     bool IsValid() const
     {
         if (sourceId == 0 ||
             !IsValidEncounterInstanceSourceSubjectBindingState(state))
+            return false;
+        if (state != EncounterInstanceSourceSubjectBindingState::Unique &&
+            observedPhaseId != 0)
             return false;
         return state == EncounterInstanceSourceSubjectBindingState::Unique
             ? subjectGuid != 0 : subjectGuid == 0;

@@ -309,6 +309,7 @@ inline EncounterObservationValidationResult ValidateEncounterObservationFrame(
 
             std::size_t matchCount = 0;
             Guid matchedGuid = 0;
+            EncounterSubjectObservation const* matchedSubject = nullptr;
             if (sourceRow.subjectEntry != 0)
                 for (EncounterSubjectObservation const& subject : frame.subjects)
                     if (SameEncounterPartitionIdentity(
@@ -318,6 +319,7 @@ inline EncounterObservationValidationResult ValidateEncounterObservationFrame(
                     {
                         ++matchCount;
                         matchedGuid = subject.guid;
+                        matchedSubject = &subject;
                     }
 
             bool const matchesBinding =
@@ -331,6 +333,19 @@ inline EncounterObservationValidationResult ValidateEncounterObservationFrame(
                  binding->state == EncounterInstanceSourceSubjectBindingState::Ambiguous &&
                  binding->subjectGuid == 0);
             if (!matchesBinding)
+                return EncounterObservationValidationResult::InstanceSourceSubjectBindingMismatch;
+
+            std::uint32_t observedPhaseId = 0;
+            if (matchCount == 1 && sourceRow.phaseEvidenceAuraSpellId != 0 &&
+                matchedSubject &&
+                (matchedSubject->validFields & EncounterSubjectHasAuras))
+                for (EncounterAuraObservation const& aura : matchedSubject->auras)
+                    if (aura.spellId == sourceRow.phaseEvidenceAuraSpellId)
+                    {
+                        observedPhaseId = sourceRow.positivePhaseId;
+                        break;
+                    }
+            if (binding->observedPhaseId != observedPhaseId)
                 return EncounterObservationValidationResult::InstanceSourceSubjectBindingMismatch;
         }
     }

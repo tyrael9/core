@@ -181,6 +181,8 @@ void TestInstanceSourcePartitionContract()
     first.snapshot.schemaVersion = 1;
     first.snapshot.completeness = EncounterInstanceSourceCompleteness::Partial;
     first.snapshot.sources.push_back({1, EncounterInstanceSourceState::InProgress, 14507});
+    first.snapshot.sources.front().phaseEvidenceAuraSpellId = 24190;
+    first.snapshot.sources.front().positivePhaseId = 2;
     first.subjectBindings.push_back({1,
         EncounterInstanceSourceSubjectBindingState::Unique,
         frame.subjects.front().guid});
@@ -188,6 +190,42 @@ void TestInstanceSourcePartitionContract()
     Check(ValidateEncounterObservationFrame(frame, frame.group, frame.membership, 1010, 100) ==
               EncounterObservationValidationResult::AcceptedComplete,
           "Partial script roster does not downgrade complete subject census");
+
+    EncounterAuraObservation phaseAura;
+    phaseAura.spellId = 24190;
+    phaseAura.targetGuid = frame.subjects.front().guid;
+    frame.subjects.front().auras.push_back(phaseAura);
+    frame.instanceSourcePartitions.front().subjectBindings.front().observedPhaseId = 2;
+    Check(ValidateEncounterObservationFrame(frame, frame.group, frame.membership, 1010, 100) ==
+              EncounterObservationValidationResult::AcceptedComplete,
+          "positive phase ID is accepted only with the exact Unique subject's observed Aura");
+
+    frame.subjects.front().auras.clear();
+    Check(ValidateEncounterObservationFrame(frame, frame.group, frame.membership, 1010, 100) ==
+              EncounterObservationValidationResult::InstanceSourceSubjectBindingMismatch,
+          "validator rejects phase evidence after the marker Aura disappears");
+    frame.instanceSourcePartitions.front().subjectBindings.front().observedPhaseId = 0;
+    Check(ValidateEncounterObservationFrame(frame, frame.group, frame.membership, 1010, 100) ==
+              EncounterObservationValidationResult::AcceptedComplete,
+          "marker Aura absence leaves phase Unknown, not Phase 1");
+
+    frame.subjects.front().validFields &= ~EncounterSubjectHasAuras;
+    frame.instanceSourcePartitions.front().subjectBindings.front().observedPhaseId = 2;
+    Check(ValidateEncounterObservationFrame(frame, frame.group, frame.membership, 1010, 100) ==
+              EncounterObservationValidationResult::InstanceSourceSubjectBindingMismatch,
+          "validator rejects phase claims when Aura completeness is Unknown");
+    frame.instanceSourcePartitions.front().subjectBindings.front().observedPhaseId = 0;
+    frame.subjects.front().validFields |= EncounterSubjectHasAuras;
+    Check(ValidateEncounterObservationFrame(frame, frame.group, frame.membership, 1010, 100) ==
+              EncounterObservationValidationResult::AcceptedComplete,
+          "Unknown Aura completeness remains an accepted Unknown phase");
+
+    EncounterInstanceSourceSubjectBinding invalidAmbiguousPhase;
+    invalidAmbiguousPhase.sourceId = 1;
+    invalidAmbiguousPhase.state = EncounterInstanceSourceSubjectBindingState::Ambiguous;
+    invalidAmbiguousPhase.observedPhaseId = 2;
+    Check(!invalidAmbiguousPhase.IsValid(),
+          "Ambiguous source binding cannot carry positive phase evidence");
 
     frame.instanceSourcePartitions.front().subjectBindings.front().subjectGuid++;
     Check(ValidateEncounterObservationFrame(frame, frame.group, frame.membership, 1010, 100) ==

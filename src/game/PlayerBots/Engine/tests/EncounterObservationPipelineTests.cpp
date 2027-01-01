@@ -313,6 +313,12 @@ void TestTwoMapEncounterReduction()
         { MakeCreature(1101, 14507, mapA) });
     inputA.epoch.value = 1;
     inputA.instanceSources = MakeInstanceSources();
+    inputA.instanceSources.sources[0].phaseEvidenceAuraSpellId = 24190;
+    inputA.instanceSources.sources[0].positivePhaseId = 2;
+    EncounterAuraObservation arlokkTransform;
+    arlokkTransform.spellId = 24190;
+    arlokkTransform.targetGuid = 1101;
+    inputA.subjects.front().auras.push_back(arlokkTransform);
     EncounterMapPartitionObservation inputB = MakeMapObservation(
         group, membership, mapB, 990, EncounterMapActivityState::Active,
         { MakeCreature(1201, 14507, mapB) });
@@ -353,6 +359,8 @@ void TestTwoMapEncounterReduction()
           frame.instanceSourcePartitions[0].subjectBindings[0].state ==
               EncounterInstanceSourceSubjectBindingState::Unique &&
           frame.instanceSourcePartitions[0].subjectBindings[0].subjectGuid == 1101 &&
+          frame.instanceSourcePartitions[0].subjectBindings[0].observedPhaseId == 2 &&
+          frame.instanceSourcePartitions[1].subjectBindings[0].observedPhaseId == 0 &&
           frame.instanceSourcePartitions[1].subjectBindings[0].state ==
               EncounterInstanceSourceSubjectBindingState::Unique &&
           frame.instanceSourcePartitions[1].subjectBindings[0].subjectGuid == 1201 &&
@@ -410,6 +418,11 @@ void TestInstanceSourceSubjectBindingAmbiguityAndUnknown()
           MakeCreature(1602, 14507, partition) });
     input.epoch.value = 1;
     input.instanceSources = MakeInstanceSources();
+    input.instanceSources.sources[0].phaseEvidenceAuraSpellId = 24190;
+    input.instanceSources.sources[0].positivePhaseId = 2;
+    input.subjects.front().auras.push_back(EncounterAuraObservation());
+    input.subjects.front().auras.back().spellId = 24190;
+    input.subjects.front().auras.back().targetGuid = 1601;
     EncounterMapPartitionCursor source;
     Check(ApplyEncounterMapPartitionObservation(source, input) ==
               EncounterMapPartitionApplyResult::AcceptedComplete,
@@ -424,7 +437,8 @@ void TestInstanceSourceSubjectBindingAmbiguityAndUnknown()
           frame.instanceSourcePartitions.front().subjectBindings.size() == 2 &&
           frame.instanceSourcePartitions.front().subjectBindings[0].state ==
               EncounterInstanceSourceSubjectBindingState::Ambiguous &&
-          frame.instanceSourcePartitions.front().subjectBindings[0].subjectGuid == 0,
+          frame.instanceSourcePartitions.front().subjectBindings[0].subjectGuid == 0 &&
+           frame.instanceSourcePartitions.front().subjectBindings[0].observedPhaseId == 0,
           "multiple same-entry Creatures produce an explicit Ambiguous binding without a GUID");
 
     input.epoch.value = 2;
@@ -444,6 +458,71 @@ void TestInstanceSourceSubjectBindingAmbiguityAndUnknown()
           missingFrame.instanceSourcePartitions.front().subjectBindings[0].subjectGuid == 0,
           "missing source-entry match stays Unknown and never claims Boss absence");
 }
+void TestPositiveAuraPhaseEvidenceIsPositiveOnly()
+{
+    GroupIdentity const group = MakeGroup();
+    MembershipGeneration const membership = MakeMembership();
+    MapPartitionIdentity const partition = MakePartition(309, 50, 13);
+    GroupRaidObservation const groupObservation = MakeGroupObservation(
+        group, membership, {partition}, 1000);
+    EncounterMapPartitionObservation input = MakeMapObservation(
+        group, membership, partition, 995, EncounterMapActivityState::Active,
+        { MakeCreature(1701, 14507, partition) });
+    input.epoch.value = 1;
+    input.instanceSources = MakeInstanceSources();
+    input.instanceSources.sources[0].phaseEvidenceAuraSpellId = 24190;
+    input.instanceSources.sources[0].positivePhaseId = 2;
+    EncounterAuraObservation transform;
+    transform.spellId = 24190;
+    transform.targetGuid = 1701;
+    input.subjects.front().auras.push_back(transform);
+
+    EncounterMapPartitionCursor source;
+    Check(ApplyEncounterMapPartitionObservation(source, input) ==
+              EncounterMapPartitionApplyResult::AcceptedComplete,
+          "positive phase marker Map sample is accepted");
+    EncounterObservationCursor cursor;
+    EncounterObservationFrame frame;
+    Check(ReduceEncounterObservation(groupObservation, MakeSession(group),
+              {source}, 1010, 100, 50, cursor, frame) ==
+              EncounterObservationReductionResult::AcceptedComplete &&
+          frame.instanceSourcePartitions.front().subjectBindings.front().state ==
+              EncounterInstanceSourceSubjectBindingState::Unique &&
+          frame.instanceSourcePartitions.front().subjectBindings.front().observedPhaseId == 2,
+          "exact Unique Boss plus its observed transform Aura yields positive phase evidence");
+    Check(ValidateEncounterObservationFrame(frame, group, membership, 1010, 100) ==
+              EncounterObservationValidationResult::AcceptedComplete,
+          "positive Aura phase evidence passes detached contract validation");
+
+    input.epoch.value = 2;
+    input.sampledAtMs = 1005;
+    input.subjects.front().auras.clear();
+    Check(ApplyEncounterMapPartitionObservation(source, input) ==
+              EncounterMapPartitionApplyResult::AcceptedComplete,
+          "newer complete Aura-list sample without marker is accepted");
+    EncounterObservationCursor absentCursor;
+    EncounterObservationFrame absentFrame;
+    Check(ReduceEncounterObservation(groupObservation, MakeSession(group),
+              {source}, 1015, 100, 50, absentCursor, absentFrame) ==
+              EncounterObservationReductionResult::AcceptedComplete &&
+          absentFrame.instanceSourcePartitions.front().subjectBindings.front().observedPhaseId == 0,
+          "Aura absence leaves phase Unknown rather than inferring Phase 1");
+
+    input.epoch.value = 3;
+    input.sampledAtMs = 1010;
+    input.subjects.front().validFields &= ~EncounterSubjectHasAuras;
+    Check(ApplyEncounterMapPartitionObservation(source, input) ==
+              EncounterMapPartitionApplyResult::AcceptedComplete,
+          "unknown Aura-completeness sample is accepted");
+    EncounterObservationCursor unknownCursor;
+    EncounterObservationFrame unknownFrame;
+    Check(ReduceEncounterObservation(groupObservation, MakeSession(group),
+              {source}, 1020, 100, 50, unknownCursor, unknownFrame) ==
+              EncounterObservationReductionResult::AcceptedComplete &&
+          unknownFrame.instanceSourcePartitions.front().subjectBindings.front().observedPhaseId == 0,
+          "unknown Aura completeness cannot claim any phase");
+}
+
 void TestMissingStaleAndIncompletePartitionsFailClosed()
 {
     GroupIdentity const group = MakeGroup();
@@ -884,6 +963,7 @@ int main()
     TestMapCursorEpochAndPartialInvalidation();
     TestTwoMapEncounterReduction();
     TestInstanceSourceSubjectBindingAmbiguityAndUnknown();
+    TestPositiveAuraPhaseEvidenceIsPositiveOnly();
     TestMissingStaleAndIncompletePartitionsFailClosed();
     TestDuplicateSubjectsAndSampleSkew();
     TestWorldStoreEncounterLifecycleAndMapLifetime();

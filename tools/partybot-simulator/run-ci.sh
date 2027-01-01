@@ -2327,7 +2327,7 @@ if ! grep -Fq "[PartyBotSimulator] PASS: created, ran a bounded Core Creature co
     exit 1
 fi
 
-if ! grep -Fq "[PartyBotSimulator] PASS: F50 real PartyBotAI::UpdateAI registered the production FollowPartyLeader strategy, selected the value-only Group leader GUID, and executed the Core FollowMovementGenerator without entering Legacy policy or registering Shadow strategies." "$LOG_FILE"; then
+if ! grep -Fq "[PartyBotSimulator] PASS: F50 real PartyBotAI::UpdateAI registered the production FollowPartyLeader strategy, selected the value-only Group leader GUID, and executed the Core FollowMovementGenerator without entering Legacy policy or registering simulator-only candidate strategies." "$LOG_FILE"; then
     echo "[PartyBotSimulator] The F50 production NewEngine follow PASS marker was not found." | tee -a "$LOG_FILE"
     exit 1
 fi

@@ -50,6 +50,8 @@ struct ThreatImpactEstimate {
 enum class PartyRole : std::uint8_t { Unknown, Tank, MainTank, Healer, RangedDamage, MeleeDamage, Support };
 enum class ActionChannel : std::uint8_t { GlobalCooldown, Movement, Targeting, Utility };
 enum class ActionResult : std::uint8_t { NotAttempted, Success, Impossible, Useless, Failed, Skipped };
+// Numeric values are emitted in decision diagnostics and simulator records.
+// Keep this enum append-only so existing status values remain stable.
 enum class CandidateStatus : std::uint8_t {
     RejectedMissingAction,
     RejectedImpossible,
@@ -58,13 +60,17 @@ enum class CandidateStatus : std::uint8_t {
     RejectedInvalidPriority,
     RejectedThreatUnknown,
     RejectedThreatBudget,
-    RejectedHardConstraint,
     NotSelected,
     Selected,
     Queued,
     Executed,
-    ExecutionFailed
+    ExecutionFailed,
+    RejectedHardConstraint
 };
+static_assert(static_cast<std::uint8_t>(CandidateStatus::ExecutionFailed) == 11u,
+              "CandidateStatus diagnostic ordinals are append-only");
+static_assert(static_cast<std::uint8_t>(CandidateStatus::RejectedHardConstraint) == 12u,
+              "new CandidateStatus values must be appended");
 enum class ReservationType : std::uint8_t { Heal, CrowdControl, Interrupt, Target, Dispel, Resurrection };
 enum class TriggerEvaluationStatus : std::uint8_t {
     CadenceSkipped,

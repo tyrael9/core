@@ -79,11 +79,23 @@ void CaptureEncounterCreature(
         sourceComplete = false;
 
     Unit* const victim = creature->GetVictim();
-    subject.victim.state = victim
-        ? EncounterGuidFactState::Present : EncounterGuidFactState::None;
     if (victim)
-        subject.victim.value = victim->GetObjectGuid().GetRawValue();
-    subject.validFields |= EncounterSubjectHasVictim;
+    {
+        Guid const victimGuid = victim->GetObjectGuid().GetRawValue();
+        if (victimGuid)
+        {
+            subject.victim.state = EncounterGuidFactState::Present;
+            subject.victim.value = victimGuid;
+            subject.validFields |= EncounterSubjectHasVictim;
+        }
+        else
+            sourceComplete = false;
+    }
+    else
+    {
+        subject.victim.state = EncounterGuidFactState::None;
+        subject.validFields |= EncounterSubjectHasVictim;
+    }
 
     float const x = creature->GetPositionX();
     float const y = creature->GetPositionY();
@@ -119,12 +131,15 @@ void CaptureEncounterCreature(
             currentSpell->m_targets.getUnitTargetGuid().GetRawValue();
         subject.cast.durationMs = currentSpell->GetCastedTime();
         subject.cast.channeling = channeling;
+        subject.validFields |= EncounterSubjectHasCast;
     }
     else if (currentSpell)
         sourceComplete = false;
     else
+    {
         subject.hasCast = EncounterFactState::False;
-    subject.validFields |= EncounterSubjectHasCast;
+        subject.validFields |= EncounterSubjectHasCast;
+    }
 
     Unit::SpellAuraHolderMap const& holders =
         creature->GetSpellAuraHolderMap();

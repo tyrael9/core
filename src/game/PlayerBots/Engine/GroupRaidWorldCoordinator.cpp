@@ -1,6 +1,7 @@
 #include "GroupRaidWorldCoordinator.h"
 
 #include "GroupRaidObservationStore.h"
+#include "EncounterObservationStore.h"
 #include "GroupRaidAssignmentAuthority.h"
 #include "GroupRaidCandidateProducer.h"
 
@@ -31,6 +32,31 @@ void ProcessGroupRaidWorldFrame(
             GroupRaidObservationDefaultMaxSampleSkewMs());
     }
     EndGroupRaidObservationFrame();
+
+    // Encounter source frames are reduced on the same World-thread barrier.
+    // One Group-wide encounter view consumes all of its owning-Map partitions;
+    // stale/missing/Partial sources never end an active encounter or imply
+    // that a missing subject has despawned.
+    std::vector<GroupIdentity> activeEncounterGroups;
+    activeEncounterGroups.reserve(currentGroupRosters.size());
+    BeginEncounterObservationWorldFrame();
+    for (GroupRosterCursor const& roster : currentGroupRosters)
+    {
+        activeEncounterGroups.push_back(roster.group);
+        GroupRaidObservation observation;
+        if (!CopyCurrentGroupRaidObservation(
+                roster.group, roster.membership, observationSampledAtMs,
+                GroupRaidObservationDefaultMaxSourceAgeMs(),
+                observation))
+            continue;
+
+        ProcessEncounterObservationGroupFrame(
+            observation, observationSampledAtMs,
+            EncounterObservationDefaultMaxSourceAgeMs(),
+            EncounterObservationDefaultMaxSampleSkewMs(),
+            EncounterObservationDefaultSettleMs());
+    }
+    EndEncounterObservationWorldFrame(activeEncounterGroups);
 
     // One World-thread producer builds one complete candidate batch from all
     // Map partitions and submits it once to the process-wide Group authority.

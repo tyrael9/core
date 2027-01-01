@@ -383,6 +383,30 @@ void TestWorldStoreEncounterLifecycleAndMapLifetime()
           "World frame combines Map subjects under one active encounter");
     std::uint64_t const firstEncounterId = frame.encounter.encounterId;
 
+    a[0] = MakeMapObservation(group, membership, mapA, 1050,
+        EncounterMapActivityState::Unknown,
+        { MakeCreature(1403, 14507, mapA) });
+    a[0].completeness = ObservationCompleteness::Partial;
+    b[0] = MakeMapObservation(group, membership, mapB, 1050,
+        EncounterMapActivityState::Unknown, {});
+    b[0].completeness = ObservationCompleteness::Partial;
+    Check(PublishEncounterMapPartitionObservationFrame(mapA, 1050, a) ==
+              EncounterMapPartitionPublishResult::Accepted &&
+          PublishEncounterMapPartitionObservationFrame(mapB, 1050, b) ==
+              EncounterMapPartitionPublishResult::Accepted,
+          "both Map partitions publish fresh Unknown/Partial observations");
+    BeginEncounterObservationWorldFrame();
+    ProcessEncounterObservationGroupFrame(
+        MakeGroupObservation(group, membership, {mapA, mapB}, 1050),
+        1050, 500, 100, 500);
+    EndEncounterObservationWorldFrame(activeGroups);
+    Check(CopyCurrentEncounterObservation(group, membership, 1050, 500, frame) &&
+          frame.lifecycle == EncounterLifecycleState::Active &&
+          frame.completeness == ObservationCompleteness::Partial &&
+          frame.encounter.encounterId == firstEncounterId &&
+          frame.subjects.size() == 1 && frame.subjects.front().guid == 1403,
+          "Unknown Map samples preserve the active identity and current positive facts");
+
     a[0] = MakeMapObservation(group, membership, mapA, 1100,
         EncounterMapActivityState::Inactive, {});
     b[0] = MakeMapObservation(group, membership, mapB, 1100,

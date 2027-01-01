@@ -1,4 +1,5 @@
 #include "EncounterObservationStore.h"
+#include "EncounterObservationContract.h"
 
 #include <cstdlib>
 #include <iostream>
@@ -43,7 +44,7 @@ MapPartitionIdentity MakePartition(
 }
 
 EncounterSubjectObservation MakeCreature(
-    Guid guid, std::uint32_t entry, MapPartitionIdentity const& source)
+    PartyBotEngine::Guid guid, std::uint32_t entry, MapPartitionIdentity const& source)
 {
     EncounterSubjectObservation subject;
     subject.guid = guid;

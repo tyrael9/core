@@ -168,10 +168,11 @@ EncounterMapPartitionObservation MakeMapObservation(
 
 EncounterInstanceSourceSnapshot MakeInstanceSources(
     EncounterInstanceSourceCompleteness completeness =
-        EncounterInstanceSourceCompleteness::Complete)
+        EncounterInstanceSourceCompleteness::Complete,
+    std::uint32_t schemaVersion = 1)
 {
     EncounterInstanceSourceSnapshot snapshot;
-    snapshot.sourceSetId = 309; snapshot.schemaVersion = 1;
+    snapshot.sourceSetId = 309; snapshot.schemaVersion = schemaVersion;
     snapshot.completeness = completeness;
     snapshot.sources.push_back({1, EncounterInstanceSourceState::Completed});
     snapshot.sources.push_back({2, EncounterInstanceSourceState::InProgress});
@@ -311,10 +312,13 @@ void TestTwoMapEncounterReduction()
         group, membership, mapA, 995, EncounterMapActivityState::Active,
         { MakeCreature(1101, 14507, mapA) });
     inputA.epoch.value = 1;
+    inputA.instanceSources = MakeInstanceSources();
     EncounterMapPartitionObservation inputB = MakeMapObservation(
         group, membership, mapB, 990, EncounterMapActivityState::Active,
         { MakeCreature(1201, 14507, mapB) });
     inputB.epoch.value = 1;
+    inputB.instanceSources = MakeInstanceSources();
+    inputB.instanceSources.sources[0].state = EncounterInstanceSourceState::NotStarted;
     Check(ApplyEncounterMapPartitionObservation(sourceA, inputA) ==
               EncounterMapPartitionApplyResult::AcceptedComplete,
           "Map A source accepted");
@@ -338,10 +342,47 @@ void TestTwoMapEncounterReduction()
           "cross-Map subject order is deterministic");
     Check(frame.encounter == MakeSession(group).identity,
           "reduced frame preserves Group-scoped encounter identity");
+    Check(frame.instanceSourcePartitions.size() == 2 &&
+          frame.instanceSourcePartitions[0].partition == mapA &&
+          frame.instanceSourcePartitions[1].partition == mapB &&
+          frame.instanceSourcePartitions[0].snapshot.sources[0].state ==
+              EncounterInstanceSourceState::Completed &&
+          frame.instanceSourcePartitions[1].snapshot.sources[0].state ==
+              EncounterInstanceSourceState::NotStarted,
+          "Group reducer preserves distinct source rosters under exact Map identities");
     Check(ValidateEncounterObservationFrame(
               frame, group, membership, 1010, 100) ==
               EncounterObservationValidationResult::AcceptedComplete,
           "reduced frame passes the detached Encounter contract");
+
+    inputA.epoch.value = 2;
+    inputB.epoch.value = 2;
+    inputB.instanceSources = MakeInstanceSources(
+        EncounterInstanceSourceCompleteness::Complete, 2);
+    Check(ApplyEncounterMapPartitionObservation(sourceA, inputA) ==
+              EncounterMapPartitionApplyResult::AcceptedComplete &&
+          ApplyEncounterMapPartitionObservation(sourceB, inputB) ==
+              EncounterMapPartitionApplyResult::AcceptedComplete,
+          "newer Map frames accept provider schema revisions for conflict testing");
+    EncounterObservationCursor conflictCursor;
+    EncounterObservationFrame conflictFrame;
+    Check(ReduceEncounterObservation(
+              groupObservation, MakeSession(group), {sourceA, sourceB},
+              1015, 100, 50, conflictCursor, conflictFrame) ==
+              EncounterObservationReductionResult::AcceptedComplete,
+          "schema conflict does not change independent subject-census completeness");
+    Check((conflictFrame.issues & EncounterObservationIssueMask(
+              EncounterObservationIssue::InstanceSourceSchemaConflict)) != 0 &&
+          conflictFrame.instanceSourcePartitions.size() == 2 &&
+          conflictFrame.instanceSourcePartitions[0].snapshot.completeness ==
+              EncounterInstanceSourceCompleteness::Unknown &&
+          conflictFrame.instanceSourcePartitions[1].snapshot.completeness ==
+              EncounterInstanceSourceCompleteness::Unknown,
+          "schema disagreement hides the entire conflicting provider as Unknown");
+    Check(ValidateEncounterObservationFrame(
+              conflictFrame, group, membership, 1015, 100) ==
+              EncounterObservationValidationResult::AcceptedComplete,
+          "normalized schema conflict remains a valid detached frame");
 }
 
 void TestMissingStaleAndIncompletePartitionsFailClosed()
@@ -503,6 +544,13 @@ void TestWorldStoreEncounterLifecycleAndMapLifetime()
           frame.subjects.size() == 2 &&
           frame.lifecycle == EncounterLifecycleState::Active,
           "World frame combines Map subjects under one active encounter");
+    Check(frame.instanceSourcePartitions.size() == 2 &&
+          frame.instanceSourcePartitions[0].partition == mapA &&
+          frame.instanceSourcePartitions[0].snapshot.sourceSetId == 309 &&
+          frame.instanceSourcePartitions[1].partition == mapB &&
+          frame.instanceSourcePartitions[1].snapshot.completeness ==
+              EncounterInstanceSourceCompleteness::Unknown,
+          "World Store exposes known and unsupported per-Map script rosters separately");
     std::uint64_t const firstEncounterId = frame.encounter.encounterId;
 
     a[0] = MakeMapObservation(group, membership, mapA, 1050,
@@ -528,6 +576,10 @@ void TestWorldStoreEncounterLifecycleAndMapLifetime()
           frame.encounter.encounterId == firstEncounterId &&
           frame.subjects.size() == 1 && frame.subjects.front().guid == 1403,
           "Unknown Map samples preserve the active identity and current positive facts");
+    Check(frame.instanceSourcePartitions.size() == 2 &&
+          frame.instanceSourcePartitions.front().snapshot.completeness ==
+              EncounterInstanceSourceCompleteness::Unknown,
+          "a new Map sample replaces, rather than inherits, its prior script roster");
 
     a[0] = MakeMapObservation(group, membership, mapA, 1100,
         EncounterMapActivityState::Inactive, {}, true);

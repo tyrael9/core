@@ -256,6 +256,8 @@ inline EncounterObservationReductionResult ReduceEncounterObservation(
     bool const coherent = oldestAgeMs - newestAgeMs <= maxSkewMs;
     if (coherent)
     {
+        std::map<std::uint32_t, std::uint32_t> sourceSchemas;
+        std::map<std::uint32_t, bool> conflictingSourceSchemas;
         std::map<Guid, EncounterSubjectObservation> subjectsByGuid;
         std::map<Guid, bool> duplicateSubjects;
         for (EncounterObservationPartition const& stamp : reduced.partitions)
@@ -273,6 +275,30 @@ inline EncounterObservationReductionResult ReduceEncounterObservation(
                 }
             if (!source)
                 continue;
+
+            EncounterObservationInstanceSourcePartition sourceValues;
+            sourceValues.partition = source->partition;
+            sourceValues.snapshot = source->instanceSources;
+            if (!sourceValues.IsValid())
+            {
+                reduced.issues |= EncounterObservationIssueMask(
+                    EncounterObservationIssue::InvalidInstanceSource);
+                sourceValues.snapshot = EncounterInstanceSourceSnapshot();
+            }
+            else if (sourceValues.snapshot.completeness !=
+                     EncounterInstanceSourceCompleteness::Unknown)
+            {
+                std::uint32_t const sourceSetId =
+                    sourceValues.snapshot.sourceSetId;
+                auto const schema = sourceSchemas.find(sourceSetId);
+                if (schema == sourceSchemas.end())
+                    sourceSchemas.emplace(sourceSetId,
+                        sourceValues.snapshot.schemaVersion);
+                else if (schema->second !=
+                         sourceValues.snapshot.schemaVersion)
+                    conflictingSourceSchemas[sourceSetId] = true;
+            }
+            reduced.instanceSourcePartitions.push_back(sourceValues);
 
             for (EncounterSubjectObservation const& subject : source->subjects)
             {
@@ -296,9 +322,33 @@ inline EncounterObservationReductionResult ReduceEncounterObservation(
             }
         }
 
+        // A provider ID denotes one schema contract across this Group frame.
+        // If Map partitions disagree, retain the partition slots but replace
+        // that provider's payloads with explicit Unknown values.
+        for (auto const& conflict : conflictingSourceSchemas)
+        {
+            reduced.issues |= EncounterObservationIssueMask(
+                EncounterObservationIssue::InstanceSourceSchemaConflict);
+            for (EncounterObservationInstanceSourcePartition& sourceValues :
+                 reduced.instanceSourcePartitions)
+                if (sourceValues.snapshot.sourceSetId == conflict.first)
+                    sourceValues.snapshot = EncounterInstanceSourceSnapshot();
+        }
+        std::sort(reduced.instanceSourcePartitions.begin(),
+            reduced.instanceSourcePartitions.end(),
+            [](EncounterObservationInstanceSourcePartition const& left,
+               EncounterObservationInstanceSourcePartition const& right)
+            {
+                if (left.partition.mapId != right.partition.mapId)
+                    return left.partition.mapId < right.partition.mapId;
+                if (left.partition.instanceId != right.partition.instanceId)
+                    return left.partition.instanceId < right.partition.instanceId;
+                return left.partition.lifetimeGeneration <
+                    right.partition.lifetimeGeneration;
+            });
+
         for (auto const& duplicate : duplicateSubjects)
-            subjectsByGuid.erase(duplicate.first);
-        reduced.subjects.reserve(subjectsByGuid.size());
+            subjectsByGuid.erase(duplicate.first);        reduced.subjects.reserve(subjectsByGuid.size());
         for (auto const& subject : subjectsByGuid)
             reduced.subjects.push_back(subject.second);
     }

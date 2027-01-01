@@ -33,7 +33,12 @@ enum class EncounterObservationValidationResult : std::uint8_t
     TooManySubjects,
     InvalidSubject,
     DuplicateSubject,
-    SubjectPartitionMissing
+    SubjectPartitionMissing,
+    TooManyInstanceSourcePartitions,
+    InvalidInstanceSourcePartition,
+    DuplicateInstanceSourcePartition,
+    MissingInstanceSourcePartition,
+    InstanceSourceSchemaConflict
 };
 
 inline bool IsAcceptedEncounterObservation(
@@ -218,8 +223,55 @@ inline EncounterObservationValidationResult ValidateEncounterObservationFrame(
                 return EncounterObservationValidationResult::DuplicatePartition;
     }
 
-    for (std::size_t i = 0; i < frame.subjects.size(); ++i)
+    if (frame.instanceSourcePartitions.size() >
+        MaxEncounterObservationPartitions)
+        return EncounterObservationValidationResult::TooManyInstanceSourcePartitions;
+
+    for (std::size_t i = 0; i < frame.instanceSourcePartitions.size(); ++i)
     {
+        EncounterObservationInstanceSourcePartition const& source =
+            frame.instanceSourcePartitions[i];
+        if (!source.IsValid())
+            return EncounterObservationValidationResult::InvalidInstanceSourcePartition;
+        EncounterObservationPartition const* partition = nullptr;
+        for (EncounterObservationPartition const& candidate : frame.partitions)
+            if (SameEncounterPartitionIdentity(candidate.identity, source.partition))
+            {
+                partition = &candidate;
+                break;
+            }
+        if (!partition || !partition->fresh || !partition->usable)
+            return EncounterObservationValidationResult::InvalidInstanceSourcePartition;
+        for (std::size_t j = 0; j < i; ++j)
+        {
+            EncounterObservationInstanceSourcePartition const& previous =
+                frame.instanceSourcePartitions[j];
+            if (SameEncounterPartitionIdentity(previous.partition, source.partition))
+                return EncounterObservationValidationResult::DuplicateInstanceSourcePartition;
+            if (source.snapshot.completeness !=
+                    EncounterInstanceSourceCompleteness::Unknown &&
+                previous.snapshot.completeness !=
+                    EncounterInstanceSourceCompleteness::Unknown &&
+                source.snapshot.sourceSetId == previous.snapshot.sourceSetId &&
+                source.snapshot.schemaVersion != previous.snapshot.schemaVersion)
+                return EncounterObservationValidationResult::InstanceSourceSchemaConflict;
+        }
+    }
+
+    for (EncounterObservationPartition const& partition : frame.partitions)
+    {
+        if (!partition.fresh || !partition.usable)
+            continue;
+        std::size_t sourceCount = 0;
+        for (EncounterObservationInstanceSourcePartition const& source :
+             frame.instanceSourcePartitions)
+            if (SameEncounterPartitionIdentity(source.partition, partition.identity))
+                ++sourceCount;
+        if (sourceCount != 1)
+            return EncounterObservationValidationResult::MissingInstanceSourcePartition;
+    }
+
+    for (std::size_t i = 0; i < frame.subjects.size(); ++i)    {
         EncounterSubjectObservation const& subject = frame.subjects[i];
         if (!IsValidEncounterSubjectObservation(subject))
             return EncounterObservationValidationResult::InvalidSubject;

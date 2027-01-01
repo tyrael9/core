@@ -299,6 +299,17 @@ struct EncounterInstanceSourceSnapshot
 };
 
 // Script-roster completeness is independent of Map subject-census completeness.
+struct EncounterObservationInstanceSourcePartition
+{
+    MapPartitionIdentity partition;
+    EncounterInstanceSourceSnapshot snapshot;
+
+    bool IsValid() const
+    {
+        return partition.IsValid() && snapshot.IsValid();
+    }
+};
+
 struct EncounterMapPartitionObservation
 {
     GroupIdentity group;
@@ -362,7 +373,9 @@ enum class EncounterObservationIssue : std::uint32_t
     DuplicatePartition = 1u << 5,
     InvalidSubject = 1u << 6,
     DuplicateSubject = 1u << 7,
-    SampleSkewExceeded = 1u << 8
+    SampleSkewExceeded = 1u << 8,
+    InstanceSourceSchemaConflict = 1u << 9,
+    InvalidInstanceSource = 1u << 10
 };
 
 inline std::uint32_t EncounterObservationIssueMask(EncounterObservationIssue issue)
@@ -403,6 +416,9 @@ struct EncounterObservationFrame
     // A Group-wide frame may combine values captured on multiple Map threads.
     // Every subject points back to the exact Map lifetime that sampled it.
     std::vector<EncounterObservationPartition> partitions;
+    // One exact source snapshot per usable Map partition. Boss-state rows are
+    // never flattened across separate dungeon/instance lifetimes.
+    std::vector<EncounterObservationInstanceSourcePartition> instanceSourcePartitions;
     std::vector<EncounterSubjectObservation> subjects;
 };
 

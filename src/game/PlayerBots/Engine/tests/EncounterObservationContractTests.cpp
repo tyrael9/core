@@ -169,6 +169,48 @@ void TestPartitionAndSubjectFences()
           "unknown subject kind is rejected");
 }
 
+void TestInstanceSourcePartitionContract()
+{
+    EncounterObservationFrame frame = MakeFrame();
+    EncounterObservationPartition& firstPartition = frame.partitions.front();
+    firstPartition.fresh = true;
+    firstPartition.usable = true;
+    EncounterObservationInstanceSourcePartition first;
+    first.partition = firstPartition.identity;
+    first.snapshot.sourceSetId = 309;
+    first.snapshot.schemaVersion = 1;
+    first.snapshot.completeness = EncounterInstanceSourceCompleteness::Partial;
+    first.snapshot.sources.push_back({1, EncounterInstanceSourceState::InProgress});
+    frame.instanceSourcePartitions.push_back(first);
+    Check(ValidateEncounterObservationFrame(frame, frame.group, frame.membership, 1010, 100) ==
+              EncounterObservationValidationResult::AcceptedComplete,
+          "Partial script roster does not downgrade complete subject census");
+
+    EncounterObservationInstanceSourcePartition duplicate = first;
+    frame.instanceSourcePartitions.push_back(duplicate);
+    Check(ValidateEncounterObservationFrame(frame, frame.group, frame.membership, 1010, 100) ==
+              EncounterObservationValidationResult::DuplicateInstanceSourcePartition,
+          "duplicate source partition is rejected");
+
+    frame.instanceSourcePartitions.pop_back();
+    frame.instanceSourcePartitions.front().partition.lifetimeGeneration++;
+    Check(ValidateEncounterObservationFrame(frame, frame.group, frame.membership, 1010, 100) ==
+              EncounterObservationValidationResult::InvalidInstanceSourcePartition,
+          "source values from a different Map lifetime are rejected");
+
+    frame.instanceSourcePartitions.front().partition = firstPartition.identity;
+    EncounterObservationPartition secondPartition = firstPartition;
+    secondPartition.identity.instanceId = 42;
+    frame.partitions.push_back(secondPartition);
+    EncounterObservationInstanceSourcePartition second = first;
+    second.partition = secondPartition.identity;
+    second.snapshot.schemaVersion = 2;
+    frame.instanceSourcePartitions.push_back(second);
+    Check(ValidateEncounterObservationFrame(frame, frame.group, frame.membership, 1010, 100) ==
+              EncounterObservationValidationResult::InstanceSourceSchemaConflict,
+          "same provider cannot mix schema versions across Map partitions");
+}
+
 void TestSubjectFactsAndGameObjectContract()
 {
     EncounterObservationFrame frame = MakeFrame();
@@ -226,6 +268,7 @@ int main()
     TestIdentityAndFreshnessFences();
     TestPartitionAndSubjectFences();
     TestSubjectFactsAndGameObjectContract();
+    TestInstanceSourcePartitionContract();
 
     if (failures)
     {

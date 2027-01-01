@@ -52,13 +52,13 @@ c++ -std=c++14 -Wall -Wextra -pedantic \
     -I "$ROOT/src/game/PlayerBots/Engine" \
     "$ROOT/src/game/PlayerBots/Engine/tests/GroupRaidObservationReducerTests.cpp" \
     -o "$OUT_RAID_REDUCER"
+"$OUT_RAID_REDUCER"
 
-c++ -std=c++14 -Wall -Wextra -pedantic \\
-    -I "$ROOT/src/game/PlayerBots/Engine" \\
-    "$ROOT/src/game/PlayerBots/Engine/tests/EncounterObservationContractTests.cpp" \\
+c++ -std=c++14 -Wall -Wextra -pedantic \
+    -I "$ROOT/src/game/PlayerBots/Engine" \
+    "$ROOT/src/game/PlayerBots/Engine/tests/EncounterObservationContractTests.cpp" \
     -o "$OUT_ENCOUNTER_OBSERVATION"
 "$OUT_ENCOUNTER_OBSERVATION"
-"$OUT_RAID_REDUCER"
 
 c++ -std=c++14 -Wall -Wextra -pedantic -pthread -I "$ROOT/src/game/PlayerBots/Engine" "$ROOT/src/game/PlayerBots/Engine/tests/GroupRaidAssignmentAuthorityTests.cpp" -o "$OUT_RAID_AUTHORITY"
 "$OUT_RAID_AUTHORITY"

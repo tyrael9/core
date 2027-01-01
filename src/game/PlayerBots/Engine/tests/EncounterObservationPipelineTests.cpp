@@ -1,0 +1,460 @@
+#include "EncounterObservationStore.h"
+
+#include <cstdlib>
+#include <iostream>
+#include <vector>
+
+using namespace PartyBotEngine::GroupRaid;
+
+namespace {
+int failures = 0;
+
+void Check(bool condition, char const* name)
+{
+    if (condition)
+        return;
+    std::cerr << "FAIL: " << name << std::endl;
+    ++failures;
+}
+
+GroupIdentity MakeGroup()
+{
+    GroupIdentity group;
+    group.coreGroupId = 44;
+    group.generation = 7;
+    return group;
+}
+
+MembershipGeneration MakeMembership(std::uint64_t value = 3)
+{
+    MembershipGeneration membership;
+    membership.value = value;
+    return membership;
+}
+
+MapPartitionIdentity MakePartition(
+    std::uint32_t mapId, std::uint32_t instanceId, std::uint64_t lifetime)
+{
+    MapPartitionIdentity identity;
+    identity.mapId = mapId;
+    identity.instanceId = instanceId;
+    identity.lifetimeGeneration = lifetime;
+    return identity;
+}
+
+EncounterSubjectObservation MakeCreature(
+    Guid guid, std::uint32_t entry, MapPartitionIdentity const& source)
+{
+    EncounterSubjectObservation subject;
+    subject.guid = guid;
+    subject.entry = entry;
+    subject.kind = EncounterSubjectKind::Creature;
+    subject.sourcePartition = source;
+    subject.validFields = EncounterSubjectHasPosition |
+        EncounterSubjectHasHealth | EncounterSubjectHasVictim |
+        EncounterSubjectHasCast | EncounterSubjectHasAuras;
+    subject.alive = EncounterFactState::True;
+    subject.health = 500;
+    subject.maxHealth = 1000;
+    subject.victim.state = EncounterGuidFactState::None;
+    subject.hasCast = EncounterFactState::False;
+    subject.position.x = static_cast<float>(guid % 100);
+    subject.position.y = 4.0f;
+    subject.position.z = 5.0f;
+    subject.position.orientation = 1.0f;
+    return subject;
+}
+
+GroupRaidObservation MakeGroupObservation(
+    GroupIdentity const& group, MembershipGeneration membership,
+    std::vector<MapPartitionIdentity> const& partitions,
+    std::uint32_t sampledAtMs)
+{
+    GroupRaidObservation observation;
+    observation.group = group;
+    observation.membership = membership;
+    observation.epoch.value = 10;
+    observation.sampledAtMs = sampledAtMs;
+    observation.completeness = ObservationCompleteness::Complete;
+    observation.rosterType = GroupRosterType::Raid;
+    for (MapPartitionIdentity const& identity : partitions)
+    {
+        GroupRaidObservationPartition stamp;
+        stamp.partition = identity;
+        stamp.epoch.value = 2;
+        stamp.sampledAtMs = sampledAtMs;
+        stamp.completeness = ObservationCompleteness::Complete;
+        stamp.fresh = true;
+        stamp.usable = true;
+        stamp.memberCount = 5;
+        observation.partitions.push_back(stamp);
+    }
+    return observation;
+}
+
+EncounterMapPartitionObservation MakeMapObservation(
+    GroupIdentity const& group, MembershipGeneration membership,
+    MapPartitionIdentity const& partition, std::uint32_t sampledAtMs,
+    EncounterMapActivityState activity,
+    std::vector<EncounterSubjectObservation> subjects)
+{
+    EncounterMapPartitionObservation observation;
+    observation.group = group;
+    observation.membership = membership;
+    observation.partition = partition;
+    observation.sampledAtMs = sampledAtMs;
+    observation.completeness = ObservationCompleteness::Complete;
+    observation.activity = activity;
+    observation.subjects.swap(subjects);
+    return observation;
+}
+
+EncounterSessionView MakeSession(GroupIdentity const& group)
+{
+    EncounterSessionView session;
+    session.identity.group = group;
+    session.identity.encounterId = 901;
+    session.identity.generation = 12;
+    session.lifecycle = EncounterLifecycleState::Active;
+    session.hasIdentity = true;
+    return session;
+}
+
+void TestMapCursorEpochAndPartialInvalidation()
+{
+    GroupIdentity const group = MakeGroup();
+    MembershipGeneration const membership = MakeMembership();
+    MapPartitionIdentity const partition = MakePartition(309, 41, 8);
+    EncounterMapPartitionCursor cursor;
+
+    EncounterMapPartitionObservation first = MakeMapObservation(
+        group, membership, partition, 1000,
+        EncounterMapActivityState::Active,
+        { MakeCreature(1001, 14507, partition) });
+    first.epoch.value = 1;
+    Check(ApplyEncounterMapPartitionObservation(cursor, first) ==
+              EncounterMapPartitionApplyResult::AcceptedComplete,
+          "first complete Map frame is accepted");
+    Check(cursor.hasCompleteObservation && cursor.subjects.size() == 1 &&
+          cursor.activity == EncounterMapActivityState::Active,
+          "complete frame stores detached subjects and activity");
+
+    EncounterMapPartitionObservation partial = MakeMapObservation(
+        group, membership, partition, 1010,
+        EncounterMapActivityState::Unknown, {});
+    partial.completeness = ObservationCompleteness::Partial;
+    partial.epoch.value = 2;
+    Check(ApplyEncounterMapPartitionObservation(cursor, partial) ==
+              EncounterMapPartitionApplyResult::AcceptedIncomplete,
+          "Partial Map frame advances its cursor");
+    Check(!cursor.hasCompleteObservation && cursor.subjects.empty() &&
+          cursor.activity == EncounterMapActivityState::Unknown,
+          "Partial frame discards historical subjects");
+
+    EncounterMapPartitionObservation stale = MakeMapObservation(
+        group, membership, partition, 1005,
+        EncounterMapActivityState::Active,
+        { MakeCreature(1002, 14507, partition) });
+    stale.epoch.value = 3;
+    Check(ApplyEncounterMapPartitionObservation(cursor, stale) ==
+              EncounterMapPartitionApplyResult::StaleSampleTime,
+          "older Map sample cannot overwrite a newer partial frame");
+
+    EncounterMapPartitionObservation lowerMembership = MakeMapObservation(
+        group, MakeMembership(2), partition, 1020,
+        EncounterMapActivityState::Active, {});
+    lowerMembership.epoch.value = 4;
+    Check(ApplyEncounterMapPartitionObservation(cursor, lowerMembership) ==
+              EncounterMapPartitionApplyResult::StaleMembership,
+          "older Group membership generation is rejected");
+
+    EncounterMapPartitionObservation rebound = MakeMapObservation(
+        group, MakeMembership(4), partition, 1020,
+        EncounterMapActivityState::Inactive, {});
+    rebound.epoch.value = 4;
+    Check(ApplyEncounterMapPartitionObservation(cursor, rebound) ==
+              EncounterMapPartitionApplyResult::AcceptedComplete,
+          "newer membership generation can establish a new complete source");
+    Check(cursor.membership.value == 4 && cursor.subjects.empty(),
+          "new membership does not inherit old subjects");
+}
+
+void TestTwoMapEncounterReduction()
+{
+    GroupIdentity const group = MakeGroup();
+    MembershipGeneration const membership = MakeMembership();
+    MapPartitionIdentity const mapA = MakePartition(309, 41, 8);
+    MapPartitionIdentity const mapB = MakePartition(309, 42, 9);
+    GroupRaidObservation const groupObservation = MakeGroupObservation(
+        group, membership, {mapA, mapB}, 1000);
+
+    EncounterMapPartitionCursor sourceA, sourceB;
+    EncounterMapPartitionObservation inputA = MakeMapObservation(
+        group, membership, mapA, 995, EncounterMapActivityState::Active,
+        { MakeCreature(1101, 14507, mapA) });
+    inputA.epoch.value = 1;
+    EncounterMapPartitionObservation inputB = MakeMapObservation(
+        group, membership, mapB, 990, EncounterMapActivityState::Active,
+        { MakeCreature(1201, 14507, mapB) });
+    inputB.epoch.value = 1;
+    Check(ApplyEncounterMapPartitionObservation(sourceA, inputA) ==
+              EncounterMapPartitionApplyResult::AcceptedComplete,
+          "Map A source accepted");
+    Check(ApplyEncounterMapPartitionObservation(sourceB, inputB) ==
+              EncounterMapPartitionApplyResult::AcceptedComplete,
+          "Map B source accepted");
+
+    EncounterObservationCursor cursor;
+    EncounterObservationFrame frame;
+    EncounterObservationReductionResult const result =
+        ReduceEncounterObservation(
+            groupObservation, MakeSession(group), {sourceA, sourceB},
+            1010, 100, 50, cursor, frame);
+    Check(result == EncounterObservationReductionResult::AcceptedComplete,
+          "two current Map partitions reduce to one complete encounter frame");
+    Check(frame.completeness == ObservationCompleteness::Complete &&
+          frame.partitions.size() == 2 && frame.subjects.size() == 2,
+          "raid frame contains both Map partitions and both subjects");
+    Check(frame.subjects[0].guid == 1101 &&
+          frame.subjects[1].guid == 1201,
+          "cross-Map subject order is deterministic");
+    Check(frame.encounter == MakeSession(group).identity,
+          "reduced frame preserves Group-scoped encounter identity");
+    Check(ValidateEncounterObservationFrame(
+              frame, group, membership, 1010, 100) ==
+              EncounterObservationValidationResult::AcceptedComplete,
+          "reduced frame passes the detached Encounter contract");
+}
+
+void TestMissingStaleAndIncompletePartitionsFailClosed()
+{
+    GroupIdentity const group = MakeGroup();
+    MembershipGeneration const membership = MakeMembership();
+    MapPartitionIdentity const mapA = MakePartition(309, 41, 8);
+    MapPartitionIdentity const mapB = MakePartition(309, 42, 9);
+    GroupRaidObservation const groupObservation = MakeGroupObservation(
+        group, membership, {mapA, mapB}, 1000);
+
+    EncounterMapPartitionCursor sourceA;
+    EncounterMapPartitionObservation inputA = MakeMapObservation(
+        group, membership, mapA, 995, EncounterMapActivityState::Active,
+        { MakeCreature(1101, 14507, mapA) });
+    inputA.epoch.value = 1;
+    ApplyEncounterMapPartitionObservation(sourceA, inputA);
+
+    EncounterObservationCursor cursor;
+    EncounterObservationFrame frame;
+    EncounterObservationReductionResult result = ReduceEncounterObservation(
+        groupObservation, MakeSession(group), {sourceA},
+        1010, 100, 50, cursor, frame);
+    Check(result == EncounterObservationReductionResult::AcceptedPartial &&
+          frame.completeness == ObservationCompleteness::Partial,
+          "missing expected Map partition makes the raid frame Partial");
+    Check(frame.subjects.size() == 1 &&
+          !CanTreatMissingAsAbsent(frame.completeness),
+          "known subjects survive Partial but absence cannot be inferred");
+    Check((frame.issues & EncounterObservationIssueMask(
+              EncounterObservationIssue::MissingPartition)) != 0,
+          "missing partition is explicitly reported");
+
+    EncounterMapPartitionCursor staleB;
+    EncounterMapPartitionObservation oldB = MakeMapObservation(
+        group, membership, mapB, 700, EncounterMapActivityState::Active,
+        { MakeCreature(1201, 14507, mapB) });
+    oldB.epoch.value = 1;
+    ApplyEncounterMapPartitionObservation(staleB, oldB);
+    result = ReduceEncounterObservation(
+        groupObservation, MakeSession(group), {sourceA, staleB},
+        1010, 100, 50, cursor, frame);
+    Check(result == EncounterObservationReductionResult::AcceptedPartial &&
+          (frame.issues & EncounterObservationIssueMask(
+              EncounterObservationIssue::StalePartition)) != 0,
+          "stale Map source cannot contribute to a current encounter frame");
+
+    EncounterMapPartitionCursor partialB;
+    EncounterMapPartitionObservation partialInput = MakeMapObservation(
+        group, membership, mapB, 1005, EncounterMapActivityState::Unknown, {});
+    partialInput.completeness = ObservationCompleteness::Partial;
+    partialInput.epoch.value = 1;
+    ApplyEncounterMapPartitionObservation(partialB, partialInput);
+    result = ReduceEncounterObservation(
+        groupObservation, MakeSession(group), {sourceA, partialB},
+        1010, 100, 50, cursor, frame);
+    Check(result == EncounterObservationReductionResult::AcceptedPartial &&
+          (frame.issues & EncounterObservationIssueMask(
+              EncounterObservationIssue::StalePartition)) != 0,
+          "Partial Map frame cannot contribute subjects or certify absence");
+}
+
+void TestDuplicateSubjectsAndSampleSkew()
+{
+    GroupIdentity const group = MakeGroup();
+    MembershipGeneration const membership = MakeMembership();
+    MapPartitionIdentity const mapA = MakePartition(309, 41, 8);
+    MapPartitionIdentity const mapB = MakePartition(309, 42, 9);
+    GroupRaidObservation const groupObservation = MakeGroupObservation(
+        group, membership, {mapA, mapB}, 1000);
+    EncounterMapPartitionCursor sourceA, sourceB;
+
+    EncounterMapPartitionObservation inputA = MakeMapObservation(
+        group, membership, mapA, 995, EncounterMapActivityState::Active,
+        { MakeCreature(1301, 14507, mapA) });
+    inputA.epoch.value = 1;
+    EncounterMapPartitionObservation inputB = MakeMapObservation(
+        group, membership, mapB, 995, EncounterMapActivityState::Active,
+        { MakeCreature(1301, 14507, mapB) });
+    inputB.epoch.value = 1;
+    ApplyEncounterMapPartitionObservation(sourceA, inputA);
+    ApplyEncounterMapPartitionObservation(sourceB, inputB);
+
+    EncounterObservationCursor cursor;
+    EncounterObservationFrame frame;
+    EncounterObservationReductionResult result = ReduceEncounterObservation(
+        groupObservation, MakeSession(group), {sourceA, sourceB},
+        1010, 100, 50, cursor, frame);
+    Check(result == EncounterObservationReductionResult::AcceptedPartial &&
+          frame.subjects.empty(),
+          "same GUID seen on two Maps is removed as ambiguous");
+    Check((frame.issues & EncounterObservationIssueMask(
+              EncounterObservationIssue::DuplicateSubject)) != 0,
+          "duplicate subject collision is explicit");
+
+    inputA.sampledAtMs = 900;
+    inputA.epoch.value = 2;
+    inputB.sampledAtMs = 995;
+    inputB.epoch.value = 2;
+    ApplyEncounterMapPartitionObservation(sourceA, inputA);
+    ApplyEncounterMapPartitionObservation(sourceB, inputB);
+    result = ReduceEncounterObservation(
+        groupObservation, MakeSession(group), {sourceA, sourceB},
+        1010, 200, 50, cursor, frame);
+    Check(result == EncounterObservationReductionResult::AcceptedPartial &&
+          frame.subjects.empty(),
+          "cross-Map samples outside the skew limit expose no mixed-time subjects");
+    Check((frame.issues & EncounterObservationIssueMask(
+              EncounterObservationIssue::SampleSkewExceeded)) != 0,
+          "sample skew is explicitly reported");
+}
+
+void TestWorldStoreEncounterLifecycleAndMapLifetime()
+{
+    ClearEncounterObservationStoresForTests();
+    GroupIdentity const group = MakeGroup();
+    MembershipGeneration const membership = MakeMembership();
+    MapPartitionIdentity const mapA = MakePartition(309, 41, 8);
+    MapPartitionIdentity const mapB = MakePartition(309, 42, 9);
+    std::vector<GroupIdentity> const activeGroups(1, group);
+
+    std::vector<EncounterMapPartitionObservation> a(1);
+    a[0] = MakeMapObservation(group, membership, mapA, 1000,
+        EncounterMapActivityState::Active,
+        { MakeCreature(1401, 14507, mapA) });
+    std::vector<EncounterMapPartitionObservation> b(1);
+    b[0] = MakeMapObservation(group, membership, mapB, 1000,
+        EncounterMapActivityState::Active,
+        { MakeCreature(1402, 14507, mapB) });
+    Check(PublishEncounterMapPartitionObservationFrame(mapA, 1000, a) ==
+              EncounterMapPartitionPublishResult::Accepted &&
+          PublishEncounterMapPartitionObservationFrame(mapB, 1000, b) ==
+              EncounterMapPartitionPublishResult::Accepted,
+          "Map worker frames publish into separate Map lifetime partitions");
+
+    BeginEncounterObservationWorldFrame();
+    ProcessEncounterObservationGroupFrame(
+        MakeGroupObservation(group, membership, {mapA, mapB}, 1000),
+        1000, 500, 100, 500);
+    EndEncounterObservationWorldFrame(activeGroups);
+
+    EncounterObservationFrame frame;
+    Check(CopyCurrentEncounterObservation(
+              group, membership, 1000, 500, frame),
+          "World reducer publishes one current Group encounter frame");
+    Check(frame.completeness == ObservationCompleteness::Complete &&
+          frame.subjects.size() == 2 &&
+          frame.lifecycle == EncounterLifecycleState::Active,
+          "World frame combines Map subjects under one active encounter");
+    std::uint64_t const firstEncounterId = frame.encounter.encounterId;
+
+    a[0] = MakeMapObservation(group, membership, mapA, 1100,
+        EncounterMapActivityState::Inactive, {});
+    b[0] = MakeMapObservation(group, membership, mapB, 1100,
+        EncounterMapActivityState::Inactive, {});
+    Check(PublishEncounterMapPartitionObservationFrame(mapA, 1100, a) ==
+              EncounterMapPartitionPublishResult::Accepted &&
+          PublishEncounterMapPartitionObservationFrame(mapB, 1100, b) ==
+              EncounterMapPartitionPublishResult::Accepted,
+          "both Map partitions publish complete inactive evidence");
+
+    BeginEncounterObservationWorldFrame();
+    ProcessEncounterObservationGroupFrame(
+        MakeGroupObservation(group, membership, {mapA, mapB}, 1100),
+        1100, 500, 100, 500);
+    EndEncounterObservationWorldFrame(activeGroups);
+    Check(CopyCurrentEncounterObservation(group, membership, 1100, 500, frame) &&
+          frame.lifecycle == EncounterLifecycleState::Active,
+          "encounter remains Active during its settle window");
+
+    a[0] = MakeMapObservation(group, membership, mapA, 1600,
+        EncounterMapActivityState::Inactive, {});
+    b[0] = MakeMapObservation(group, membership, mapB, 1600,
+        EncounterMapActivityState::Inactive, {});
+    PublishEncounterMapPartitionObservationFrame(mapA, 1600, a);
+    PublishEncounterMapPartitionObservationFrame(mapB, 1600, b);
+    BeginEncounterObservationWorldFrame();
+    ProcessEncounterObservationGroupFrame(
+        MakeGroupObservation(group, membership, {mapA, mapB}, 1600),
+        1600, 500, 100, 500);
+    EndEncounterObservationWorldFrame(activeGroups);
+    Check(CopyCurrentEncounterObservation(group, membership, 1600, 500, frame) &&
+          frame.lifecycle == EncounterLifecycleState::Ended &&
+          frame.encounter.encounterId == firstEncounterId,
+          "all-Map inactive evidence ends the same encounter after settle");
+
+    a[0] = MakeMapObservation(group, membership, mapA, 1700,
+        EncounterMapActivityState::Active,
+        { MakeCreature(1403, 14507, mapA) });
+    b[0] = MakeMapObservation(group, membership, mapB, 1700,
+        EncounterMapActivityState::Active, {});
+    PublishEncounterMapPartitionObservationFrame(mapA, 1700, a);
+    PublishEncounterMapPartitionObservationFrame(mapB, 1700, b);
+    BeginEncounterObservationWorldFrame();
+    ProcessEncounterObservationGroupFrame(
+        MakeGroupObservation(group, membership, {mapA, mapB}, 1700),
+        1700, 500, 100, 500);
+    EndEncounterObservationWorldFrame(activeGroups);
+    Check(CopyCurrentEncounterObservation(group, membership, 1700, 500, frame) &&
+          frame.lifecycle == EncounterLifecycleState::Active &&
+          frame.encounter.encounterId != firstEncounterId,
+          "a later combat creates a new Group-scoped encounter identity");
+
+    Check(RetireEncounterMapPartition(mapA),
+          "the exact current Map lifetime can be retired");
+    Check(!RetireEncounterMapPartition(MakePartition(309, 41, 7)),
+          "late destruction of an old Map lifetime cannot retire a replacement");
+    std::vector<EncounterMapPartitionCursor> partitions;
+    Check(CopyEncounterMapPartitionsForGroup(group, partitions) == 1 &&
+          partitions.front().partition == mapB,
+          "retired Map source is removed without disturbing peer Map");
+    ClearEncounterObservationStoresForTests();
+}
+
+} // namespace
+
+int main()
+{
+    TestMapCursorEpochAndPartialInvalidation();
+    TestTwoMapEncounterReduction();
+    TestMissingStaleAndIncompletePartitionsFailClosed();
+    TestDuplicateSubjectsAndSampleSkew();
+    TestWorldStoreEncounterLifecycleAndMapLifetime();
+
+    if (failures)
+    {
+        std::cerr << "Encounter observation pipeline failures: "
+                  << failures << std::endl;
+        return EXIT_FAILURE;
+    }
+
+    std::cout << "Encounter observation pipeline tests passed" << std::endl;
+    return EXIT_SUCCESS;
+}

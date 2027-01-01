@@ -18058,6 +18058,8 @@ PartyBotEngine::GroupRaid::MapMemberObservation MakeMapMemberObservation(
     observation.memberGuid = guid;
     observation.bindingGeneration.value = binding;
     observation.validFields = validFields;
+    if (validFields & MemberFieldAuras)
+        observation.auraCompleteness = ObservationCompleteness::Complete;
     if (validFields & MemberFieldHealthResources)
     {
         observation.health = 80;

@@ -916,6 +916,62 @@ void TestHardConstraintMovementRecoveryStopsOnlyOwnedPointMovement()
     exercise(HardActionConstraintKind::NoMovement,
              HardActionConstraintCoverage::Complete,
              false, false, true, false, false);
+
+    // The capability bit alone is not authority to bypass Partial. A
+    // current spatial row for this exact actor/encounter is also required.
+    {
+        Fixture fixture;
+        StartHardConstraintTestEncounter(fixture);
+        DecisionContext context(
+            fixture.snapshot, fixture.bot, fixture.coordinator, 1100u);
+        ActionCandidate cancellation = Candidate(
+            "untrusted_movement_cancellation", 1000.0f, ActionChannel::Movement);
+        cancellation.capabilities = ActionCapabilityMovementCancellation;
+        ThreatImpactEstimate noThreat;
+        noThreat.completeness = ThreatImpactCompleteness::NoThreat;
+        noThreat.snapshotEpoch = fixture.snapshot.epoch;
+
+        HardActionConstraintSet partial;
+        partial.coverage = HardActionConstraintCoverage::Partial;
+        partial.snapshotEpoch = fixture.snapshot.epoch;
+        partial.incompleteActorGuids.push_back(fixture.bot.guid);
+        assert(EvaluateHardActionConstraints(
+            partial, fixture.snapshot.epoch, context.encounter.encounterId,
+            fixture.bot.guid, cancellation, noThreat, 1100u) ==
+            HardActionConstraintResult::IncompleteCoverage);
+
+        HardActionConstraint unrelated;
+        unrelated.actorGuid = fixture.bot.guid;
+        unrelated.referenceGuid = 9000u;
+        unrelated.encounterId = context.encounter.encounterId;
+        unrelated.observedAtMs = 1100u;
+        unrelated.lifetimeMs = 5000u;
+        unrelated.kind = HardActionConstraintKind::NoAutoAttackAgainst;
+        partial.constraints.push_back(unrelated);
+        assert(EvaluateHardActionConstraints(
+            partial, fixture.snapshot.epoch, context.encounter.encounterId,
+            fixture.bot.guid, cancellation, noThreat, 1100u) ==
+            HardActionConstraintResult::IncompleteCoverage);
+
+        HardActionConstraint spatial;
+        spatial.actorGuid = fixture.bot.guid;
+        spatial.encounterId = context.encounter.encounterId;
+        spatial.observedAtMs = 1100u;
+        spatial.lifetimeMs = 5000u;
+        spatial.kind = HardActionConstraintKind::NoMovement;
+        partial.constraints.push_back(spatial);
+        assert(EvaluateHardActionConstraints(
+            partial, fixture.snapshot.epoch, context.encounter.encounterId,
+            fixture.bot.guid, cancellation, noThreat, 1100u) ==
+            HardActionConstraintResult::Allowed);
+
+        partial.constraints.back().observedAtMs = 1000u;
+        partial.constraints.back().lifetimeMs = 50u;
+        assert(EvaluateHardActionConstraints(
+            partial, fixture.snapshot.epoch, context.encounter.encounterId,
+            fixture.bot.guid, cancellation, noThreat, 1100u) ==
+            HardActionConstraintResult::IncompleteCoverage);
+    }
 }
 
 void TestMandokirWatchBuildsScopedConstraintsAndTracksFearReanchor()

@@ -2,6 +2,7 @@
 #define MANGOS_PARTYBOT_HARD_ACTION_CONSTRAINTS_H
 
 #include "DecisionTypes.h"
+#include <algorithm>
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
@@ -201,10 +202,25 @@ inline HardActionConstraintResult EvaluateHardActionConstraints(
     // it can only retire an existing Engine-owned generator. It is safe to
     // execute even when observation coverage is Partial; every other action
     // retains the ordinary fail-closed rule.
-    bool const movementCancellation =
-        candidate.channel == ActionChannel::Movement &&
+    bool movementCancellation = false;
+    if (candidate.channel == ActionChannel::Movement &&
         HasActionCapability(candidate.capabilities,
-                            ActionCapabilityMovementCancellation);
+                            ActionCapabilityMovementCancellation))
+    {
+        for (HardActionConstraint const& constraint : set.constraints)
+        {
+            if (constraint.actorGuid != actorGuid ||
+                constraint.encounterId != encounterId ||
+                constraint.IsExpired(nowMs))
+                continue;
+            if (constraint.kind == HardActionConstraintKind::NoMovement ||
+                constraint.kind == HardActionConstraintKind::StayWithinRadius2D)
+            {
+                movementCancellation = true;
+                break;
+            }
+        }
+    }
 
     if (set.coverage == HardActionConstraintCoverage::Partial)
     {

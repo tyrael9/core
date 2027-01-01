@@ -55,7 +55,9 @@ enum ActionCapability : std::uint32_t {
     ActionCapabilitySpellCast = 1u << 1,
     ActionCapabilityTargetSelection = 1u << 2,
     ActionCapabilityItemUse = 1u << 3,
-    ActionCapabilityInteract = 1u << 4
+    ActionCapabilityInteract = 1u << 4,
+    // Expires an exact Engine-owned movement generator; it does not create movement.
+    ActionCapabilityMovementCancellation = 1u << 5
 };
 inline bool HasActionCapability(std::uint32_t capabilities,
                                 ActionCapability capability)

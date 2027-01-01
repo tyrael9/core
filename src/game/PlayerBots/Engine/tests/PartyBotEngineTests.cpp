@@ -42,6 +42,7 @@
 #include "CancelOwnCastAction.h"
 #include "SpellSnapshotTypes.h"
 #include "StopPointMovementAction.h"
+#include "HardConstraintMovementRecoveryTrigger.h"
 #include "Value.h"
 #include "CachedValue.h"
 #include "ValueCache.h"
@@ -303,6 +304,70 @@ public:
     std::uint32_t observedOwnReservation = 0;
     bool canCast = true;
     bool startSucceeds = true;
+};
+
+class MockStopPointMovementRuntime final : public CoreCommandRuntime
+{
+public:
+    bool OwnsPointMovementRequest(
+        CoreCommandPointMovementIdentity const& identity) const override
+    {
+        ++ownershipChecks;
+        lastIdentity = identity;
+        return ownsRequest && Matches(identity);
+    }
+
+    CoreCommandResult InspectStopPointMovement(
+        CoreCommandPointMovementIdentity const& identity) const override
+    {
+        ++inspectCount;
+        lastIdentity = identity;
+        CoreCommandResult result;
+        result.result = Matches(identity) && inspectSucceeds
+            ? ActionResult::Success : ActionResult::Impossible;
+        result.reason = result.result == ActionResult::Success
+            ? "mock_stop_point_preflight_passed"
+            : "mock_stop_point_preflight_rejected";
+        return result;
+    }
+
+    CoreCommandResult StartStopPointMovement(
+        CoreCommandPointMovementIdentity const& identity) override
+    {
+        ++startCount;
+        lastIdentity = identity;
+        CoreCommandResult result;
+        result.result = Matches(identity) && startSucceeds
+            ? ActionResult::Success : ActionResult::Failed;
+        result.reason = result.result == ActionResult::Success
+            ? "mock_stop_point_started" : "mock_stop_point_failed";
+        return result;
+    }
+
+    bool Matches(CoreCommandPointMovementIdentity const& identity) const
+    {
+        return identity.actor.guid == expectedActorGuid &&
+            identity.requestIdentity == expectedRequestIdentity &&
+            identity.pointId == expectedPointId &&
+            identity.encounterId == expectedEncounterId &&
+            identity.encounterMapId == expectedMapId &&
+            identity.encounterInstanceId == expectedInstanceId &&
+            identity.encounterActive;
+    }
+
+    Guid expectedActorGuid = 0;
+    std::uint64_t expectedRequestIdentity = 0;
+    std::uint32_t expectedPointId = 0;
+    std::uint64_t expectedEncounterId = 0;
+    std::uint32_t expectedMapId = 0;
+    std::uint32_t expectedInstanceId = 0;
+    bool ownsRequest = true;
+    bool inspectSucceeds = true;
+    bool startSucceeds = true;
+    mutable std::uint32_t ownershipChecks = 0;
+    mutable std::uint32_t inspectCount = 0;
+    std::uint32_t startCount = 0;
+    mutable CoreCommandPointMovementIdentity lastIdentity;
 };
 
 class MockDirectDamageRuntime final : public CoreCommandRuntime
@@ -724,6 +789,133 @@ HardActionConstraint const* FindConstraint(
         if (constraint.actorGuid == actorGuid && constraint.kind == kind)
             return &constraint;
     return nullptr;
+}
+
+void TestHardConstraintMovementRecoveryStopsOnlyOwnedPointMovement()
+{
+    auto exercise = [](
+        HardActionConstraintKind kind,
+        HardActionConstraintCoverage coverage,
+        bool markActorIncomplete,
+        bool ownsRequest,
+        bool expectCandidate,
+        bool expectExecuted,
+        bool expired)
+    {
+        Fixture fixture;
+        StartHardConstraintTestEncounter(fixture);
+        fixture.bot.pointMovementRequestIdentity = 81001u;
+        fixture.bot.pointMovementPointId = 27u;
+
+        MockStopPointMovementRuntime runtime;
+        runtime.expectedActorGuid = fixture.bot.guid;
+        runtime.expectedRequestIdentity = fixture.bot.pointMovementRequestIdentity;
+        runtime.expectedPointId = fixture.bot.pointMovementPointId;
+        runtime.expectedEncounterId = fixture.coordinator.GetEncounterId();
+        runtime.expectedMapId = fixture.snapshot.mapId;
+        runtime.expectedInstanceId = fixture.snapshot.instanceId;
+        runtime.ownsRequest = ownsRequest;
+
+        DecisionContext context(
+            fixture.snapshot, fixture.bot, fixture.coordinator, 1100u,
+            nullptr, nullptr, nullptr, nullptr, &runtime);
+        assert(context.encounter.active && context.encounter.encounterId);
+
+        HardActionConstraintSet& set = fixture.snapshot.hardActionConstraints;
+        set.coverage = coverage;
+        set.snapshotEpoch = fixture.snapshot.epoch;
+        if (markActorIncomplete)
+            set.incompleteActorGuids.push_back(fixture.bot.guid);
+
+        HardActionConstraint constraint;
+        constraint.actorGuid = fixture.bot.guid;
+        constraint.encounterId = context.encounter.encounterId;
+        constraint.observedAtMs = expired ? 1000u : 1100u;
+        constraint.lifetimeMs = expired ? 50u : 5000u;
+        constraint.kind = kind;
+        if (kind == HardActionConstraintKind::StayWithinRadius2D)
+        {
+            constraint.anchorX = fixture.bot.x;
+            constraint.anchorY = fixture.bot.y;
+            constraint.radiusYards = 2.0f;
+        }
+        else if (kind == HardActionConstraintKind::NoAutoAttackAgainst)
+            constraint.referenceGuid = 9000u;
+        set.constraints.push_back(constraint);
+        assert(set.IsValidForSnapshot(fixture.snapshot.epoch));
+
+        std::shared_ptr<Strategy> strategy(
+            new Strategy("hard_constraint_movement_recovery_test"));
+        strategy->AddTrigger(std::shared_ptr<Trigger>(
+            new HardConstraintMovementRecoveryTrigger()));
+        PartyBotEngine::PartyBotEngine engine;
+        assert(engine.RegisterAction(
+            std::shared_ptr<Action>(new StopPointMovementAction())));
+        engine.AddStrategy(strategy);
+
+        DecisionReport report = engine.Evaluate(context);
+        if (!expectCandidate)
+        {
+            assert(report.candidates.empty());
+            assert(report.selectedIndices.empty());
+            assert(runtime.startCount == 0u && runtime.inspectCount == 0u);
+            return;
+        }
+
+        assert(report.candidates.size() == 1u);
+        assert(report.candidates[0].candidate.actionName ==
+               "core_stop_point_movement");
+        assert(report.candidates[0].candidate.channel == ActionChannel::Movement);
+        assert(HasActionCapability(
+            report.candidates[0].candidate.capabilities,
+            ActionCapabilityMovementCancellation));
+
+        if (!ownsRequest)
+        {
+            assert(report.selectedIndices.empty());
+            assert(report.candidates[0].status == CandidateStatus::RejectedImpossible);
+            assert(runtime.startCount == 0u && runtime.inspectCount == 0u);
+            return;
+        }
+
+        assert(report.selectedIndices.size() == 1u);
+        assert(report.candidates[0].status == CandidateStatus::Selected);
+        engine.ExecuteSelected(context, report);
+        assert(report.candidates[0].status == CandidateStatus::Executed);
+        assert(runtime.ownershipChecks >= 2u);
+        assert(runtime.inspectCount == 1u);
+        assert(runtime.startCount == (expectExecuted ? 1u : 0u));
+        assert(runtime.lastIdentity.actor.guid == fixture.bot.guid);
+        assert(runtime.lastIdentity.requestIdentity == 81001u);
+        assert(runtime.lastIdentity.pointId == 27u);
+        assert(runtime.lastIdentity.encounterId == context.encounter.encounterId);
+    };
+
+    // A known Complete spatial constraint may retire the exact current request.
+    exercise(HardActionConstraintKind::NoMovement,
+             HardActionConstraintCoverage::Complete,
+             false, true, true, true, false);
+
+    // Safe stop-only recovery remains available under Partial actor coverage;
+    // ordinary progress-making Movement candidates still fail closed.
+    exercise(HardActionConstraintKind::StayWithinRadius2D,
+             HardActionConstraintCoverage::Partial,
+             true, true, true, true, false);
+
+    // The trigger is positive-only: combat/threat constraints alone do not stop movement.
+    exercise(HardActionConstraintKind::NoAutoAttackAgainst,
+             HardActionConstraintCoverage::Complete,
+             false, true, false, false, false);
+
+    // An expired spatial row cannot trigger a cancellation.
+    exercise(HardActionConstraintKind::NoMovement,
+             HardActionConstraintCoverage::Complete,
+             false, true, false, false, true);
+
+    // A request not owned by this Bot's Engine bridge is never stopped.
+    exercise(HardActionConstraintKind::NoMovement,
+             HardActionConstraintCoverage::Complete,
+             false, false, true, false, false);
 }
 
 void TestMandokirWatchBuildsScopedConstraintsAndTracksFearReanchor()
@@ -19332,6 +19524,7 @@ void TestGroupRaidObservationStoreFacadeOwnsRegistryOperations()
 }
 
 int main() {
+    TestHardConstraintMovementRecoveryStopsOnlyOwnedPointMovement();
     TestMandokirWatchBuildsScopedConstraintsAndTracksFearReanchor();
     TestHardActionConstraintsScopeMovementAndThreatAndRevalidateDispatch();
     TestPendingAutoAttackConstraintRevalidatesAgainstCurrentSnapshot();

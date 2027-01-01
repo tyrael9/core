@@ -197,12 +197,22 @@ inline HardActionConstraintResult EvaluateHardActionConstraints(
     if (set.coverage == HardActionConstraintCoverage::NotConfigured)
         return HardActionConstraintResult::Allowed;
 
+    // A typed movement cancellation is a non-progressing safety action:
+    // it can only retire an existing Engine-owned generator. It is safe to
+    // execute even when observation coverage is Partial; every other action
+    // retains the ordinary fail-closed rule.
+    bool const movementCancellation =
+        candidate.channel == ActionChannel::Movement &&
+        HasActionCapability(candidate.capabilities,
+                            ActionCapabilityMovementCancellation);
+
     if (set.coverage == HardActionConstraintCoverage::Partial)
     {
-        if (set.incompleteActorGuids.empty() ||
-            std::find(set.incompleteActorGuids.begin(),
-                      set.incompleteActorGuids.end(), actorGuid) !=
-                set.incompleteActorGuids.end())
+        if (!movementCancellation &&
+            (set.incompleteActorGuids.empty() ||
+             std::find(set.incompleteActorGuids.begin(),
+                       set.incompleteActorGuids.end(), actorGuid) !=
+                 set.incompleteActorGuids.end()))
             return HardActionConstraintResult::IncompleteCoverage;
     }
 
@@ -218,7 +228,8 @@ inline HardActionConstraintResult EvaluateHardActionConstraints(
 
         if (constraint.kind == HardActionConstraintKind::NoMovement)
         {
-            if (candidate.channel == ActionChannel::Movement)
+            if (candidate.channel == ActionChannel::Movement &&
+                !movementCancellation)
                 return HardActionConstraintResult::MovementForbidden;
             continue;
         }
@@ -237,7 +248,8 @@ inline HardActionConstraintResult EvaluateHardActionConstraints(
 
         if (constraint.kind == HardActionConstraintKind::StayWithinRadius2D)
         {
-            if (candidate.channel != ActionChannel::Movement)
+            if (candidate.channel != ActionChannel::Movement ||
+                movementCancellation)
                 continue;
             if (!candidate.hasDestination ||
                 !std::isfinite(candidate.destinationX) ||

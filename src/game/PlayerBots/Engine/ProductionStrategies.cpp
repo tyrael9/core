@@ -11,6 +11,8 @@
 #include "FollowPartyMemberAction.h"
 #include "StopFollowingAction.h"
 #include "StopFollowingUnsafeTrigger.h"
+#include "StopPointMovementAction.h"
+#include "HardConstraintMovementRecoveryTrigger.h"
 #include "PartyBotEngine.h"
 #include "Action.h"
 #include "Strategy.h"
@@ -24,6 +26,8 @@ bool RegisterInitialNewEngineStrategies(PartyBotEngine& engine)
         return false;
     if (!engine.RegisterAction(std::shared_ptr<Action>(new StopFollowingAction())))
         return false;
+    if (!engine.RegisterAction(std::shared_ptr<Action>(new StopPointMovementAction())))
+        return false;
     if (!engine.RegisterAction(std::shared_ptr<Action>(new AutoResurrectSelfAction())))
         return false;
     if (!engine.RegisterAction(std::shared_ptr<Action>(new ResurrectGroupMemberAction())))
@@ -35,6 +39,8 @@ bool RegisterInitialNewEngineStrategies(PartyBotEngine& engine)
     std::shared_ptr<Strategy> strategy(new Strategy("new_engine_party_movement"));
     strategy->AddTrigger(std::shared_ptr<Trigger>(new FollowPartyLeaderTrigger()));
     strategy->AddTrigger(std::shared_ptr<Trigger>(new StopFollowingUnsafeTrigger()));
+    strategy->AddTrigger(std::shared_ptr<Trigger>(
+        new HardConstraintMovementRecoveryTrigger()));
     strategy->AddTrigger(std::shared_ptr<Trigger>(new AutoResurrectSelfTrigger()));
     strategy->AddTrigger(std::shared_ptr<Trigger>(new ResurrectGroupMemberTrigger()));
     engine.AddStrategy(strategy);

@@ -9,6 +9,8 @@
 #include <map>
 #include <memory>
 #include <mutex>
+#include <set>
+#include <utility>
 #include <vector>
 
 namespace PartyBotEngine {
@@ -381,6 +383,70 @@ public:
         return true;
     }
 
+    // Copy current Group-wide objective seats as detached values. A row is
+    // exportable only while its objective/slot/lifecycle, owner binding and
+    // short lease are exact and current in this Authority's latest observation.
+    bool CopyActiveObjectiveAssignments(
+        std::uint32_t nowMs, std::vector<AuthorizedAssignment>& output) const
+    {
+        output.clear();
+        std::lock_guard<std::mutex> lock(m_mutex);
+        if (m_retired || !m_observationUsable)
+            return false;
+
+        std::set<std::pair<EncounterObjectiveIdentity, Guid>> seenOwners;
+        std::set<std::pair<EncounterObjectiveIdentity, std::uint32_t>> seenSeats;
+        std::size_t const maximumRows =
+            MaxGroupRaidMembers * MaxEncounterObjectivesPerGroup;
+        for (auto const& pair : m_records)
+        {
+            AuthorizedAssignment const& assignment = pair.second;
+            AssignmentRecord const& lifecycle = assignment.lifecycle;
+            bool const objectiveTagged = assignment.hasObjective ||
+                assignment.slot.hasObjective || lifecycle.hasObjective;
+            if (!objectiveTagged || !IsActiveAssignmentState(lifecycle.state))
+                continue;
+
+            if (!assignment.hasObjective || !assignment.slot.hasObjective ||
+                !lifecycle.hasObjective || !lifecycle.hasEncounter ||
+                !lifecycle.IsValid() || !assignment.slot.IsValid() ||
+                !assignment.objective.IsValid() ||
+                assignment.objective.identity != assignment.slot.objective ||
+                assignment.objective.identity != lifecycle.objective ||
+                assignment.objective.identity.encounter != lifecycle.encounter ||
+                assignment.objective.identity.encounter.group != m_group ||
+                assignment.slot.subjectGuid != assignment.objective.subjectGuid ||
+                assignment.slot.discriminator >= assignment.objective.maximumActorCount ||
+                (assignment.slot.responsibility != AssignmentResponsibility::EncounterMechanic &&
+                 assignment.slot.responsibility != AssignmentResponsibility::WorldInteraction) ||
+                !assignment.ownerBinding.IsValid() ||
+                lifecycle.group != m_group ||
+                lifecycle.membership != m_observation.membership)
+            {
+                output.clear();
+                return false;
+            }
+
+            if ((lifecycle.hasExpiry &&
+                 AssignmentDeadlineReached(nowMs, lifecycle.expiresAtMs)) ||
+                assignment.objective.IsExpired(nowMs) ||
+                !OwnerIsCurrentBot(lifecycle.ownerGuid, assignment.ownerBinding))
+                continue;
+
+            std::pair<EncounterObjectiveIdentity, Guid> const ownerKey(
+                assignment.objective.identity, lifecycle.ownerGuid);
+            std::pair<EncounterObjectiveIdentity, std::uint32_t> const seatKey(
+                assignment.objective.identity, assignment.slot.discriminator);
+            if (!lifecycle.ownerGuid || !seenOwners.insert(ownerKey).second ||
+                !seenSeats.insert(seatKey).second || output.size() >= maximumRows)
+            {
+                output.clear();
+                return false;
+            }
+            output.push_back(assignment);
+        }
+        return true;
+    }
     // Copy only assignments waiting for this exact Bot actor binding.
     // The returned values are safe to hand to an owning-Map executor; no Core
     // pointers cross the World/Map boundary. InFlight and terminal work is not

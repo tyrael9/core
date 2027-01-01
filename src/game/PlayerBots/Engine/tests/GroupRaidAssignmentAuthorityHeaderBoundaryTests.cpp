@@ -15,5 +15,10 @@ static_assert(std::is_same<
                   AuthorityResult (GroupRaidAssignmentAuthority::*)(
                       GroupRaidObservation const&)>::value,
               "the authority must accept the detached observation contract directly");
+static_assert(std::is_same<
+                  decltype(&GroupRaidAssignmentAuthority::CopyActiveObjectiveAssignments),
+                  bool (GroupRaidAssignmentAuthority::*)(
+                      std::uint32_t, std::vector<AuthorizedAssignment>&) const>::value,
+              "the World producer receives objective rows through a bounded detached snapshot");
 static_assert(MaxGroupRaidMembers == 40 && MaxGroupRaidPartitions == 40,
               "the detached Group/Raid DTO contract must retain the 40-member/partition bounds");

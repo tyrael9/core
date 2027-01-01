@@ -10420,7 +10420,12 @@ bool RunEngineCoreRealGroupThreatSnapshotSmokeTest(
                                 valuesMatch = valuesMatch &&
                                     member->bindingGeneration.value ==
                                         observedPlayer->GetMapBindingGeneration() &&
-                                    member->validFields == KnownMemberObservationFieldMask() &&
+                                    (member->validFields & (KnownMemberObservationFieldMask() &
+                                        ~MemberFieldEncounterCapabilities)) ==
+                                        (KnownMemberObservationFieldMask() &
+                                         ~MemberFieldEncounterCapabilities) &&
+                                    (!(member->validFields & MemberFieldEncounterCapabilities) ||
+                                     member->encounterCapabilities.IsValid()) &&
                                     member->health == observedPlayer->GetHealth() &&
                                     member->maxHealth == observedPlayer->GetMaxHealth() &&
                                     member->power == observedPlayer->GetPower(

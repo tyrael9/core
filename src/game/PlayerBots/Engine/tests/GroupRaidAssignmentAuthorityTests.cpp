@@ -1370,6 +1370,44 @@ AssignmentCandidate MakeObjectiveAssignment(
     return candidate;
 }
 
+void TestCopyActiveObjectiveAssignmentsIsExactAndLeaseBounded()
+{
+    GroupRaidAssignmentAuthority authority(MakeGroup());
+    Check(authority.PublishObservation(MakeObservation(1u)) == AuthorityResult::Accepted,
+          "objective snapshot starts from a Complete Group observation");
+    EncounterObjectiveCandidate objective = MakeObjective(900u, 0x7a01u, 1u, 3u, 1u, 1u, 2u);
+    AssignmentCandidate candidate = MakeObjectiveAssignment(100u, objective, 0u, 100u);
+    candidate.hasExpiry = true;
+    candidate.expiresAtMs = 6000u;
+    std::vector<AuthorizedAssignment> accepted;
+    Check(authority.Arbitrate({candidate}, 100u, accepted) == AuthorityResult::Accepted &&
+              accepted.size() == 1u,
+          "a bounded objective seat is accepted by the Group Authority");
+
+    std::vector<AuthorizedAssignment> active;
+    Check(authority.CopyActiveObjectiveAssignments(1100u, active) && active.size() == 1u,
+          "Authority exports the current active objective seat as a value");
+    Check(active[0].hasObjective && active[0].slot.hasObjective &&
+              active[0].lifecycle.hasObjective && active[0].lifecycle.ownerGuid == 100u &&
+              active[0].slot.discriminator == 0u &&
+              active[0].objective.identity == objective.identity,
+          "exported row preserves exact objective, owner and seat identity");
+
+    Check(authority.PublishObservation(MakeObservation(2u)) == AuthorityResult::Accepted,
+          "fresh Group epoch retains a still-current objective reservation");
+    Check(authority.CopyActiveObjectiveAssignments(1200u, active) && active.size() == 1u &&
+              active[0].objective.sourceObservationEpoch.value == 1u,
+          "active definition remains exportable while its source epoch is historical");
+    Check(authority.CopyActiveObjectiveAssignments(6000u, active) && active.empty(),
+          "expired objective lease is not exported as active capacity");
+
+    GroupRaidObservation rebound = MakeObservation(3u, 1u,
+        ObservationCompleteness::Complete, 2u);
+    Check(authority.PublishObservation(rebound) == AuthorityResult::Accepted,
+          "fresh actor binding may supersede the old objective owner");
+    Check(authority.CopyActiveObjectiveAssignments(1300u, active) && active.empty(),
+          "stale owner binding is never exported as active objective capacity");
+}
 void TestEncounterObjectiveAssignmentsUseGroupWideGenerationScopedSeats()
 {
     GroupRaidAssignmentAuthority authority(MakeGroup());
@@ -1622,6 +1660,7 @@ void TestEncounterObjectiveAssignmentLeaseCannotOutliveDeadline()
 
 }
 int main() {
+    TestCopyActiveObjectiveAssignmentsIsExactAndLeaseBounded();
     TestEncounterObjectiveAssignmentsUseGroupWideGenerationScopedSeats();
     TestEncounterObjectiveGenerationRolloverCancelsOldOwner();
     TestEncounterObjectiveCandidatesFailClosedOnEpochDefinitionAndSeat();

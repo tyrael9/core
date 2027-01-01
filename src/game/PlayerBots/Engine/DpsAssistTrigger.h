@@ -62,9 +62,14 @@ public:
                 continue;
 
             ActionCandidate candidate;
-            candidate.actionName = context.bot.selectionGuid == hostile.guid
+            bool const targetAlreadySelected =
+                context.bot.selectionGuid == hostile.guid;
+            candidate.actionName = targetAlreadySelected
                 ? "core_attack_target"
                 : "core_select_hostile_target";
+            candidate.capabilities = targetAlreadySelected
+                ? static_cast<std::uint32_t>(ActionCapabilityAutoAttack)
+                : static_cast<std::uint32_t>(ActionCapabilityTargetSelection);
             candidate.targetGuid = hostile.guid;
             candidate.mainTankAssistGuid =
                 directAssistingMember && directAssistingMember->isMainTank

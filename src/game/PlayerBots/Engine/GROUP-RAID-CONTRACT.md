@@ -1,6 +1,6 @@
 # Group/Raid Observation and Assignment Contract
 
-Status: normative implementation contract, refreshed 2026-12-12 PT. This document implements master Phase 7C. One complete Core Group/Raid is the only tactical domain; Maps and subgroups never create independent planners or assignment namespaces.
+Status: normative implementation contract, refreshed 2026-12-31 PT. This document implements master Phase 7C. One complete Core Group/Raid is the only tactical domain; Maps and subgroups never create independent planners or assignment namespaces. §§147–148 subsequently registered bounded production DPS assist and Tank off-tank target acquisition (Trusted #8467 and PR-safe #8468); their policy fixtures do not change this global contract and do not establish 20-member Zul'Gurub encounter capability.
 
 ### Canonical Phase 7C crosswalk
 

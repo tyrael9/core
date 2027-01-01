@@ -151,7 +151,9 @@ inline EncounterMapPartitionApplyResult ApplyEncounterMapPartitionObservation(
             EncounterMapActivityState::Active
                 ? EncounterMapActivityState::Active
                 : EncounterMapActivityState::Unknown;
-        cursor.subjects.clear();
+        // These are positive facts copied from this Partial frame only. Do not
+        // retain any subject from an earlier complete/partial publication.
+        cursor.subjects.swap(canonical);
         cursor.initialized = true;
         cursor.hasCompleteObservation = false;
         return EncounterMapPartitionApplyResult::AcceptedIncomplete;

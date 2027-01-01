@@ -174,7 +174,7 @@ EncounterInstanceSourceSnapshot MakeInstanceSources(
     EncounterInstanceSourceSnapshot snapshot;
     snapshot.sourceSetId = 309; snapshot.schemaVersion = schemaVersion;
     snapshot.completeness = completeness;
-    snapshot.sources.push_back({1, EncounterInstanceSourceState::Completed});
+    snapshot.sources.push_back({1, EncounterInstanceSourceState::Completed, 14507});
     snapshot.sources.push_back({2, EncounterInstanceSourceState::InProgress});
     return snapshot;
 }
@@ -348,8 +348,17 @@ void TestTwoMapEncounterReduction()
           frame.instanceSourcePartitions[0].snapshot.sources[0].state ==
               EncounterInstanceSourceState::Completed &&
           frame.instanceSourcePartitions[1].snapshot.sources[0].state ==
-              EncounterInstanceSourceState::NotStarted,
-          "Group reducer preserves distinct source rosters under exact Map identities");
+              EncounterInstanceSourceState::NotStarted &&
+          frame.instanceSourcePartitions[0].subjectBindings.size() == 2 &&
+          frame.instanceSourcePartitions[0].subjectBindings[0].state ==
+              EncounterInstanceSourceSubjectBindingState::Unique &&
+          frame.instanceSourcePartitions[0].subjectBindings[0].subjectGuid == 1101 &&
+          frame.instanceSourcePartitions[1].subjectBindings[0].state ==
+              EncounterInstanceSourceSubjectBindingState::Unique &&
+          frame.instanceSourcePartitions[1].subjectBindings[0].subjectGuid == 1201 &&
+          frame.instanceSourcePartitions[0].subjectBindings[1].state ==
+              EncounterInstanceSourceSubjectBindingState::Unknown,
+          "Group reducer preserves each Map roster and binds only exact positive Creature matches");
     Check(ValidateEncounterObservationFrame(
               frame, group, membership, 1010, 100) ==
               EncounterObservationValidationResult::AcceptedComplete,
@@ -377,7 +386,9 @@ void TestTwoMapEncounterReduction()
           conflictFrame.instanceSourcePartitions[0].snapshot.completeness ==
               EncounterInstanceSourceCompleteness::Unknown &&
           conflictFrame.instanceSourcePartitions[1].snapshot.completeness ==
-              EncounterInstanceSourceCompleteness::Unknown,
+              EncounterInstanceSourceCompleteness::Unknown &&
+          conflictFrame.instanceSourcePartitions[0].subjectBindings.empty() &&
+          conflictFrame.instanceSourcePartitions[1].subjectBindings.empty(),
           "schema disagreement hides the entire conflicting provider as Unknown");
     Check(ValidateEncounterObservationFrame(
               conflictFrame, group, membership, 1015, 100) ==
@@ -385,6 +396,54 @@ void TestTwoMapEncounterReduction()
           "normalized schema conflict remains a valid detached frame");
 }
 
+
+void TestInstanceSourceSubjectBindingAmbiguityAndUnknown()
+{
+    GroupIdentity const group = MakeGroup();
+    MembershipGeneration const membership = MakeMembership();
+    MapPartitionIdentity const partition = MakePartition(309, 49, 12);
+    GroupRaidObservation const groupObservation = MakeGroupObservation(
+        group, membership, {partition}, 1000);
+    EncounterMapPartitionObservation input = MakeMapObservation(
+        group, membership, partition, 995, EncounterMapActivityState::Active,
+        { MakeCreature(1601, 14507, partition),
+          MakeCreature(1602, 14507, partition) });
+    input.epoch.value = 1;
+    input.instanceSources = MakeInstanceSources();
+    EncounterMapPartitionCursor source;
+    Check(ApplyEncounterMapPartitionObservation(source, input) ==
+              EncounterMapPartitionApplyResult::AcceptedComplete,
+          "ambiguous-source Map sample is accepted");
+    EncounterObservationCursor cursor;
+    EncounterObservationFrame frame;
+    Check(ReduceEncounterObservation(groupObservation, MakeSession(group),
+              {source}, 1010, 100, 50, cursor, frame) ==
+              EncounterObservationReductionResult::AcceptedComplete,
+          "ambiguous-source Group frame reduces normally");
+    Check(frame.instanceSourcePartitions.size() == 1 &&
+          frame.instanceSourcePartitions.front().subjectBindings.size() == 2 &&
+          frame.instanceSourcePartitions.front().subjectBindings[0].state ==
+              EncounterInstanceSourceSubjectBindingState::Ambiguous &&
+          frame.instanceSourcePartitions.front().subjectBindings[0].subjectGuid == 0,
+          "multiple same-entry Creatures produce an explicit Ambiguous binding without a GUID");
+
+    input.epoch.value = 2;
+    input.sampledAtMs = 1005;
+    input.subjects.clear();
+    input.subjects.push_back(MakeCreature(1603, 14508, partition));
+    Check(ApplyEncounterMapPartitionObservation(source, input) ==
+              EncounterMapPartitionApplyResult::AcceptedComplete,
+          "newer Map sample with no source-entry match is accepted");
+    EncounterObservationCursor missingCursor;
+    EncounterObservationFrame missingFrame;
+    Check(ReduceEncounterObservation(groupObservation, MakeSession(group),
+              {source}, 1015, 100, 50, missingCursor, missingFrame) ==
+              EncounterObservationReductionResult::AcceptedComplete &&
+          missingFrame.instanceSourcePartitions.front().subjectBindings[0].state ==
+              EncounterInstanceSourceSubjectBindingState::Unknown &&
+          missingFrame.instanceSourcePartitions.front().subjectBindings[0].subjectGuid == 0,
+          "missing source-entry match stays Unknown and never claims Boss absence");
+}
 void TestMissingStaleAndIncompletePartitionsFailClosed()
 {
     GroupIdentity const group = MakeGroup();
@@ -824,6 +883,7 @@ int main()
     TestInstanceSourceRosterValidationAndCursorCopy();
     TestMapCursorEpochAndPartialInvalidation();
     TestTwoMapEncounterReduction();
+    TestInstanceSourceSubjectBindingAmbiguityAndUnknown();
     TestMissingStaleAndIncompletePartitionsFailClosed();
     TestDuplicateSubjectsAndSampleSkew();
     TestWorldStoreEncounterLifecycleAndMapLifetime();

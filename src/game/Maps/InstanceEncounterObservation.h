@@ -49,6 +49,9 @@ struct InstanceEncounterSourceObservation
 {
     std::uint32_t sourceId = 0;
     InstanceEncounterSourceState state = InstanceEncounterSourceState::Unknown;
+    // Optional positive identity join to a Creature entry in the same Map.
+    // Zero means that this source has no audited Creature-entry mapping.
+    std::uint32_t subjectEntry = 0;
 
     bool IsValid() const
     {

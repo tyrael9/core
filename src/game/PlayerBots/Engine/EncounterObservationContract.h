@@ -38,7 +38,9 @@ enum class EncounterObservationValidationResult : std::uint8_t
     InvalidInstanceSourcePartition,
     DuplicateInstanceSourcePartition,
     MissingInstanceSourcePartition,
-    InstanceSourceSchemaConflict
+    InstanceSourceSchemaConflict,
+    InvalidInstanceSourceBinding,
+    InstanceSourceSubjectBindingMismatch
 };
 
 inline bool IsAcceptedEncounterObservation(
@@ -284,8 +286,56 @@ inline EncounterObservationValidationResult ValidateEncounterObservationFrame(
                 return EncounterObservationValidationResult::DuplicateSubject;
     }
 
-    switch (frame.completeness)
+    for (EncounterObservationInstanceSourcePartition const& sourcePartition :
+         frame.instanceSourcePartitions)
     {
+        if (sourcePartition.snapshot.completeness ==
+            EncounterInstanceSourceCompleteness::Unknown)
+            continue;
+
+        for (EncounterInstanceSourceObservation const& sourceRow :
+             sourcePartition.snapshot.sources)
+        {
+            EncounterInstanceSourceSubjectBinding const* binding = nullptr;
+            for (EncounterInstanceSourceSubjectBinding const& candidate :
+                 sourcePartition.subjectBindings)
+                if (candidate.sourceId == sourceRow.sourceId)
+                {
+                    binding = &candidate;
+                    break;
+                }
+            if (!binding || !binding->IsValid())
+                return EncounterObservationValidationResult::InvalidInstanceSourceBinding;
+
+            std::size_t matchCount = 0;
+            Guid matchedGuid = 0;
+            if (sourceRow.subjectEntry != 0)
+                for (EncounterSubjectObservation const& subject : frame.subjects)
+                    if (SameEncounterPartitionIdentity(
+                            subject.sourcePartition, sourcePartition.partition) &&
+                        subject.kind == EncounterSubjectKind::Creature &&
+                        subject.entry == sourceRow.subjectEntry)
+                    {
+                        ++matchCount;
+                        matchedGuid = subject.guid;
+                    }
+
+            bool const matchesBinding =
+                (matchCount == 0 &&
+                 binding->state == EncounterInstanceSourceSubjectBindingState::Unknown &&
+                 binding->subjectGuid == 0) ||
+                (matchCount == 1 &&
+                 binding->state == EncounterInstanceSourceSubjectBindingState::Unique &&
+                 binding->subjectGuid == matchedGuid) ||
+                (matchCount > 1 &&
+                 binding->state == EncounterInstanceSourceSubjectBindingState::Ambiguous &&
+                 binding->subjectGuid == 0);
+            if (!matchesBinding)
+                return EncounterObservationValidationResult::InstanceSourceSubjectBindingMismatch;
+        }
+    }
+
+    switch (frame.completeness)    {
         case ObservationCompleteness::Complete:
             return EncounterObservationValidationResult::AcceptedComplete;
         case ObservationCompleteness::Partial:

@@ -115,24 +115,24 @@ bool instance_zulgurub::CopyEncounterSourceSnapshot(
 {
     snapshot = InstanceEncounterSourceSnapshot();
     snapshot.sourceSetId = MAP_ZUL_GURUB;
-    snapshot.schemaVersion = 1;
+    snapshot.schemaVersion = 2;
     snapshot.completeness = InstanceEncounterSourceCompleteness::Complete;
     snapshot.sources.push_back({ZG_ENCOUNTER_SOURCE_ARLOKK,
-        ToEncounterSourceState(m_auiEncounter[0])});
+        ToEncounterSourceState(m_auiEncounter[0]), NPC_ARLOKK});
     snapshot.sources.push_back({ZG_ENCOUNTER_SOURCE_JEKLIK,
-        ToEncounterSourceState(m_auiEncounter[1])});
+        ToEncounterSourceState(m_auiEncounter[1]), NPC_JEKLIK});
     snapshot.sources.push_back({ZG_ENCOUNTER_SOURCE_VENOXIS,
-        ToEncounterSourceState(m_auiEncounter[2])});
+        ToEncounterSourceState(m_auiEncounter[2]), NPC_VENOXIS});
     snapshot.sources.push_back({ZG_ENCOUNTER_SOURCE_MARLI,
-        ToEncounterSourceState(m_auiEncounter[3])});
+        ToEncounterSourceState(m_auiEncounter[3]), NPC_MARLI});
     snapshot.sources.push_back({ZG_ENCOUNTER_SOURCE_THEKAL,
-        ToEncounterSourceState(m_auiEncounter[4])});
+        ToEncounterSourceState(m_auiEncounter[4]), NPC_THEKAL});
     snapshot.sources.push_back({ZG_ENCOUNTER_SOURCE_HAKKAR,
-        ToEncounterSourceState(m_auiEncounter[8])});
+        ToEncounterSourceState(m_auiEncounter[8]), NPC_HAKKAR});
     snapshot.sources.push_back({ZG_ENCOUNTER_SOURCE_JINDO,
-        ToEncounterSourceState(m_auiEncounter[10])});
+        ToEncounterSourceState(m_auiEncounter[10]), NPC_JINDO});
     snapshot.sources.push_back({ZG_ENCOUNTER_SOURCE_GAHZRANKA,
-        ToEncounterSourceState(m_auiEncounter[11])});
+        ToEncounterSourceState(m_auiEncounter[11]), NPC_GAHZRANKA});
 
     if (!snapshot.IsValid())
     {

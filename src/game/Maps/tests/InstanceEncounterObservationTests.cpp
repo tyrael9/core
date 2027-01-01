@@ -30,10 +30,12 @@ void TestCompleteAndPartialSourceSets()
     snapshot.sourceSetId = 309;
     snapshot.schemaVersion = 1;
     snapshot.completeness = InstanceEncounterSourceCompleteness::Complete;
-    snapshot.sources.push_back({1, InstanceEncounterSourceState::Completed});
+    snapshot.sources.push_back({1, InstanceEncounterSourceState::Completed, 14515});
     snapshot.sources.push_back({2, InstanceEncounterSourceState::InProgress});
     snapshot.sources.push_back({3, InstanceEncounterSourceState::NotStarted});
     Check(snapshot.IsValid(), "complete stable source set is accepted");
+    Check(snapshot.sources.front().subjectEntry == 14515,
+          "optional source-to-Creature entry mapping is retained as a value");
 
     snapshot.completeness = InstanceEncounterSourceCompleteness::Partial;
     snapshot.sources.pop_back();

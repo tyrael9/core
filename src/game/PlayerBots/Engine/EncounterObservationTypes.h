@@ -266,6 +266,7 @@ struct EncounterInstanceSourceObservation
 {
     std::uint32_t sourceId = 0;
     EncounterInstanceSourceState state = EncounterInstanceSourceState::Unknown;
+    std::uint32_t subjectEntry = 0;
     bool IsValid() const
     {
         return sourceId != 0 && IsValidEncounterInstanceSourceState(state);
@@ -299,14 +300,73 @@ struct EncounterInstanceSourceSnapshot
 };
 
 // Script-roster completeness is independent of Map subject-census completeness.
+enum class EncounterInstanceSourceSubjectBindingState : std::uint8_t
+{
+    Unknown,
+    Unique,
+    Ambiguous
+};
+
+inline bool IsValidEncounterInstanceSourceSubjectBindingState(
+    EncounterInstanceSourceSubjectBindingState state)
+{
+    return state == EncounterInstanceSourceSubjectBindingState::Unknown ||
+        state == EncounterInstanceSourceSubjectBindingState::Unique ||
+        state == EncounterInstanceSourceSubjectBindingState::Ambiguous;
+}
+
+struct EncounterInstanceSourceSubjectBinding
+{
+    std::uint32_t sourceId = 0;
+    EncounterInstanceSourceSubjectBindingState state =
+        EncounterInstanceSourceSubjectBindingState::Unknown;
+    Guid subjectGuid = 0;
+
+    bool IsValid() const
+    {
+        if (sourceId == 0 ||
+            !IsValidEncounterInstanceSourceSubjectBindingState(state))
+            return false;
+        return state == EncounterInstanceSourceSubjectBindingState::Unique
+            ? subjectGuid != 0 : subjectGuid == 0;
+    }
+};
 struct EncounterObservationInstanceSourcePartition
 {
     MapPartitionIdentity partition;
     EncounterInstanceSourceSnapshot snapshot;
+    std::vector<EncounterInstanceSourceSubjectBinding> subjectBindings;
 
     bool IsValid() const
     {
-        return partition.IsValid() && snapshot.IsValid();
+        if (!partition.IsValid() || !snapshot.IsValid())
+            return false;
+        if (snapshot.completeness == EncounterInstanceSourceCompleteness::Unknown)
+            return subjectBindings.empty();
+        if (subjectBindings.size() != snapshot.sources.size())
+            return false;
+        for (std::size_t i = 0; i < subjectBindings.size(); ++i)
+        {
+            EncounterInstanceSourceSubjectBinding const& binding =
+                subjectBindings[i];
+            if (!binding.IsValid())
+                return false;
+            EncounterInstanceSourceObservation const* source = nullptr;
+            for (EncounterInstanceSourceObservation const& candidate : snapshot.sources)
+                if (candidate.sourceId == binding.sourceId)
+                {
+                    source = &candidate;
+                    break;
+                }
+            if (!source ||
+                (source->subjectEntry == 0 &&
+                 binding.state != EncounterInstanceSourceSubjectBindingState::Unknown))
+                return false;
+            for (std::size_t j = 0; j < i; ++j)
+                if (subjectBindings[j].sourceId == binding.sourceId)
+                    return false;
+        }
+        return true;
     }
 };
 

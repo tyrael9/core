@@ -279,7 +279,10 @@ inline EncounterObservationReductionResult ReduceEncounterObservation(
             EncounterObservationInstanceSourcePartition sourceValues;
             sourceValues.partition = source->partition;
             sourceValues.snapshot = source->instanceSources;
-            if (!sourceValues.IsValid())
+            // Bindings are derived only after all valid/deduplicated subjects
+            // have been assembled below; validate the copied source value here.
+            if (!sourceValues.partition.IsValid() ||
+                !sourceValues.snapshot.IsValid())
             {
                 reduced.issues |= EncounterObservationIssueMask(
                     EncounterObservationIssue::InvalidInstanceSource);

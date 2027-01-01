@@ -54,6 +54,7 @@ bool CopyDetachedInstanceEncounterSources(
     {
         EncounterInstanceSourceObservation copy;
         copy.sourceId = row.sourceId;
+        copy.subjectEntry = row.subjectEntry;
         switch (row.state)
         {
             case ::InstanceEncounterSourceState::Unknown: copy.state = EncounterInstanceSourceState::Unknown; break;

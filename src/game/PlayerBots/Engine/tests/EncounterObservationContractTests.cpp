@@ -180,12 +180,43 @@ void TestInstanceSourcePartitionContract()
     first.snapshot.sourceSetId = 309;
     first.snapshot.schemaVersion = 1;
     first.snapshot.completeness = EncounterInstanceSourceCompleteness::Partial;
-    first.snapshot.sources.push_back({1, EncounterInstanceSourceState::InProgress});
+    first.snapshot.sources.push_back({1, EncounterInstanceSourceState::InProgress, 14507});
+    first.subjectBindings.push_back({1,
+        EncounterInstanceSourceSubjectBindingState::Unique,
+        frame.subjects.front().guid});
     frame.instanceSourcePartitions.push_back(first);
     Check(ValidateEncounterObservationFrame(frame, frame.group, frame.membership, 1010, 100) ==
               EncounterObservationValidationResult::AcceptedComplete,
           "Partial script roster does not downgrade complete subject census");
 
+    frame.instanceSourcePartitions.front().subjectBindings.front().subjectGuid++;
+    Check(ValidateEncounterObservationFrame(frame, frame.group, frame.membership, 1010, 100) ==
+              EncounterObservationValidationResult::InstanceSourceSubjectBindingMismatch,
+          "Unique binding must point to the exact positively observed Creature GUID");
+    frame.instanceSourcePartitions.front().subjectBindings.front().subjectGuid =
+        frame.subjects.front().guid;
+
+    EncounterSubjectObservation secondBoss = frame.subjects.front();
+    secondBoss.guid++;
+    frame.subjects.push_back(secondBoss);
+    frame.instanceSourcePartitions.front().subjectBindings.front().state =
+        EncounterInstanceSourceSubjectBindingState::Ambiguous;
+    frame.instanceSourcePartitions.front().subjectBindings.front().subjectGuid = 0;
+    Check(ValidateEncounterObservationFrame(frame, frame.group, frame.membership, 1010, 100) ==
+              EncounterObservationValidationResult::AcceptedComplete,
+          "Ambiguous binding with multiple same-entry observations is accepted without choosing a GUID");
+
+    frame.instanceSourcePartitions.front().subjectBindings.front().state =
+        EncounterInstanceSourceSubjectBindingState::Unknown;
+    Check(ValidateEncounterObservationFrame(frame, frame.group, frame.membership, 1010, 100) ==
+              EncounterObservationValidationResult::InstanceSourceSubjectBindingMismatch,
+          "Unknown binding cannot suppress an available positive match");
+
+    frame.subjects.pop_back();
+    frame.instanceSourcePartitions.front().subjectBindings.front().state =
+        EncounterInstanceSourceSubjectBindingState::Unique;
+    frame.instanceSourcePartitions.front().subjectBindings.front().subjectGuid =
+        frame.subjects.front().guid;
     frame.instanceSourcePartitions.clear();
     Check(ValidateEncounterObservationFrame(frame, frame.group, frame.membership, 1010, 100) ==
               EncounterObservationValidationResult::MissingInstanceSourcePartition,

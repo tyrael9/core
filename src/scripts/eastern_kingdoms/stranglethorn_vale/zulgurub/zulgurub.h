@@ -53,8 +53,8 @@ enum
 };
 
 // Stable IDs published by the Zul'Gurub encounter-source snapshot. Do not
-// reuse an ID for a different encounter; bump the source schema if semantics
-// or roster membership change.
+// reuse an ID for a different encounter; bump the source schema if semantics,
+// roster membership or the optional Creature-entry mapping changes.
 enum ZGEncounterSourceId
 {
     ZG_ENCOUNTER_SOURCE_ARLOKK = 1,

@@ -162,6 +162,7 @@ public:
                 cursor.activity = EncounterMapActivityState::Unknown;
                 cursor.activityAuthoritative = false;
                 cursor.subjects.clear();
+                cursor.instanceSources = EncounterInstanceSourceSnapshot();
                 cursor.hasCompleteObservation = false;
                 cursor.sampledAtMs = sampledAtMs;
                 continue;
@@ -171,6 +172,7 @@ public:
             cursor.activity = EncounterMapActivityState::Unknown;
             cursor.activityAuthoritative = false;
             cursor.subjects.clear();
+            cursor.instanceSources = EncounterInstanceSourceSnapshot();
             cursor.hasCompleteObservation = false;
             cursor.sampledAtMs = sampledAtMs;
         }

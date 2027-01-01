@@ -166,6 +166,59 @@ EncounterMapPartitionObservation MakeMapObservation(
     return observation;
 }
 
+EncounterInstanceSourceSnapshot MakeInstanceSources(
+    EncounterInstanceSourceCompleteness completeness =
+        EncounterInstanceSourceCompleteness::Complete)
+{
+    EncounterInstanceSourceSnapshot snapshot;
+    snapshot.sourceSetId = 309; snapshot.schemaVersion = 1;
+    snapshot.completeness = completeness;
+    snapshot.sources.push_back({1, EncounterInstanceSourceState::Completed});
+    snapshot.sources.push_back({2, EncounterInstanceSourceState::InProgress});
+    return snapshot;
+}
+
+void TestInstanceSourceRosterValidationAndCursorCopy()
+{
+    GroupIdentity const group = MakeGroup();
+    MembershipGeneration const membership = MakeMembership();
+    MapPartitionIdentity const partition = MakePartition(309, 41, 8);
+    EncounterMapPartitionCursor cursor;
+    EncounterMapPartitionObservation complete = MakeMapObservation(group, membership, partition, 1000, EncounterMapActivityState::Unknown, {});
+    complete.epoch.value = 1; complete.instanceSources = MakeInstanceSources();
+    Check(ApplyEncounterMapPartitionObservation(cursor, complete) == EncounterMapPartitionApplyResult::AcceptedComplete,
+          "valid complete instance-source roster is accepted");
+    Check(cursor.instanceSources.sourceSetId == 309 && cursor.instanceSources.schemaVersion == 1 && cursor.instanceSources.sources.size() == 2,
+          "Map cursor stores detached provider/schema/source rows");
+
+    EncounterMapPartitionObservation partial = MakeMapObservation(group, membership, partition, 1010, EncounterMapActivityState::Unknown, {});
+    partial.epoch.value = 2; partial.instanceSources = MakeInstanceSources(EncounterInstanceSourceCompleteness::Partial);
+    partial.instanceSources.sources.pop_back();
+    Check(ApplyEncounterMapPartitionObservation(cursor, partial) == EncounterMapPartitionApplyResult::AcceptedComplete,
+          "partial script roster does not downgrade complete subject frame");
+    Check(cursor.hasCompleteObservation && cursor.instanceSources.completeness == EncounterInstanceSourceCompleteness::Partial && cursor.instanceSources.sources.size() == 1,
+          "script roster completeness is independent from subject census");
+
+    EncounterMapPartitionObservation duplicate = MakeMapObservation(group, membership, partition, 1020, EncounterMapActivityState::Unknown, {});
+    duplicate.epoch.value = 3; duplicate.instanceSources = MakeInstanceSources();
+    duplicate.instanceSources.sources.push_back(duplicate.instanceSources.sources.front());
+    Check(ApplyEncounterMapPartitionObservation(cursor, duplicate) == EncounterMapPartitionApplyResult::InvalidInstanceSources && cursor.epoch.value == 2,
+          "duplicate source IDs reject without mutating cursor");
+
+    EncounterMapPartitionObservation oversized = MakeMapObservation(group, membership, partition, 1030, EncounterMapActivityState::Unknown, {});
+    oversized.epoch.value = 3; oversized.instanceSources.sourceSetId = 309; oversized.instanceSources.schemaVersion = 1;
+    oversized.instanceSources.completeness = EncounterInstanceSourceCompleteness::Complete;
+    for (std::size_t i = 0; i <= MaxEncounterInstanceSourceRows; ++i)
+        oversized.instanceSources.sources.push_back({static_cast<std::uint32_t>(i + 1), EncounterInstanceSourceState::NotStarted});
+    Check(ApplyEncounterMapPartitionObservation(cursor, oversized) == EncounterMapPartitionApplyResult::InvalidInstanceSources && cursor.epoch.value == 2,
+          "oversized source roster rejects before cursor mutation");
+
+    EncounterMapPartitionObservation unknown = MakeMapObservation(group, membership, partition, 1040, EncounterMapActivityState::Unknown, {});
+    unknown.epoch.value = 3;
+    Check(ApplyEncounterMapPartitionObservation(cursor, unknown) == EncounterMapPartitionApplyResult::AcceptedComplete && cursor.instanceSources.completeness == EncounterInstanceSourceCompleteness::Unknown && cursor.instanceSources.sources.empty(),
+          "unsupported scripts publish explicit Unknown knowledge");
+}
+
 EncounterSessionView MakeSession(GroupIdentity const& group)
 {
     EncounterSessionView session;
@@ -422,6 +475,7 @@ void TestWorldStoreEncounterLifecycleAndMapLifetime()
     a[0] = MakeMapObservation(group, membership, mapA, 1000,
         EncounterMapActivityState::Active,
         { MakeCreature(1401, 14507, mapA) });
+    a[0].instanceSources = MakeInstanceSources();
     std::vector<EncounterMapPartitionObservation> b(1);
     b[0] = MakeMapObservation(group, membership, mapB, 1000,
         EncounterMapActivityState::Active,
@@ -431,6 +485,9 @@ void TestWorldStoreEncounterLifecycleAndMapLifetime()
           PublishEncounterMapPartitionObservationFrame(mapB, 1000, b) ==
               EncounterMapPartitionPublishResult::Accepted,
           "Map worker frames publish into separate Map lifetime partitions");
+    std::vector<EncounterMapPartitionCursor> storedPartitions;
+    Check(CopyEncounterMapPartitionsForGroup(group, storedPartitions) == 2 && storedPartitions.front().instanceSources.sourceSetId == 309 && storedPartitions.front().instanceSources.sources.size() == 2,
+          "Engine partition registry retains the copied instance-source roster");
 
     BeginEncounterObservationWorldFrame();
     ProcessEncounterObservationGroupFrame(
@@ -704,6 +761,7 @@ void TestAuthoritativeActivityIndependentFromPartialSubjectCensus()
 int main()
 {
     TestGameObjectStateContract();
+    TestInstanceSourceRosterValidationAndCursorCopy();
     TestMapCursorEpochAndPartialInvalidation();
     TestTwoMapEncounterReduction();
     TestMissingStaleAndIncompletePartitionsFailClosed();

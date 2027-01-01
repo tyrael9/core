@@ -28,6 +28,53 @@ namespace PartyBotHost
 {
 namespace
 {
+bool CopyDetachedInstanceEncounterSources(
+    InstanceData const* instanceData,
+    PartyBotEngine::GroupRaid::EncounterInstanceSourceSnapshot& detached)
+{
+    using namespace PartyBotEngine::GroupRaid;
+    detached = EncounterInstanceSourceSnapshot();
+    if (!instanceData) return false;
+    ::InstanceEncounterSourceSnapshot source;
+    if (!instanceData->CopyEncounterSourceSnapshot(source) || !source.IsValid())
+        return false;
+    switch (source.completeness)
+    {
+        case ::InstanceEncounterSourceCompleteness::Unknown: return true;
+        case ::InstanceEncounterSourceCompleteness::Partial:
+            detached.completeness = EncounterInstanceSourceCompleteness::Partial; break;
+        case ::InstanceEncounterSourceCompleteness::Complete:
+            detached.completeness = EncounterInstanceSourceCompleteness::Complete; break;
+        default: return false;
+    }
+    detached.sourceSetId = source.sourceSetId;
+    detached.schemaVersion = source.schemaVersion;
+    detached.sources.reserve(source.sources.size());
+    for (::InstanceEncounterSourceObservation const& row : source.sources)
+    {
+        EncounterInstanceSourceObservation copy;
+        copy.sourceId = row.sourceId;
+        switch (row.state)
+        {
+            case ::InstanceEncounterSourceState::Unknown: copy.state = EncounterInstanceSourceState::Unknown; break;
+            case ::InstanceEncounterSourceState::NotStarted: copy.state = EncounterInstanceSourceState::NotStarted; break;
+            case ::InstanceEncounterSourceState::InProgress: copy.state = EncounterInstanceSourceState::InProgress; break;
+            case ::InstanceEncounterSourceState::Failed: copy.state = EncounterInstanceSourceState::Failed; break;
+            case ::InstanceEncounterSourceState::Completed: copy.state = EncounterInstanceSourceState::Completed; break;
+            case ::InstanceEncounterSourceState::Special: copy.state = EncounterInstanceSourceState::Special; break;
+            default: return false;
+        }
+        if (!copy.IsValid()) return false;
+        detached.sources.push_back(copy);
+    }
+    if (!detached.IsValid())
+    {
+        detached = EncounterInstanceSourceSnapshot();
+        return false;
+    }
+    return true;
+}
+
 void CaptureEncounterMapCreature(
     Creature* creature, Map* map,
     PartyBotEngine::GroupRaid::MapPartitionIdentity const& partition,
@@ -337,6 +384,8 @@ MapMemberPartitionFrame CapturePartyBotMapMemberPartitionFrame(
         std::map<PartyBotEngine::Guid, EncounterSubjectObservation>>
         encounterSubjectsByGroup;
     Map* owningMap = nullptr;
+    bool instanceSourcesSampled = false;
+    EncounterInstanceSourceSnapshot instanceSources;
 
     // MapRuntimeObserver carries only actor identities. Resolve each Player
     // inside the Host on the owning Map thread and fence it to this exact
@@ -360,6 +409,13 @@ MapMemberPartitionFrame CapturePartyBotMapMemberPartitionFrame(
             owningMap = map;
         else if (owningMap != map)
             continue;
+
+        // Read the instance script only on its owning Map worker, once per update.
+        if (!instanceSourcesSampled)
+        {
+            instanceSourcesSampled = true;
+            CopyDetachedInstanceEncounterSources(map->GetInstanceData(), instanceSources);
+        }
 
         Group* const group = player->GetGroup();
         if (!group || group->isBGGroup() || !group->GetId() ||
@@ -393,6 +449,7 @@ MapMemberPartitionFrame CapturePartyBotMapMemberPartitionFrame(
             encounterLocal.completeness = ObservationCompleteness::Partial;
             encounterLocal.activity = EncounterMapActivityState::Unknown;
             encounterLocal.activityAuthoritative = false;
+            encounterLocal.instanceSources = instanceSources;
 
             // The instance script is the only allowed negative lifecycle source.
             // Its default IsEncounterInProgress() implementation returns false,
@@ -416,6 +473,7 @@ MapMemberPartitionFrame CapturePartyBotMapMemberPartitionFrame(
             encounterLocal.completeness = ObservationCompleteness::Unknown;
             encounterLocal.activity = EncounterMapActivityState::Unknown;
             encounterLocal.activityAuthoritative = false;
+            encounterLocal.instanceSources = EncounterInstanceSourceSnapshot();
             encounterLocal.subjects.clear();
             encounterSubjectsByGroup[group->GetId()].clear();
             continue;

@@ -7,6 +7,8 @@
 
 // Detached, script-owned encounter source values. This header is deliberately
 // independent of PartyBotEngine and of live Core object types.
+// Providers must keep each curated roster small and stable.
+static std::size_t const MaxInstanceEncounterSourceRows = 64;
 enum class InstanceEncounterSourceState : std::uint8_t
 {
     Unknown,
@@ -72,7 +74,8 @@ struct InstanceEncounterSourceSnapshot
         if (completeness == InstanceEncounterSourceCompleteness::Unknown)
             return sourceSetId == 0 && schemaVersion == 0 && sources.empty();
 
-        if (sourceSetId == 0 || schemaVersion == 0 || sources.empty())
+        if (sourceSetId == 0 || schemaVersion == 0 || sources.empty() ||
+            sources.size() > MaxInstanceEncounterSourceRows)
             return false;
 
         for (std::size_t i = 0; i < sources.size(); ++i)

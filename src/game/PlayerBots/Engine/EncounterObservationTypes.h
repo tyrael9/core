@@ -229,6 +229,76 @@ struct EncounterSubjectObservation
 
 // One Map worker publishes one complete or explicitly incomplete value frame
 // for each Group it observed. Epochs are assigned by the Engine store, not Host.
+// Engine-owned copy of the curated instance-script roster. This contract is
+// intentionally independent from Maps/InstanceEncounterObservation.h so no
+// Core script/Map type becomes an Engine dependency.
+static std::size_t const MaxEncounterInstanceSourceRows = 64;
+
+enum class EncounterInstanceSourceState : std::uint8_t
+{
+    Unknown, NotStarted, InProgress, Failed, Completed, Special
+};
+
+inline bool IsValidEncounterInstanceSourceState(EncounterInstanceSourceState state)
+{
+    return state == EncounterInstanceSourceState::Unknown ||
+        state == EncounterInstanceSourceState::NotStarted ||
+        state == EncounterInstanceSourceState::InProgress ||
+        state == EncounterInstanceSourceState::Failed ||
+        state == EncounterInstanceSourceState::Completed ||
+        state == EncounterInstanceSourceState::Special;
+}
+
+enum class EncounterInstanceSourceCompleteness : std::uint8_t
+{
+    Unknown, Partial, Complete
+};
+
+inline bool IsValidEncounterInstanceSourceCompleteness(
+    EncounterInstanceSourceCompleteness completeness)
+{
+    return completeness == EncounterInstanceSourceCompleteness::Unknown ||
+        completeness == EncounterInstanceSourceCompleteness::Partial ||
+        completeness == EncounterInstanceSourceCompleteness::Complete;
+}
+
+struct EncounterInstanceSourceObservation
+{
+    std::uint32_t sourceId = 0;
+    EncounterInstanceSourceState state = EncounterInstanceSourceState::Unknown;
+    bool IsValid() const
+    {
+        return sourceId != 0 && IsValidEncounterInstanceSourceState(state);
+    }
+};
+
+struct EncounterInstanceSourceSnapshot
+{
+    std::uint32_t sourceSetId = 0;
+    std::uint32_t schemaVersion = 0;
+    EncounterInstanceSourceCompleteness completeness =
+        EncounterInstanceSourceCompleteness::Unknown;
+    std::vector<EncounterInstanceSourceObservation> sources;
+    bool IsValid() const
+    {
+        if (!IsValidEncounterInstanceSourceCompleteness(completeness))
+            return false;
+        if (completeness == EncounterInstanceSourceCompleteness::Unknown)
+            return sourceSetId == 0 && schemaVersion == 0 && sources.empty();
+        if (sourceSetId == 0 || schemaVersion == 0 || sources.empty() ||
+            sources.size() > MaxEncounterInstanceSourceRows)
+            return false;
+        for (std::size_t i = 0; i < sources.size(); ++i)
+        {
+            if (!sources[i].IsValid()) return false;
+            for (std::size_t j = 0; j < i; ++j)
+                if (sources[j].sourceId == sources[i].sourceId) return false;
+        }
+        return true;
+    }
+};
+
+// Script-roster completeness is independent of Map subject-census completeness.
 struct EncounterMapPartitionObservation
 {
     GroupIdentity group;
@@ -241,6 +311,7 @@ struct EncounterMapPartitionObservation
     // True only when an explicitly opted-in source owns this lifecycle fact.
     // It does not certify that the subject census is complete.
     bool activityAuthoritative = false;
+    EncounterInstanceSourceSnapshot instanceSources;
     std::vector<EncounterSubjectObservation> subjects;
 };
 
@@ -254,6 +325,7 @@ struct EncounterMapPartitionCursor
     ObservationCompleteness completeness = ObservationCompleteness::Unknown;
     EncounterMapActivityState activity = EncounterMapActivityState::Unknown;
     bool activityAuthoritative = false;
+    EncounterInstanceSourceSnapshot instanceSources;
     std::vector<EncounterSubjectObservation> subjects;
     bool initialized = false;
     bool hasCompleteObservation = false;
@@ -272,6 +344,7 @@ enum class EncounterMapPartitionApplyResult : std::uint8_t
     StaleSampleTime,
     InvalidCompleteness,
     InvalidActivity,
+    InvalidInstanceSources,
     InvalidSubject,
     DuplicateSubject,
     SubjectPartitionMismatch,

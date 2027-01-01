@@ -120,6 +120,8 @@ inline EncounterMapPartitionApplyResult ApplyEncounterMapPartitionObservation(
         (observation.activityAuthoritative &&
          observation.activity == EncounterMapActivityState::Unknown))
         return EncounterMapPartitionApplyResult::InvalidActivity;
+    if (!observation.instanceSources.IsValid())
+        return EncounterMapPartitionApplyResult::InvalidInstanceSources;
 
     if (cursor.initialized)
     {
@@ -172,6 +174,7 @@ inline EncounterMapPartitionApplyResult ApplyEncounterMapPartitionObservation(
         cursor.activityAuthoritative =
             observation.activityAuthoritative &&
             cursor.activity != EncounterMapActivityState::Unknown;
+        cursor.instanceSources = observation.instanceSources;
         // These are positive facts copied from this Partial frame only. Do not
         // retain any subject from an earlier complete/partial publication.
         cursor.subjects.swap(canonical);
@@ -201,6 +204,7 @@ inline EncounterMapPartitionApplyResult ApplyEncounterMapPartitionObservation(
     cursor.activityAuthoritative =
         observation.activityAuthoritative &&
         cursor.activity != EncounterMapActivityState::Unknown;
+    cursor.instanceSources = observation.instanceSources;
     cursor.subjects.swap(canonical);
     cursor.initialized = true;
     cursor.hasCompleteObservation = true;

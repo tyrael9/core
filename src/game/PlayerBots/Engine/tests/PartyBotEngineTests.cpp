@@ -13628,6 +13628,7 @@ void TestProductionStrategyRegistryIncludesTankThreat()
 
     PartyMemberSnapshot tankBot, mainTank, healer;
     ConfigureMember(tankBot, 11, PartyRole::Tank, 100, 100);
+    tankBot.inCombat = true;
     ConfigureMember(mainTank, 22, PartyRole::Unknown, 100, 100, true);
     ConfigureMember(healer, 33, PartyRole::Healer, 100, 100);
     for (PartyMemberSnapshot* member : {&tankBot, &mainTank, &healer})

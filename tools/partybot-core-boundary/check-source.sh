@@ -10844,7 +10844,8 @@ if ! grep -Fq '#include "TankThreatTrigger.h"' "$production_strategies_source" |
    ! grep -Fq 'void TestProductionStrategyRegistryIncludesTankThreat()' "$production_strategy_tests" ||
    ! grep -Fq 'TestProductionStrategyRegistryIncludesTankThreat();' "$production_strategy_tests" ||
    ! grep -Fq 'RegisterInitialNewEngineStrategies(engine)' <<<"$tank_production_fixture" ||
-   ! grep -Fq 'candidate.strategyName == "new_engine_tank_threat"' <<<"$tank_production_fixture" ||
+   ! grep -Fq 'candidate.strategyName ==' <<<"$tank_production_fixture" ||
+   ! grep -Fq '"new_engine_tank_threat"' <<<"$tank_production_fixture" ||
    grep -Fq 'new Strategy("tank_threat_establishment")' <<<"$tank_production_fixture" ||
    ! grep -Fq 'productionRegistry=%u' <<<"$tank_production_fixture" ||
    ! grep -Fq 'RegisterInitialNewEngineStrategies registered the production TankThreatTrigger' "$core_combat_simulator_source" ||

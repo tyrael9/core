@@ -37,6 +37,7 @@ EncounterObservationFrame MakeFrame()
     partition.identity.mapId = 309;
     partition.identity.instanceId = 41;
     partition.identity.lifetimeGeneration = 8;
+    partition.epoch.value = 1;
     partition.sampledAtMs = 995;
     partition.completeness = ObservationCompleteness::Complete;
     frame.partitions.push_back(partition);

@@ -146,7 +146,7 @@ F54e recipient-side helpful-proc discovery/classification was validated in trust
 
 These fixtures close their named Core execution paths only. They do not prove arbitrary AuraScript/SpellScript callback behavior or arbitrary-depth nested child closure. F56a's typed risk inventory keeps those unproven paths fail-closed. `PriestDirectHealAction` remains unregistered and its whole-action threat estimate remains Unknown.
 
-## F62c — Shadow-only Warrior Taunt diagnostics
+## F62c — historical Shadow-only Warrior Taunt diagnostics (retired in §144)
 
 Initial diagnostic code [32ef4ce](https://github.com/tyrael9/core/commit/32ef4ce472a68aa02951ff8026c7302252101370) adds a candidate-only Shadow Warrior Taunt observation with read-only live Core preflight and five-row hostile threat sampling. Core-backed fixture [d697dd9](https://github.com/tyrael9/core/commit/d697dd983107c08eaa4947cd10dc330c37268153) now selects the diagnostic on a real Core Group/Creature, verifies `Skipped` with no victim/threat/Aura/reservation side effects, and reuses the old snapshot after moving the real hostile out of range to verify `warrior_taunt_out_of_range`. PR-safe [#47573871436](https://github.com/tyrael9/core/actions/runs/47573871436) and trusted [#47573866398](https://github.com/tyrael9/core/actions/runs/47573866398) both completed successfully at their respective scopes; trusted CI passed the full Core-backed simulator. Shadow leaves Legacy as executor, and the four NewEngine foundation registrations are unchanged.
 

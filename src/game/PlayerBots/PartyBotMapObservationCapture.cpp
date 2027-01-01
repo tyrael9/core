@@ -238,8 +238,11 @@ MapMemberPartitionFrame CapturePartyBotMapMemberPartitionFrame(
             encounterLocal.membership = roster.membership;
             encounterLocal.partition = captured.partition;
             encounterLocal.sampledAtMs = captured.sampledAtMs;
-            encounterLocal.completeness = ObservationCompleteness::Complete;
-            encounterLocal.activity = EncounterMapActivityState::Inactive;
+            // The current source scope is the Group-member combat-reference
+            // closure, not every encounter creature or GameObject on the Map.
+            // Positive facts are useful, but absence cannot be certified yet.
+            encounterLocal.completeness = ObservationCompleteness::Partial;
+            encounterLocal.activity = EncounterMapActivityState::Unknown;
         }
         else if (local.group != identity || local.membership != roster.membership)
         {

@@ -3,6 +3,7 @@
 #include "DpsAssistTrigger.h"
 #include "SelectHostileTargetAction.h"
 #include "AttackTargetAction.h"
+#include "TankThreatTrigger.h"
 #include "AutoResurrectSelfTrigger.h"
 #include "AutoResurrectSelfAction.h"
 #include "ResurrectGroupMemberTrigger.h"
@@ -43,6 +44,13 @@ bool RegisterInitialNewEngineStrategies(PartyBotEngine& engine)
     std::shared_ptr<Strategy> dpsAssist(new Strategy("new_engine_dps_assist"));
     dpsAssist->AddTrigger(std::shared_ptr<Trigger>(new DpsAssistTrigger()));
     engine.AddStrategy(dpsAssist);
+
+    // Tank-role off-tanks acquire only bounded party-threat peels. The shared
+    // target actions dispatch selection first and attack only from a fresh
+    // selected-target snapshot; Main Tank primary ownership remains reserved.
+    std::shared_ptr<Strategy> tankThreat(new Strategy("new_engine_tank_threat"));
+    tankThreat->AddTrigger(std::shared_ptr<Trigger>(new TankThreatTrigger()));
+    engine.AddStrategy(tankThreat);
     return true;
 }
 }

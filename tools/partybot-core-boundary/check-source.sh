@@ -10834,3 +10834,23 @@ if ! grep -Fq '#include "DpsAssistTrigger.h"' "$production_strategies_source" ||
     exit 1
 fi
 echo "[CoreBoundary] PASS: production DPS assist is registered through NewEngine with select/fresh-snapshot attack, pure registry coverage, Core-backed fixture and default-off config."
+
+
+# §148: production registry ownership for bounded Tank-role threat acquisition.
+tank_production_fixture="$(sed -n '/bool RunEngineCoreDpsAssistGroupSnapshotSmokeTest(/,/^bool RunEngineCoreWarriorTauntEngineActionSmokeTest(/p' "$core_combat_simulator_source")"
+if ! grep -Fq '#include "TankThreatTrigger.h"' "$production_strategies_source" ||
+   ! grep -Fq 'new Strategy("new_engine_tank_threat")' "$production_strategies_source" ||
+   ! grep -Fq 'new TankThreatTrigger()' "$production_strategies_source" ||
+   ! grep -Fq 'void TestProductionStrategyRegistryIncludesTankThreat()' "$production_strategy_tests" ||
+   ! grep -Fq 'TestProductionStrategyRegistryIncludesTankThreat();' "$production_strategy_tests" ||
+   ! grep -Fq 'RegisterInitialNewEngineStrategies(engine)' <<<"$tank_production_fixture" ||
+   ! grep -Fq 'candidate.strategyName == "new_engine_tank_threat"' <<<"$tank_production_fixture" ||
+   grep -Fq 'new Strategy("tank_threat_establishment")' <<<"$tank_production_fixture" ||
+   ! grep -Fq 'productionRegistry=%u' <<<"$tank_production_fixture" ||
+   ! grep -Fq 'RegisterInitialNewEngineStrategies registered the production TankThreatTrigger' "$core_combat_simulator_source" ||
+   ! grep -Fq 'RegisterInitialNewEngineStrategies registered the production TankThreatTrigger' "$ROOT/tools/partybot-simulator/run-ci.sh" ||
+   ! grep -Fq 'PlayerBot.EngineEnabled = 0' "$partybot_config"; then
+    echo "::error::Tank threat acquisition must come from the production NewEngine registry, pass the pure registry regression and real Core Group/ThreatManager fixture, and retain the default-off runtime switch."
+    exit 1
+fi
+echo "[CoreBoundary] PASS: production Tank-role threat acquisition is registered through NewEngine with pure registry coverage, real Core fixture attribution and default-off config."

@@ -37433,6 +37433,7 @@ bool RunEngineCoreDpsAssistGroupSnapshotSmokeTest(
     bool handoffAttackInvalidatedCache = false;
     bool handoffFixtureRestored = false;
     bool tankRoleInstalled = false;
+    bool tankProductionStrategyRegistered = false;
     bool tankSnapshotValid = false;
     bool tankHostilesComplete = false;
     bool tankSnapshotGroupIdentity = false;
@@ -37576,15 +37577,10 @@ bool RunEngineCoreDpsAssistGroupSnapshotSmokeTest(
 
         PartyCoordinator coordinator;
         PartyBotEngine engine;
-        std::shared_ptr<SelectHostileTargetAction> selectAction(
-            new SelectHostileTargetAction());
-        std::shared_ptr<AttackTargetAction> attackAction(
-            new AttackTargetAction());
-        bool const selectRegistered = engine.RegisterAction(selectAction);
-        bool const attackRegistered = engine.RegisterAction(attackAction);
-        std::shared_ptr<Strategy> strategy(new Strategy("dps_assist_group_snapshot"));
-        strategy->AddTrigger(std::make_shared<DpsAssistTrigger>());
-        engine.AddStrategy(strategy);
+        bool const productionRegistryRegistered =
+            RegisterInitialNewEngineStrategies(engine);
+        bool const selectRegistered = productionRegistryRegistered;
+        bool const attackRegistered = productionRegistryRegistered;
 
         auto buildPolicySnapshot = [&](uint32 nowMs) -> PartySnapshot
         {
@@ -38352,11 +38348,6 @@ bool RunEngineCoreDpsAssistGroupSnapshotSmokeTest(
                 bool const tankEncounterReady =
                     tankEncounter.kind == EncounterTransitionKind::Started ||
                     coordinator.HasActiveEncounter();
-                std::shared_ptr<Strategy> tankStrategy(
-                    new Strategy("tank_threat_establishment"));
-                tankStrategy->AddTrigger(std::make_shared<TankThreatTrigger>());
-                engine.AddStrategy(tankStrategy);
-
                 DecisionContext tankContext(
                     tankSnapshot, *tankMember, coordinator,
                     WorldTimer::getMSTime(), nullptr, nullptr,
@@ -38380,6 +38371,13 @@ bool RunEngineCoreDpsAssistGroupSnapshotSmokeTest(
                 float const secondAddCandidatePriority =
                     secondAddSelectIndex < tankReport.candidates.size()
                         ? tankReport.candidates[secondAddSelectIndex].candidate.basePriority : -1.0f;
+                tankProductionStrategyRegistered = productionRegistryRegistered &&
+                    tankSelectIndex < tankReport.candidates.size() &&
+                    tankReport.candidates[tankSelectIndex].candidate.strategyName ==
+                        "new_engine_tank_threat" &&
+                    secondAddSelectIndex < tankReport.candidates.size() &&
+                    tankReport.candidates[secondAddSelectIndex].candidate.strategyName ==
+                        "new_engine_tank_threat";
                 tankSecondAddCandidateObserved =
                     secondAddSelectIndex < tankReport.candidates.size() &&
                     secondAddCandidatePriority == 260.0f &&
@@ -40701,7 +40699,8 @@ bool RunEngineCoreDpsAssistGroupSnapshotSmokeTest(
         handoffSelectionInvalidatedCache && handoffAttackExecuted &&
         handoffAttackInvalidatedCache && handoffFixtureRestored && cleaned;
     bool const tankPassed = dpsPassed && tankRoleInstalled &&
-        tankSnapshotValid && tankMainTankAssignmentPreserved &&
+        tankProductionStrategyRegistered && tankSnapshotValid &&
+        tankMainTankAssignmentPreserved &&
         tankHealerThreatSeeded && tankSecondAddThreatSeeded &&
         tankSecondAddSnapshotValid && tankSecondAddCandidateObserved &&
         tankSecondAddPreserved && tankVictimSkipped &&
@@ -40868,7 +40867,8 @@ bool RunEngineCoreDpsAssistGroupSnapshotSmokeTest(
         sLog.Out(LOG_BASIC, LOG_LVL_MINIMAL,
             "[PartyBotSimulator] PASS: real five-Player Group PartySnapshotBuilder captured a live Core Polymorph Aura, DpsAssistTrigger excluded the controlled hostile, stale select and attack candidates were rejected by final live Core CC preflight without side effects, a stale MainTank-assist attack was rejected after the MainTank changed target with no DPS side effects, and fresh target handoff completed with Group/session cleanup.");
     sLog.Out(LOG_BASIC, tankPassed ? LOG_LVL_MINIMAL : LOG_LVL_ERROR,
-        "[PartyBotSimulator] F59a Tank threat acquisition: roleInstalled=%u snapshotValid=%u hostilesComplete=%u groupIdentity=%u memberCount=%u botRole=%u healerPeelSnapshot=%u mainTankTargetSnapshot=%u mainTankThreatSeeded=%u mainTankAssignmentPreserved=%u healerThreatSeeded=%u secondAddThreatSeeded=%u secondAddSnapshot=%u secondAddCandidate=%u secondAddPreserved=%u victimSkipped=%u selectionExecuted=%u selectionInvalidated=%u freshSnapshot=%u attackExecuted=%u tankDamage=%u tankThreatBefore=%.1f tankThreatAfter=%.1f healerThreat=%.1f threatIncreased=%u aggroEstablished=%u cleanup=%u.",
+        "[PartyBotSimulator] F59a Tank threat acquisition: productionRegistry=%u roleInstalled=%u snapshotValid=%u hostilesComplete=%u groupIdentity=%u memberCount=%u botRole=%u healerPeelSnapshot=%u mainTankTargetSnapshot=%u mainTankThreatSeeded=%u mainTankAssignmentPreserved=%u healerThreatSeeded=%u secondAddThreatSeeded=%u secondAddSnapshot=%u secondAddCandidate=%u secondAddPreserved=%u victimSkipped=%u selectionExecuted=%u selectionInvalidated=%u freshSnapshot=%u attackExecuted=%u tankDamage=%u tankThreatBefore=%.1f tankThreatAfter=%.1f healerThreat=%.1f threatIncreased=%u aggroEstablished=%u cleanup=%u.",
+        tankProductionStrategyRegistered ? 1u : 0u,
         tankRoleInstalled ? 1u : 0u, tankSnapshotValid ? 1u : 0u,
         tankHostilesComplete ? 1u : 0u,
         tankSnapshotGroupIdentity ? 1u : 0u,
@@ -40892,7 +40892,7 @@ bool RunEngineCoreDpsAssistGroupSnapshotSmokeTest(
         tankAggroEstablished ? 1u : 0u, cleaned ? 1u : 0u);
     if (tankPassed)
         sLog.Out(LOG_BASIC, LOG_LVL_MINIMAL,
-            "[PartyBotSimulator] PASS: F59a a Tank-role off-tank selected a live hostile attacking the healer, preserved the human Main Tank assignment, executed Core target and attack actions on fresh snapshots, then dealt real Core damage that raised ThreatManager threat above the healer and established aggro.");
+            "[PartyBotSimulator] PASS: RegisterInitialNewEngineStrategies registered the production TankThreatTrigger; a Tank-role off-tank selected a live hostile attacking the healer, preserved the human Main Tank primary lease, executed Core target and attack actions on fresh snapshots, then dealt real Core damage that raised ThreatManager threat above the healer and established aggro.");
     sLog.Out(LOG_BASIC, tankRecoveryPassed ? LOG_LVL_MINIMAL : LOG_LVL_ERROR,
         "[PartyBotSimulator] F59b Tank aggro recovery: lossObserved=%u snapshotValid=%u candidateSelected=%u attackExecuted=%u healerDamage=%u tankThreatBefore=%.1f tankThreatAfter=%.1f healerThreat=%.1f thresholdMultiplier=%.1f threshold=%.1f usesMeleeThreshold=%u threatIncreased=%u victimRestored=%u cleanup=%u.",
         tankAggroRecoveryLossObserved ? 1u : 0u,

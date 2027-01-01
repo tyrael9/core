@@ -613,8 +613,8 @@ if ! grep -Fq "[PartyBotSimulator] PASS: real five-Player Group PartySnapshotBui
     exit 1
 fi
 
-if ! grep -Fq "[PartyBotSimulator] PASS: F59a a Tank-role off-tank selected a live hostile attacking the healer, preserved the human Main Tank assignment, executed Core target and attack actions on fresh snapshots, then dealt real Core damage that raised ThreatManager threat above the healer and established aggro." "$LOG_FILE"; then
-    echo "[PartyBotSimulator] The F59a real Tank-role threat-acquisition PASS marker was not found." | tee -a "$LOG_FILE"
+if ! grep -Fq "[PartyBotSimulator] PASS: RegisterInitialNewEngineStrategies registered the production TankThreatTrigger; a Tank-role off-tank selected a live hostile attacking the healer, preserved the human Main Tank primary lease, executed Core target and attack actions on fresh snapshots, then dealt real Core damage that raised ThreatManager threat above the healer and established aggro." "$LOG_FILE"; then
+    echo "[PartyBotSimulator] The production TankThreatTrigger/F59a threat-acquisition PASS marker was not found." | tee -a "$LOG_FILE"
     exit 1
 fi
 
@@ -791,7 +791,7 @@ done
 grep -F "[PartyBotSimulator] PASS: F59b saw two real live hostile adds from separate party members, prioritized healer aggro recovery over the secondary DPS add, and preserved the secondary add's actual Core victim through Tank acquisition and recovery." "$LOG_FILE" >/dev/null
 
 f59a_tank_line="$(grep -F '[PartyBotSimulator] F59a Tank threat acquisition:' "$LOG_FILE" | tail -n 1)"
-for expected in "roleInstalled=1" "snapshotValid=1" "hostilesComplete=1" "groupIdentity=1" "memberCount=1" "botRole=1" "healerPeelSnapshot=1" "mainTankTargetSnapshot=1" "mainTankThreatSeeded=1" "mainTankAssignmentPreserved=1" "healerThreatSeeded=1" "secondAddThreatSeeded=1" "secondAddSnapshot=1" "secondAddCandidate=1" "secondAddPreserved=1" "victimSkipped=1" "selectionExecuted=1" "selectionInvalidated=1" "freshSnapshot=1" "attackExecuted=1" "threatIncreased=1" "aggroEstablished=1" "cleanup=1"; do
+for expected in "productionRegistry=1" "roleInstalled=1" "snapshotValid=1" "hostilesComplete=1" "groupIdentity=1" "memberCount=1" "botRole=1" "healerPeelSnapshot=1" "mainTankTargetSnapshot=1" "mainTankThreatSeeded=1" "mainTankAssignmentPreserved=1" "healerThreatSeeded=1" "secondAddThreatSeeded=1" "secondAddSnapshot=1" "secondAddCandidate=1" "secondAddPreserved=1" "victimSkipped=1" "selectionExecuted=1" "selectionInvalidated=1" "freshSnapshot=1" "attackExecuted=1" "threatIncreased=1" "aggroEstablished=1" "cleanup=1"; do
     if [[ "$f59a_tank_line" != *"$expected"* ]]; then
         echo "[PartyBotSimulator] F59a Tank threat-acquisition assertion missing $expected." | tee -a "$LOG_FILE"
         exit 1

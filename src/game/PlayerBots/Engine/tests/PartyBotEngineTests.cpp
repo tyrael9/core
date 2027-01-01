@@ -13617,6 +13617,81 @@ void TestProductionStrategyRegistryIncludesDpsAssist()
     assert(attackReport.selectedIndices[0] == mainTankAttackIndex);
 }
 
+void TestProductionStrategyRegistryIncludesTankThreat()
+{
+    PartySnapshot snapshot;
+    snapshot.groupId = 900;
+    snapshot.mapId = 33;
+    snapshot.instanceId = 101;
+    snapshot.epoch = 9002;
+    snapshot.hostilesComplete = true;
+
+    PartyMemberSnapshot tankBot, mainTank, healer;
+    ConfigureMember(tankBot, 11, PartyRole::Tank, 100, 100);
+    ConfigureMember(mainTank, 22, PartyRole::Unknown, 100, 100, true);
+    ConfigureMember(healer, 33, PartyRole::Healer, 100, 100);
+    for (PartyMemberSnapshot* member : {&tankBot, &mainTank, &healer})
+    {
+        member->mapId = snapshot.mapId;
+        member->instanceId = snapshot.instanceId;
+    }
+    snapshot.groupLeaderGuid = tankBot.guid;
+    mainTank.victimGuid = 5003;
+    snapshot.members = {tankBot, mainTank, healer};
+
+    HostileSnapshot healerPeel;
+    healerPeel.guid = 5001;
+    healerPeel.victimGuid = healer.guid;
+    healerPeel.alive = true;
+    HostileSnapshot mainTankPrimary;
+    mainTankPrimary.guid = 5003;
+    mainTankPrimary.victimGuid = mainTank.guid;
+    mainTankPrimary.alive = true;
+    HostileSnapshot crowdControl;
+    crowdControl.guid = 5004;
+    crowdControl.victimGuid = healer.guid;
+    crowdControl.alive = true;
+    crowdControl.crowdControlProtected = true;
+    snapshot.hostiles = {healerPeel, mainTankPrimary, crowdControl};
+
+    PartyCoordinator coordinator;
+    assert(coordinator.ObserveEncounter(snapshot, 1000, 30000).kind ==
+           EncounterTransitionKind::Started);
+    TestCoreAdapter runtime;
+    PartyBotEngine::PartyBotEngine engine;
+    assert(RegisterInitialNewEngineStrategies(engine));
+
+    DecisionContext context(snapshot, tankBot, coordinator, 1100);
+    context.coreActionRuntime = &runtime;
+    DecisionReport report = engine.Evaluate(context);
+    std::size_t peelIndex = report.candidates.size();
+    for (std::size_t i = 0; i < report.candidates.size(); ++i)
+    {
+        CandidateEvaluation const& candidate = report.candidates[i];
+        if (candidate.candidate.targetGuid == healerPeel.guid &&
+            candidate.candidate.actionName == "core_select_hostile_target")
+            peelIndex = i;
+        assert(candidate.candidate.targetGuid != crowdControl.guid);
+        assert(candidate.candidate.targetGuid != mainTankPrimary.guid);
+    }
+    assert(peelIndex < report.candidates.size());
+    assert(report.candidates[peelIndex].candidate.strategyName ==
+           "new_engine_tank_threat");
+    assert(report.candidates[peelIndex].candidate.basePriority == 320.0f);
+    assert(report.candidates[peelIndex].status == CandidateStatus::Selected);
+
+    HostileOwnershipLease primaryLease;
+    assert(coordinator.GetHostileAssignment(
+        mainTankPrimary.guid, context.nowMs, primaryLease));
+    assert(primaryLease.ownerGuid == mainTank.guid);
+    assert(primaryLease.kind == HostileAssignmentKind::MainTankPrimary);
+    HostileOwnershipLease peelLease;
+    assert(coordinator.GetHostileAssignment(
+        healerPeel.guid, context.nowMs, peelLease));
+    assert(peelLease.ownerGuid == tankBot.guid);
+    assert(peelLease.kind == HostileAssignmentKind::TankPeel);
+}
+
 ActionCandidate const* FindTankThreatCandidate(
     std::vector<ActionCandidate> const& candidates, Guid targetGuid)
 {
@@ -18907,6 +18982,7 @@ int main() {
     TestDpsAssistTargetShadowStrategy();
     TestDpsAssistPolicyComposition();
     TestProductionStrategyRegistryIncludesDpsAssist();
+    TestProductionStrategyRegistryIncludesTankThreat();
     TestTankThreatPolicyComposition();
     TestWarriorLastStandSnapshotPolicyAndCoreDispatchFailClosed();
     TestWarriorShieldBlockSnapshotPolicyAndCoreDispatchFailClosed();

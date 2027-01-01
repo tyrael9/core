@@ -188,17 +188,24 @@ inline EncounterObservationReductionResult ReduceEncounterObservation(
             reduced.partitions.push_back(stamp);
             continue;
         }
-        if (!match->hasCompleteObservation ||
-            match->completeness != ObservationCompleteness::Complete ||
-            !IsValidEncounterMapActivityState(match->activity))
+        bool const sourceComplete = match->hasCompleteObservation &&
+            match->completeness == ObservationCompleteness::Complete &&
+            match->activity != EncounterMapActivityState::Unknown;
+        if (!sourceComplete)
         {
             complete = false;
             reduced.issues |= EncounterObservationIssueMask(
                 EncounterObservationIssue::IncompletePartition);
-            reduced.partitions.push_back(stamp);
-            continue;
         }
 
+        // A fresh Partial source may contribute positive facts captured in
+        // this exact epoch. It can never prove that missing subjects are absent.
+        if (!IsValidEncounterMapActivityState(match->activity))
+        {
+            complete = false;
+            reduced.issues |= EncounterObservationIssueMask(
+                EncounterObservationIssue::IncompletePartition);
+        }
         stamp.usable = true;
         reduced.partitions.push_back(stamp);
         if (sourceAgeMs > oldestAgeMs)

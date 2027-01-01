@@ -319,15 +319,18 @@ void TestDuplicateSubjectsAndSampleSkew()
               EncounterObservationIssue::DuplicateSubject)) != 0,
           "duplicate subject collision is explicit");
 
-    inputA.sampledAtMs = 900;
+    inputA.sampledAtMs = 1000;
     inputA.epoch.value = 2;
     inputB.sampledAtMs = 995;
     inputB.epoch.value = 2;
-    ApplyEncounterMapPartitionObservation(sourceA, inputA);
-    ApplyEncounterMapPartitionObservation(sourceB, inputB);
+    Check(ApplyEncounterMapPartitionObservation(sourceA, inputA) ==
+              EncounterMapPartitionApplyResult::AcceptedComplete &&
+          ApplyEncounterMapPartitionObservation(sourceB, inputB) ==
+              EncounterMapPartitionApplyResult::AcceptedComplete,
+          "newer source samples are accepted before skew validation");
     result = ReduceEncounterObservation(
         groupObservation, MakeSession(group), {sourceA, sourceB},
-        1010, 200, 50, cursor, frame);
+        1010, 200, 2, cursor, frame);
     Check(result == EncounterObservationReductionResult::AcceptedPartial &&
           frame.subjects.empty(),
           "cross-Map samples outside the skew limit expose no mixed-time subjects");

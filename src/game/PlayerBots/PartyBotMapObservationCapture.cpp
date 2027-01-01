@@ -106,6 +106,17 @@ void CaptureEncounterGameObject(
     subject.guid = guid; subject.entry = entry;
     subject.kind = EncounterSubjectKind::GameObject;
     subject.sourcePartition = partition;
+    subject.gameObjectState.objectType =
+        static_cast<std::uint32_t>(go->GetGoType());
+    subject.gameObjectState.state =
+        static_cast<std::uint32_t>(go->GetGoState());
+    subject.gameObjectState.lootState =
+        static_cast<std::uint32_t>(go->getLootState());
+    subject.gameObjectState.flags = go->GetUInt32Value(GAMEOBJECT_FLAGS);
+    subject.gameObjectState.dynamicFlags =
+        go->GetUInt32Value(GAMEOBJECT_DYN_FLAGS);
+    subject.gameObjectState.spawned = go->isSpawned();
+    subject.validFields |= EncounterSubjectHasGameObjectState;
     float const x = go->GetPositionX(), y = go->GetPositionY();
     float const z = go->GetPositionZ(), o = go->GetOrientation();
     if (std::isfinite(x) && std::isfinite(y) && std::isfinite(z) && std::isfinite(o))

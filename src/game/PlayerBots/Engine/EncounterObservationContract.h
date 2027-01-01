@@ -145,6 +145,15 @@ inline bool IsValidEncounterSubjectObservation(
     else if (subject.interactionAvailable != EncounterFactState::Unknown)
         return false;
 
+    if (subject.validFields & EncounterSubjectHasGameObjectState)
+    {
+        if (subject.kind != EncounterSubjectKind::GameObject ||
+            !subject.gameObjectState.IsValid())
+            return false;
+    }
+    else if (!subject.gameObjectState.IsEmpty())
+        return false;
+
     return true;
 }
 

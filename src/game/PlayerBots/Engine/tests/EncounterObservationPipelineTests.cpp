@@ -66,6 +66,60 @@ EncounterSubjectObservation MakeCreature(
     return subject;
 }
 
+void TestGameObjectStateContract()
+{
+    MapPartitionIdentity const partition = MakePartition(309, 71, 8);
+    EncounterSubjectObservation subject;
+    subject.guid = 7002;
+    subject.entry = 180100;
+    subject.kind = EncounterSubjectKind::GameObject;
+    subject.sourcePartition = partition;
+    subject.validFields = EncounterSubjectHasGameObjectState;
+    subject.gameObjectState.objectType = 3;
+    subject.gameObjectState.state = 1;
+    subject.gameObjectState.lootState = 1;
+    subject.gameObjectState.flags = 0x2;
+    subject.gameObjectState.dynamicFlags = 0x1;
+    subject.gameObjectState.spawned = true;
+    Check(IsValidEncounterSubjectObservation(subject),
+          "detached GameObject raw state is accepted");
+    Check(!(subject.validFields & EncounterSubjectHasInteraction) &&
+          subject.interactionAvailable == EncounterFactState::Unknown,
+          "raw GameObject flags do not imply interaction availability");
+
+    EncounterSubjectObservation identityOnly = subject;
+    identityOnly.validFields = 0;
+    identityOnly.gameObjectState = EncounterGameObjectStateObservation();
+    Check(IsValidEncounterSubjectObservation(identityOnly),
+          "identity-only GameObject may omit unavailable state fields");
+
+    EncounterSubjectObservation wrongKind = subject;
+    wrongKind.kind = EncounterSubjectKind::Creature;
+    Check(!IsValidEncounterSubjectObservation(wrongKind),
+          "GameObject state field is rejected on Creature subjects");
+
+    EncounterSubjectObservation invalidType = subject;
+    invalidType.gameObjectState.objectType = 31;
+    Check(!IsValidEncounterSubjectObservation(invalidType),
+          "GameObject MAX type sentinel is rejected");
+
+    EncounterSubjectObservation invalidState = subject;
+    invalidState.gameObjectState.state = 3;
+    Check(!IsValidEncounterSubjectObservation(invalidState),
+          "GameObject state outside the three Core values is rejected");
+
+    EncounterSubjectObservation invalidLootState = subject;
+    invalidLootState.gameObjectState.lootState = 4;
+    Check(!IsValidEncounterSubjectObservation(invalidLootState),
+          "LootState outside the four Core values is rejected");
+
+    EncounterSubjectObservation orphanPayload = subject;
+    orphanPayload.validFields = 0;
+    orphanPayload.gameObjectState.flags = 1;
+    Check(!IsValidEncounterSubjectObservation(orphanPayload),
+          "GameObject state payload without its field bit is rejected");
+}
+
 GroupRaidObservation MakeGroupObservation(
     GroupIdentity const& group, MembershipGeneration membership,
     std::vector<MapPartitionIdentity> const& partitions,
@@ -649,6 +703,7 @@ void TestAuthoritativeActivityIndependentFromPartialSubjectCensus()
 
 int main()
 {
+    TestGameObjectStateContract();
     TestMapCursorEpochAndPartialInvalidation();
     TestTwoMapEncounterReduction();
     TestMissingStaleAndIncompletePartitionsFailClosed();

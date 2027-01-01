@@ -98,13 +98,15 @@ enum EncounterSubjectField : std::uint32_t
     EncounterSubjectHasVictim = 1u << 2,
     EncounterSubjectHasCast = 1u << 3,
     EncounterSubjectHasAuras = 1u << 4,
-    EncounterSubjectHasInteraction = 1u << 5
+    EncounterSubjectHasInteraction = 1u << 5,
+    EncounterSubjectHasGameObjectState = 1u << 6
 };
 
 static std::uint32_t const EncounterSubjectKnownFields =
     EncounterSubjectHasPosition | EncounterSubjectHasHealth |
     EncounterSubjectHasVictim | EncounterSubjectHasCast |
-    EncounterSubjectHasAuras | EncounterSubjectHasInteraction;
+    EncounterSubjectHasAuras | EncounterSubjectHasInteraction |
+    EncounterSubjectHasGameObjectState;
 
 struct EncounterPositionObservation
 {
@@ -145,6 +147,31 @@ struct EncounterCastObservation
     {
         return spellId == 0 && targetGuid == 0 && startedAtMs == 0 &&
             durationMs == 0 && !channeling;
+    }
+};
+
+// Detached raw Core fields only. These values do not imply that a GameObject
+// is currently usable or that a Bot is authorized to interact with it.
+struct EncounterGameObjectStateObservation
+{
+    std::uint32_t objectType = 0;
+    std::uint32_t state = 0;
+    std::uint32_t lootState = 0;
+    std::uint32_t flags = 0;
+    std::uint32_t dynamicFlags = 0;
+    bool spawned = false;
+
+    bool IsValid() const
+    {
+        // GameObjectDefines.h: type 31 is the MAX sentinel; state has 3
+        // values and LootState has 4 values in the Vanilla 5875 baseline.
+        return objectType < 31u && state < 3u && lootState < 4u;
+    }
+
+    bool IsEmpty() const
+    {
+        return objectType == 0 && state == 0 && lootState == 0 &&
+            flags == 0 && dynamicFlags == 0 && !spawned;
     }
 };
 
@@ -197,6 +224,7 @@ struct EncounterSubjectObservation
     EncounterCastObservation cast;
     std::vector<EncounterAuraObservation> auras;
     EncounterFactState interactionAvailable = EncounterFactState::Unknown;
+    EncounterGameObjectStateObservation gameObjectState;
 };
 
 // One Map worker publishes one complete or explicitly incomplete value frame

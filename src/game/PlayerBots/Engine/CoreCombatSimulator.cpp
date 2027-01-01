@@ -14864,7 +14864,7 @@ bool RunEngineCoreRealGroupThreatSnapshotSmokeTest(
                  "[PartyBotSimulator] PASS: a real five-Player Group left the source Map, closed its last-PartyBot encounter exactly once, reacquired a distinct destination-map coordinator through PartyBotAI::UpdatePartyBotEngine, started a new encounter from the destination roster, then closed it, removed its temporary GroupBind and restored every Player to the source instance.");
 
     // F17: exercise the Engine's sampled trigger observations and their
-    // encounter-correlated log format with the real strategy registry.
+    // encounter-correlated log format with an isolated simulator-only registry.
     // A healer with one injured party member yields one active healing trigger,
     // three inactive role/diagnostic triggers and one candidate attributed to healing_triage.
     std::shared_ptr<PartyCoordinator> triggerTraceCoordinator(new PartyCoordinator());
@@ -14900,16 +14900,17 @@ bool RunEngineCoreRealGroupThreatSnapshotSmokeTest(
     uint32 const triggerTraceNow = WorldTimer::getMSTime();
     EncounterTransition const triggerTraceStarted =
         triggerTraceCoordinator->ObserveEncounter(triggerTraceSnapshot, triggerTraceNow, 30000);
-    if (!partyTraceAI.m_simulatorShadowStrategiesRegistered)
-    {
-        RegisterDefaultShadowStrategies(partyTraceAI.m_partyBotEngine);
-        partyTraceAI.m_simulatorShadowStrategiesRegistered = true;
-    }
+    // The PartyBotAI instance has already processed real map updates above,
+    // so its production strategy registry is intentionally not reused here.
+    // Keep fixed trigger counts deterministic while still writing through the
+    // real PartyBotAI DecisionTrace formatter and shared encounter budget.
+    PartyBotEngine triggerTraceEngine;
+    RegisterDefaultShadowStrategies(triggerTraceEngine);
 
     std::shared_ptr<Strategy> activeEmptyStrategy(new Strategy("simulator_trace_active_empty"));
     activeEmptyStrategy->AddTrigger(std::make_shared<SimulatorTraceProbeTrigger>(
         "simulator_trace_active_empty", 0));
-    partyTraceAI.m_partyBotEngine.AddStrategy(activeEmptyStrategy);
+    triggerTraceEngine.AddStrategy(activeEmptyStrategy);
     for (uint32 i = 0; i < 3; ++i)
     {
         std::string const strategyName = "simulator_trace_cadence_strategy_" + std::to_string(i);
@@ -14917,7 +14918,7 @@ bool RunEngineCoreRealGroupThreatSnapshotSmokeTest(
         std::shared_ptr<Strategy> cadenceStrategy(new Strategy(strategyName));
         cadenceStrategy->AddTrigger(std::make_shared<SimulatorTraceProbeTrigger>(
             triggerName, 1000));
-        partyTraceAI.m_partyBotEngine.AddStrategy(cadenceStrategy);
+        triggerTraceEngine.AddStrategy(cadenceStrategy);
     }
     partyTraceAI.BeginDecisionTraceTick();
 
@@ -14931,11 +14932,11 @@ bool RunEngineCoreRealGroupThreatSnapshotSmokeTest(
             triggerTraceSnapshot, *triggerBotSnapshot,
             *triggerTraceCoordinator, triggerTraceNow);
         DecisionReport const initialTriggerReport =
-            partyTraceAI.m_partyBotEngine.Evaluate(initialTriggerContext);
+            triggerTraceEngine.Evaluate(initialTriggerContext);
         DecisionContext cadenceTriggerContext(
             triggerTraceSnapshot, *triggerBotSnapshot,
             *triggerTraceCoordinator, triggerTraceNow + 1);
-        triggerReport = partyTraceAI.m_partyBotEngine.Evaluate(cadenceTriggerContext);
+        triggerReport = triggerTraceEngine.Evaluate(cadenceTriggerContext);
         (void)initialTriggerReport;
     }
 
@@ -15051,6 +15052,19 @@ bool RunEngineCoreRealGroupThreatSnapshotSmokeTest(
         triggerReportValid && partyTraceAI.m_decisionTrace.IsEnabled() &&
         triggerSummaryRecorded && triggerRowsRecorded == 4 &&
         triggerCandidateRecorded && triggerPriorityOrderPassed;
+    if (!f17TriggerTelemetryPassed)
+        sLog.Out(LOG_BASIC, LOG_LVL_ERROR,
+                 "[PartyBotSimulator] F17 trigger telemetry diagnostic: started=%u botSnapshot=%u triggers=%u omitted=%u active=%u inactive=%u cadenceSkipped=%u candidates=%u reportValid=%u priorityOrder=%u traceEnabled=%u summary=%u detailRows=%u candidateRow=%u.",
+                 triggerTraceStarted.kind == EncounterTransitionKind::Started ? 1u : 0u,
+                 triggerBotSnapshot ? 1u : 0u,
+                 static_cast<uint32>(triggerReport.triggerEvaluations.size()),
+                 triggerReport.omittedTriggerEvaluations,
+                 triggerActiveCount, triggerInactiveCount, triggerSkippedCount,
+                 static_cast<uint32>(triggerReport.candidates.size()),
+                 triggerReportValid ? 1u : 0u, triggerPriorityOrderPassed ? 1u : 0u,
+                 partyTraceAI.m_decisionTrace.IsEnabled() ? 1u : 0u,
+                 triggerSummaryRecorded ? 1u : 0u, triggerRowsRecorded,
+                 triggerCandidateRecorded ? 1u : 0u);
     if (f17TriggerTelemetryPassed)
         sLog.Out(LOG_BASIC, LOG_LVL_MINIMAL,
                  "[PartyBotSimulator] PASS: Core-backed PartyBotEngine prioritised trigger telemetry by actionable active state, then active-empty, then inactive; cadence-skipped rows were deprioritised by the four-row cap, while healer-candidate attribution remained intact.");

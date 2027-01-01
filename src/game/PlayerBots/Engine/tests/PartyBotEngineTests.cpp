@@ -13638,6 +13638,7 @@ void TestProductionStrategyRegistryIncludesTankThreat()
     }
     snapshot.groupLeaderGuid = tankBot.guid;
     mainTank.victimGuid = 5003;
+    mainTank.victimAttackable = true;
     snapshot.members = {tankBot, mainTank, healer};
 
     HostileSnapshot healerPeel;

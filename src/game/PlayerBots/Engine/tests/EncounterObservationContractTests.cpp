@@ -186,7 +186,7 @@ void TestSubjectFactsAndGameObjectContract()
           "health greater than maximum is rejected");
 
     frame = MakeFrame();
-    boss = frame.subjects.front();
+    EncounterSubjectObservation& boss = frame.subjects.front();
     EncounterAuraObservation aura;
     aura.spellId = 24259;
     aura.casterGuid = boss.guid;

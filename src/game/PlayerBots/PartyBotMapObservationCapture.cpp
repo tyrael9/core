@@ -342,7 +342,11 @@ MapMemberPartitionFrame CapturePartyBotMapMemberPartitionFrame(
         member.inCombat = player->IsInCombat();
         member.validFields |= MemberFieldCombat;
 
+        // Positive live combat evidence is retained even if a later optional
+        // field (for example a partially initialized Spell) is unavailable.
         Unit* const victim = player->GetVictim();
+        if (member.inCombat || victim || !player->GetAttackers().empty())
+            encounterLocal.activity = EncounterMapActivityState::Active;
         member.victimGuid = victim ? victim->GetObjectGuid().GetRawValue() : 0;
         member.validFields |= MemberFieldTarget;
 
@@ -416,8 +420,6 @@ MapMemberPartitionFrame CapturePartyBotMapMemberPartitionFrame(
 
         // Gather only the creature subjects connected to current Group member
         // combat references. This avoids a Map-wide Creature/GameObject scan.
-        if (member.inCombat)
-            encounterLocal.activity = EncounterMapActivityState::Active;
         bool encounterSourceComplete = true;
         std::map<PartyBotEngine::Guid, EncounterSubjectObservation>&
             encounterSubjects = encounterSubjectsByGroup[group->GetId()];

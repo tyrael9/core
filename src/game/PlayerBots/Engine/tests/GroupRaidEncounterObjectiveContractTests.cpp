@@ -176,6 +176,14 @@ void TestObjectiveSuccessEvidenceIsExplicitAndFailClosed()
           "unknown evidence kinds fail closed");
 }
 
+void TestObjectiveAssignmentKindIsTypedAndImmutable()
+{
+    EncounterObjectiveCandidate x=MakeCandidate(); Check(x.IsValid(),"default kind is valid");
+    EncounterObjectiveCandidate y=x; y.assignmentKind=EncounterObjectiveAssignmentKind::WorldInteraction;
+    Check(!SameEncounterObjectiveDefinition(x,y),"assignment kind immutable within generation");
+    y.assignmentKind=static_cast<EncounterObjectiveAssignmentKind>(255u);
+    Check(!y.IsValid(),"unknown assignment kind rejected");
+}
 void TestObjectiveDeadlineUsesWrapSafeSerialArithmetic()
 {
     EncounterObjectiveCandidate candidate = MakeCandidate();
@@ -207,6 +215,7 @@ int main()
     TestObjectiveIdentityIsGroupAndEncounterScoped();
     TestObjectiveActorCapacityAndEligibilityAreBounded();
     TestObjectiveSuccessEvidenceIsExplicitAndFailClosed();
+    TestObjectiveAssignmentKindIsTypedAndImmutable();
     TestObjectiveDeadlineUsesWrapSafeSerialArithmetic();
     if (failures)
     {

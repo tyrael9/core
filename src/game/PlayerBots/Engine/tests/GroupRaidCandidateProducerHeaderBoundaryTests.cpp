@@ -14,6 +14,13 @@ static_assert(std::is_same<
                       GroupRaidCandidateBatch&)>::value,
               "candidate production must consume observation DTOs directly");
 static_assert(std::is_same<
+                  decltype(&AppendGroupRaidObjectiveCandidates),
+                  CandidateProductionResult (*)(GroupRaidObservation const&,
+                      std::vector<EncounterObjectiveCandidate> const&,
+                      std::vector<AuthorizedAssignment> const&,
+                      std::uint32_t, std::uint32_t, GroupRaidCandidateBatch&)>::value,
+              "objective producer consumes the shared Group observation and active seats");
+static_assert(std::is_same<
                   decltype(&AppendGroupRaidHealCandidates),
                   CandidateProductionResult (*)(GroupRaidObservation const&,
                       std::vector<AuthorizedAssignment> const&,

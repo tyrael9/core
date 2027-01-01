@@ -342,6 +342,43 @@ void CaptureCoreDirectHealSpellProfiles(
         { return left.spellId < right.spellId; });
 }
 
+void CaptureCoreEncounterCapabilities(Player* member, GroupRaid::MapMemberEncounterCapabilities& capabilities)
+{
+    capabilities = GroupRaid::MapMemberEncounterCapabilities();
+    if (!member || !member->IsInWorld() || !member->GetMap()) return;
+    CombatBotBaseAI* const ai = dynamic_cast<CombatBotBaseAI*>(member->AI());
+    if (!ai || !ai->m_initialized) return;
+    switch (ai->GetRole())
+    {
+        case ROLE_TANK: capabilities.roleMask = GroupRaid::GroupRaidRoleTank; break;
+        case ROLE_MELEE_DPS: capabilities.roleMask = GroupRaid::GroupRaidRoleMeleeDps; break;
+        case ROLE_RANGE_DPS: capabilities.roleMask = GroupRaid::GroupRaidRoleRangedDps; break;
+        case ROLE_HEALER: capabilities.roleMask = GroupRaid::GroupRaidRoleHealer; break;
+        default: break;
+    }
+    if (capabilities.roleMask) capabilities.roleCompleteness = GroupRaid::ObservationCompleteness::Complete;
+    // Only selected CombatBotBaseAI spell pointers are copied, not the learned Player spellbook.
+    std::vector<std::uint32_t> ids;
+    ids.reserve(GroupRaid::MaxMapMemberEncounterSpellIds);
+    bool complete = true;
+    auto add = [&](SpellEntry const* spell)
+    {
+        if (!spell || !spell->Id) return;
+        std::uint32_t const id = spell->Id;
+        if (std::find(ids.begin(), ids.end(), id) != ids.end()) return;
+        if (ids.size() >= GroupRaid::MaxMapMemberEncounterSpellIds) { complete = false; return; }
+        ids.push_back(id);
+    };
+    for (SpellEntry const* spell : ai->m_spells.raw.spells) add(spell);
+    for (SpellEntry const* spell : ai->m_spellListTaunt) add(spell);
+    for (SpellEntry const* spell : ai->m_spellListDirectHeal) add(spell);
+    for (SpellEntry const* spell : ai->m_spellListPeriodicHeal) add(spell);
+    add(ai->m_resurrectionSpell);
+    std::sort(ids.begin(), ids.end());
+    capabilities.knownSpellIds.swap(ids);
+    capabilities.spellCompleteness = complete ? GroupRaid::ObservationCompleteness::Complete
+                                               : GroupRaid::ObservationCompleteness::Partial;
+}
 PartySnapshot const* PartySnapshotBuilder::GetOrBuild(
     Player* bot, PartyCoordinator& coordinator,
     std::uint32_t nowMs, std::uint32_t maxAgeMs)

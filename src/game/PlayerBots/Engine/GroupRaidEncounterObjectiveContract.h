@@ -15,6 +15,13 @@ namespace GroupRaid {
 // its maximum capacity, but it may never exceed the whole-group cardinality.
 static std::size_t const MaxEncounterObjectiveActors = 40u;
 static std::size_t const MaxEncounterObjectiveRequiredSpellIds = 8u;
+static std::size_t const MaxEncounterObjectivesPerGroup = 40u;
+
+enum class EncounterObjectiveAssignmentKind : std::uint8_t
+{
+    EncounterMechanic = 0,
+    WorldInteraction
+};
 
 // Content Providers own the meaning of objectiveId. generation changes when
 // the same logical objective is reactivated or its contract is replaced.
@@ -121,6 +128,8 @@ struct EncounterObjectiveCandidate
 {
     EncounterObjectiveIdentity identity;
     ObservationEpoch sourceObservationEpoch;
+    EncounterObjectiveAssignmentKind assignmentKind =
+        EncounterObjectiveAssignmentKind::EncounterMechanic;
     Guid subjectGuid = 0;
     std::uint8_t requiredActorCount = 1;
     std::uint8_t maximumActorCount = 1;
@@ -139,6 +148,9 @@ struct EncounterObjectiveCandidate
             maximumActorCount < requiredActorCount ||
             maximumActorCount > MaxEncounterObjectiveActors ||
             requiredSpellIds.size() > MaxEncounterObjectiveRequiredSpellIds ||
+            (eligibleRoleMask & ~KnownGroupRaidEncounterRoleMask()) ||
+            static_cast<std::uint8_t>(assignmentKind) >
+                static_cast<std::uint8_t>(EncounterObjectiveAssignmentKind::WorldInteraction) ||
             (!hasDeadline && deadlineAtMs != 0) ||
             !successEvidence.IsValid())
             return false;
@@ -173,6 +185,7 @@ inline bool SameEncounterObjectiveDefinition(
     EncounterObjectiveSuccessEvidence const& a = left.successEvidence;
     EncounterObjectiveSuccessEvidence const& b = right.successEvidence;
     return left.identity == right.identity &&
+        left.assignmentKind == right.assignmentKind &&
         left.subjectGuid == right.subjectGuid &&
         left.requiredActorCount == right.requiredActorCount &&
         left.maximumActorCount == right.maximumActorCount &&

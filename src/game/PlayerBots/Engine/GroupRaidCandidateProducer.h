@@ -30,6 +30,7 @@ struct GroupRaidCandidateBatch
     std::uint32_t eligibleHealerBots = 0;
     std::uint32_t healCandidateCount = 0;
     std::uint32_t uniqueHealTargetCount = 0;
+    std::uint32_t objectiveCandidateCount = 0;
     std::vector<AssignmentCandidate> candidates;
     bool IsFor(GroupRaidObservation const& observation) const
     {
@@ -398,6 +399,118 @@ inline CandidateProductionResult AppendGroupRaidHealCandidates(
     return healCandidates.empty()
         ? CandidateProductionResult::NoCandidates
         : CandidateProductionResult::Produced;
+}
+// Objective matching uses the same complete Group observation for every Bot.
+// Partial spell inventories prove presence only; omitted spells are not negative.
+inline bool GroupRaidObjectiveMemberHasCapabilities(GroupRaidObservationMember const& member,
+                                                     EncounterObjectiveCandidate const& objective)
+{
+    if (member.rosterMember.participantKind != GroupParticipantKind::Bot ||
+        member.completeness != ObservationCompleteness::Complete ||
+        !member.hasMapObservation || !member.partition.IsValid() ||
+        !member.mapObservation.IsValid() ||
+        member.mapObservation.memberGuid != member.rosterMember.guid ||
+        !member.mapObservation.alive || !member.mapObservation.bindingGeneration.IsValid()) return false;
+    MapMemberObservation const& mapMember = member.mapObservation;
+    if (objective.eligibleRoleMask &&
+        (!(mapMember.validFields & MemberFieldEncounterCapabilities) ||
+         mapMember.encounterCapabilities.roleCompleteness == ObservationCompleteness::Unknown ||
+         !(mapMember.encounterCapabilities.roleMask & objective.eligibleRoleMask))) return false;
+    if (objective.eligibleClassMask)
+    {
+        if (!(mapMember.validFields & MemberFieldClassIdentity) || !mapMember.classId || mapMember.classId > 32u) return false;
+        std::uint32_t const bit = std::uint32_t(1u) << (mapMember.classId - 1u);
+        if (!(objective.eligibleClassMask & bit)) return false;
+    }
+    if (!objective.requiredSpellIds.empty())
+    {
+        if (!(mapMember.validFields & MemberFieldEncounterCapabilities) ||
+            mapMember.encounterCapabilities.spellCompleteness == ObservationCompleteness::Unknown) return false;
+        for (std::uint32_t id : objective.requiredSpellIds)
+            if (!std::binary_search(mapMember.encounterCapabilities.knownSpellIds.begin(),
+                                    mapMember.encounterCapabilities.knownSpellIds.end(), id)) return false;
+    }
+    return true;
+}
+
+// Produce typed objective seats in the same Group-wide candidate batch.
+// Active seats plus eligible unassigned Bots must meet requiredActorCount
+// before any new seat is proposed; no action or settlement occurs here.
+inline CandidateProductionResult AppendGroupRaidObjectiveCandidates(
+    GroupRaidObservation const& observation,
+    std::vector<EncounterObjectiveCandidate> const& objectives,
+    std::vector<AuthorizedAssignment> const& activeObjectiveAssignments,
+    std::uint32_t nowMs, std::uint32_t leaseDurationMs, GroupRaidCandidateBatch& output)
+{
+    if (!output.IsFor(observation) || observation.completeness != ObservationCompleteness::Complete ||
+        !observation.group.IsValid() || !observation.membership.IsValid() || !observation.epoch.IsValid() ||
+        observation.members.empty() || observation.members.size() > MaxGroupRaidMembers ||
+        objectives.size() > MaxEncounterObjectivesPerGroup || !leaseDurationMs || leaseDurationMs >= 0x80000000u)
+        return CandidateProductionResult::InvalidObservation;
+    std::set<EncounterObjectiveIdentity> seen;
+    std::vector<AssignmentCandidate> generated;
+    for (EncounterObjectiveCandidate const& objective : objectives)
+    {
+        if (!objective.IsValid() || objective.identity.encounter.group != observation.group ||
+            objective.sourceObservationEpoch != observation.epoch || objective.IsExpired(nowMs) ||
+            !seen.insert(objective.identity).second) return CandidateProductionResult::InvalidObservation;
+        std::uint32_t leaseMs = leaseDurationMs;
+        if (objective.hasDeadline)
+        {
+            std::uint32_t const remaining = objective.deadlineAtMs - nowMs;
+            if (remaining >= 0x80000000u) return CandidateProductionResult::InvalidObservation;
+            leaseMs = std::min(leaseMs, remaining);
+            if (!leaseMs) return CandidateProductionResult::InvalidObservation;
+        }
+        AssignmentResponsibility const responsibility =
+            objective.assignmentKind == EncounterObjectiveAssignmentKind::EncounterMechanic
+                ? AssignmentResponsibility::EncounterMechanic : AssignmentResponsibility::WorldInteraction;
+        std::set<Guid> owners;
+        std::set<std::uint32_t> seats;
+        for (AuthorizedAssignment const& a : activeObjectiveAssignments)
+        {
+            if (!a.hasObjective && !a.slot.hasObjective) continue;
+            if (a.hasObjective != a.slot.hasObjective || !a.lifecycle.hasObjective ||
+                a.lifecycle.objective != a.slot.objective || a.objective.identity != a.slot.objective)
+                return CandidateProductionResult::InvalidObservation;
+            if (a.lifecycle.group != observation.group || a.lifecycle.membership != observation.membership ||
+                !IsActiveAssignmentState(a.lifecycle.state) || a.lifecycle.objective != objective.identity) continue;
+            if (!SameEncounterObjectiveDefinition(a.objective, objective) ||
+                a.slot.subjectGuid != objective.subjectGuid || a.slot.responsibility != responsibility ||
+                a.slot.discriminator >= objective.maximumActorCount || !a.lifecycle.ownerGuid ||
+                !a.ownerBinding.IsValid() || !owners.insert(a.lifecycle.ownerGuid).second ||
+                !seats.insert(a.slot.discriminator).second) return CandidateProductionResult::InvalidObservation;
+        }
+        struct Owner { Guid guid = 0; MemberBindingGeneration binding; };
+        std::vector<Owner> eligible;
+        for (GroupRaidObservationMember const& m : observation.members)
+        {
+            if (!GroupRaidObjectiveMemberHasCapabilities(m, objective) || owners.count(m.rosterMember.guid)) continue;
+            Owner owner; owner.guid = m.rosterMember.guid; owner.binding = m.mapObservation.bindingGeneration;
+            eligible.push_back(owner);
+        }
+        std::sort(eligible.begin(), eligible.end(), [](Owner const& a, Owner const& b) { return a.guid < b.guid; });
+        if (owners.size() + eligible.size() < objective.requiredActorCount) continue;
+        std::uint32_t seat = 0;
+        for (Owner const& owner : eligible)
+        {
+            while (seat < objective.maximumActorCount && seats.count(seat)) ++seat;
+            if (seat >= objective.maximumActorCount) break;
+            AssignmentCandidate c;
+            c.slot.responsibility = responsibility; c.slot.subjectGuid = objective.subjectGuid;
+            c.slot.discriminator = seat; c.slot.hasObjective = true; c.slot.objective = objective.identity;
+            c.ownerGuid = owner.guid; c.ownerBinding = owner.binding; c.priority = objective.priority;
+            c.hasExpiry = true; c.expiresAtMs = nowMs + leaseMs;
+            c.hasObjective = true; c.objective = objective;
+            if (!c.ownerGuid || !c.ownerBinding.IsValid() || !c.slot.IsValid() || !c.objective.IsValid())
+                return CandidateProductionResult::InvalidObservation;
+            generated.push_back(c); owners.insert(owner.guid); seats.insert(seat++);
+            if (owners.size() >= objective.maximumActorCount) break;
+        }
+    }
+    output.objectiveCandidateCount += static_cast<std::uint32_t>(generated.size());
+    output.candidates.insert(output.candidates.end(), generated.begin(), generated.end());
+    return generated.empty() ? CandidateProductionResult::NoCandidates : CandidateProductionResult::Produced;
 }
 
 } // namespace GroupRaid

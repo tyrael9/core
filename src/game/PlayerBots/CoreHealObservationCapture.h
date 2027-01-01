@@ -20,6 +20,8 @@ void CaptureCoreIncomingHealCredits(
 void CaptureCoreDirectHealSpellProfiles(
     Player* member,
     std::vector<PartyBotEngine::GroupRaid::MapMemberDirectHealSpellProfile>& profiles);
+void CaptureCoreEncounterCapabilities(Player* member,
+    PartyBotEngine::GroupRaid::MapMemberEncounterCapabilities& capabilities);
 }
 
 #endif

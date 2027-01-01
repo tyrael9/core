@@ -228,10 +228,12 @@ enum MemberObservationField : std::uint32_t
     MemberFieldTarget = 1u << 3,
     MemberFieldCurrentSpell = 1u << 4,
     MemberFieldHealerIdentity = 1u << 5,
+    MemberFieldClassIdentity = MemberFieldHealerIdentity,
     MemberFieldInFlightHeal = 1u << 6,
     MemberFieldIncomingHealCredit = 1u << 7,
     MemberFieldHealSpellProfiles = 1u << 8,
-    MemberFieldAuras = 1u << 9
+    MemberFieldAuras = 1u << 9,
+    MemberFieldEncounterCapabilities = 1u << 10
 };
 inline std::uint32_t KnownMemberObservationFieldMask()
 {
@@ -239,7 +241,7 @@ inline std::uint32_t KnownMemberObservationFieldMask()
         MemberFieldCombat | MemberFieldTarget | MemberFieldCurrentSpell |
         MemberFieldHealerIdentity | MemberFieldInFlightHeal |
         MemberFieldIncomingHealCredit | MemberFieldHealSpellProfiles |
-        MemberFieldAuras;
+        MemberFieldAuras | MemberFieldEncounterCapabilities;
 }
 
 // Small scalar copy of a class-allowlisted direct-heal spell. The Core
@@ -276,6 +278,37 @@ struct MapMemberAuraObservation
     }
 };
 static std::size_t const MaxMapMemberAuras = 128u;
+static std::size_t const MaxMapMemberEncounterSpellIds = 128u;
+
+// Positive-only detached view of the current CombatBotBaseAI role and its
+// selected spell repertoire. This is not a copy of the Player spellbook.
+// Partial spell lists may prove presence but never prove absence.
+struct MapMemberEncounterCapabilities
+{
+    std::uint32_t roleMask = 0;
+    ObservationCompleteness roleCompleteness = ObservationCompleteness::Unknown;
+    std::vector<std::uint32_t> knownSpellIds;
+    ObservationCompleteness spellCompleteness = ObservationCompleteness::Unknown;
+    bool IsEmpty() const
+    {
+        return !roleMask && roleCompleteness == ObservationCompleteness::Unknown &&
+            knownSpellIds.empty() && spellCompleteness == ObservationCompleteness::Unknown;
+    }
+    bool IsValid() const
+    {
+        if (!IsValidObservationCompleteness(roleCompleteness) ||
+            !IsValidObservationCompleteness(spellCompleteness) ||
+            (roleMask & ~KnownGroupRaidEncounterRoleMask()) ||
+            (roleCompleteness == ObservationCompleteness::Unknown && roleMask) ||
+            (spellCompleteness == ObservationCompleteness::Unknown && !knownSpellIds.empty()) ||
+            knownSpellIds.size() > MaxMapMemberEncounterSpellIds)
+            return false;
+        for (std::size_t i = 0; i < knownSpellIds.size(); ++i)
+            if (!knownSpellIds[i] || (i && knownSpellIds[i - 1] >= knownSpellIds[i]))
+                return false;
+        return true;
+    }
+};
 
 // Values copied on the owning Map thread only. Fields are independently
 // optional; consumers must inspect validFields before using a family.
@@ -300,6 +333,7 @@ struct MapMemberObservation
     std::uint32_t periodicHealRemainingAmount = 0;
     std::uint32_t allSchoolAbsorbRemainingAmount = 0;
     std::vector<MapMemberDirectHealSpellProfile> directHealSpellProfiles;
+    MapMemberEncounterCapabilities encounterCapabilities;
     std::vector<MapMemberAuraObservation> auras;
     ObservationCompleteness auraCompleteness = ObservationCompleteness::Unknown;
     float x = 0.0f;
@@ -359,6 +393,12 @@ struct MapMemberObservation
                         return false;
             }
         }
+        bool const hasEncounterCapabilitiesField =
+            (validFields & MemberFieldEncounterCapabilities) != 0;
+        if (!hasEncounterCapabilitiesField && !encounterCapabilities.IsEmpty())
+            return false;
+        if (hasEncounterCapabilitiesField && !encounterCapabilities.IsValid())
+            return false;
         bool const hasAuraField = (validFields & MemberFieldAuras) != 0;
         if (!hasAuraField)
         {

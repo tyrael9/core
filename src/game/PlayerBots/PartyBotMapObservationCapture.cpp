@@ -623,6 +623,11 @@ MapMemberPartitionFrame CapturePartyBotMapMemberPartitionFrame(
             PartyBotHost::CaptureCoreDirectHealSpellProfiles(
                 player, member.directHealSpellProfiles);
         member.validFields |= MemberFieldHealSpellProfiles;
+        if (rosterMember->participantKind == GroupParticipantKind::Bot)
+        {
+            PartyBotHost::CaptureCoreEncounterCapabilities(player, member.encounterCapabilities);
+            if (!member.encounterCapabilities.IsEmpty()) member.validFields |= MemberFieldEncounterCapabilities;
+        }
 
         std::uint32_t const maxHealth = player->GetMaxHealth();
         std::uint32_t const health = player->GetHealth();

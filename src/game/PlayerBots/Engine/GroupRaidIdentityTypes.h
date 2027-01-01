@@ -9,6 +9,21 @@
 namespace PartyBotEngine {
 namespace GroupRaid {
 
+// Stable value-only role-mask bits shared by Map observations and encounter
+// content contracts; these are not CombatBotRoles enum values.
+enum GroupRaidEncounterRoleMask : std::uint32_t
+{
+    GroupRaidRoleTank = 1u << 0,
+    GroupRaidRoleMeleeDps = 1u << 1,
+    GroupRaidRoleRangedDps = 1u << 2,
+    GroupRaidRoleHealer = 1u << 3
+};
+inline std::uint32_t KnownGroupRaidEncounterRoleMask()
+{
+    return GroupRaidRoleTank | GroupRaidRoleMeleeDps |
+        GroupRaidRoleRangedDps | GroupRaidRoleHealer;
+}
+
 // Strong, value-only identities. Group generation distinguishes reuse of a
 // Core Group ID; map/instance are deliberately not part of GroupIdentity.
 struct GroupIdentity

@@ -256,6 +256,64 @@ void TestGroupWideHealCoverageSubtractsAllSupportedCredit()
     Check(acceptedHeals == 2u,
           "the Group authority accepts two distinct Heal owners for one target");
 }
+void SetObjectiveCapabilities(GroupRaidObservationMember& m, std::uint32_t role, std::uint8_t cls,
+                              std::vector<std::uint32_t> const& spells, ObservationCompleteness spellState)
+{
+    m.mapObservation.classId = cls;
+    m.mapObservation.validFields |= MemberFieldClassIdentity | MemberFieldEncounterCapabilities;
+    m.mapObservation.encounterCapabilities.roleMask = role;
+    m.mapObservation.encounterCapabilities.roleCompleteness = ObservationCompleteness::Complete;
+    m.mapObservation.encounterCapabilities.knownSpellIds = spells;
+    m.mapObservation.encounterCapabilities.spellCompleteness = spellState;
+}
+EncounterObjectiveCandidate MakeObjective(GroupRaidObservation const& o)
+{
+    EncounterObjectiveCandidate x;
+    x.identity.encounter.group = o.group; x.identity.encounter.encounterId = 55u;
+    x.identity.encounter.generation = 2u; x.identity.objectiveId = 0x4d570010u; x.identity.generation = 1u;
+    x.sourceObservationEpoch = o.epoch; x.assignmentKind = EncounterObjectiveAssignmentKind::WorldInteraction;
+    x.subjectGuid = 0xF000000000000055ULL; x.requiredActorCount = 2u; x.maximumActorCount = 3u;
+    x.eligibleRoleMask = GroupRaidRoleTank; x.eligibleClassMask = 1u; x.requiredSpellIds = {7001u,7002u};
+    x.priority = 900u; x.successEvidence.kind = EncounterObjectiveEvidenceKind::ObservedSpellAction;
+    x.successEvidence.spellId = 7001u; return x;
+}
+void TestObjectiveProducerMatchesSharedCapabilitiesAndFillsSeats()
+{
+    GroupRaidObservation o = MakeObservation(11u);
+    SetObjectiveCapabilities(o.members[4],GroupRaidRoleTank,1u,{7001u,7002u},ObservationCompleteness::Complete);
+    SetObjectiveCapabilities(o.members[20],GroupRaidRoleTank,1u,{7001u,7002u},ObservationCompleteness::Partial);
+    SetObjectiveCapabilities(o.members[28],GroupRaidRoleTank,1u,{7001u,7002u},ObservationCompleteness::Complete);
+    SetObjectiveCapabilities(o.members[12],GroupRaidRoleTank,1u,{7001u},ObservationCompleteness::Partial);
+    SetObjectiveCapabilities(o.members[36],GroupRaidRoleHealer,1u,{7001u,7002u},ObservationCompleteness::Complete);
+    GroupRaidCandidateBatch batch;
+    Check(BuildGroupRaidCandidateBatch(o,1200u,5000u,batch)==CandidateProductionResult::Produced,"base Group batch is built");
+    EncounterObjectiveCandidate objective=MakeObjective(o); Check(objective.IsValid(),"objective fixture valid");
+    Check(AppendGroupRaidObjectiveCandidates(o,{objective},{},1200u,5000u,batch)==CandidateProductionResult::Produced,"objective seats produced");
+    std::vector<AssignmentCandidate> rows;
+    for (AssignmentCandidate const& c : batch.candidates) if(c.hasObjective) rows.push_back(c);
+    Check(rows.size()==3u && batch.objectiveCandidateCount==3u,"three eligible Bots fill maximum seats");
+    Check(rows.size()<3u || (rows[0].ownerGuid==1004u && rows[1].ownerGuid==1020u && rows[2].ownerGuid==1028u),"owner order deterministic");
+    for(std::size_t i=0;i<rows.size();++i)
+    {
+        Check(rows[i].slot.responsibility==AssignmentResponsibility::WorldInteraction && rows[i].slot.subjectGuid==objective.subjectGuid &&
+              rows[i].slot.hasObjective && rows[i].slot.objective==objective.identity && rows[i].slot.discriminator==i,
+              "slot carries exact objective identity and seat");
+        Check(rows[i].objective.identity==objective.identity && rows[i].hasObjective,"full objective DTO preserved");
+    }
+}
+void TestObjectiveRequiredActorCountIsAllOrNoneAndEpochFenced()
+{
+    GroupRaidObservation o=MakeObservation(12u);
+    SetObjectiveCapabilities(o.members[4],GroupRaidRoleTank,1u,{7001u,7002u},ObservationCompleteness::Complete);
+    EncounterObjectiveCandidate objective=MakeObjective(o); GroupRaidCandidateBatch batch;
+    Check(BuildGroupRaidCandidateBatch(o,1300u,5000u,batch)==CandidateProductionResult::Produced,"base batch exists");
+    std::size_t const initial=batch.candidates.size();
+    Check(AppendGroupRaidObjectiveCandidates(o,{objective},{},1300u,5000u,batch)==CandidateProductionResult::NoCandidates,"underfilled objective withheld");
+    Check(batch.candidates.size()==initial && batch.objectiveCandidateCount==0u,"no partial seats emitted below minimum");
+    objective.sourceObservationEpoch.value++;
+    Check(AppendGroupRaidObjectiveCandidates(o,{objective},{},1300u,5000u,batch)==CandidateProductionResult::InvalidObservation,"stale objective epoch rejected");
+    Check(batch.candidates.size()==initial && batch.objectiveCandidateCount==0u,"invalid objective leaves batch unchanged");
+}
 void TestPartialAndEmptyBatch()
 {
     GroupRaidObservation complete=MakeObservation(1);
@@ -290,6 +348,8 @@ int main()
 {
     TestScaleBatch(); TestPartialAndEmptyBatch();
     TestGroupWideHealCoverageSubtractsAllSupportedCredit();
+    TestObjectiveProducerMatchesSharedCapabilitiesAndFillsSeats();
+    TestObjectiveRequiredActorCountIsAllOrNoneAndEpochFenced();
     if(failures) return EXIT_FAILURE;
     std::cout<<"PASS: Group/Raid candidate producer tests"<<std::endl;
     return EXIT_SUCCESS;

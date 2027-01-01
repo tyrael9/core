@@ -13,10 +13,15 @@ static_assert(sizeof(GroupRosterMember) > 0 &&
                   sizeof(GroupRosterCursor) > 0,
               "authoritative Group roster values must be complete standalone DTOs");
 static_assert(sizeof(MapPartitionIdentity) > 0 &&
+                  sizeof(MapMemberEncounterCapabilities) > 0 &&
                   sizeof(MapMemberObservation) > 0 &&
                   sizeof(MapMemberPartitionObservation) > 0 &&
                   sizeof(MapMemberPartitionCursor) > 0,
               "owning-Map observation values must be complete standalone DTOs");
+static_assert(std::is_same<
+                  decltype(&KnownGroupRaidEncounterRoleMask),
+                  std::uint32_t (*)()>::value,
+              "the identity DTO must own stable encounter role-mask bits");
 static_assert(std::is_same<
                   decltype(&KnownMemberObservationFieldMask),
                   std::uint32_t (*)()>::value,

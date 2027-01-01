@@ -523,6 +523,58 @@ void TestPositiveAuraPhaseEvidenceIsPositiveOnly()
           "unknown Aura completeness cannot claim any phase");
 }
 
+void TestJeklikBatFormIsPositivePhaseOneEvidence()
+{
+    GroupIdentity const group = MakeGroup();
+    MembershipGeneration const membership = MakeMembership();
+    MapPartitionIdentity const partition = MakePartition(309, 51, 14);
+    GroupRaidObservation const groupObservation = MakeGroupObservation(
+        group, membership, {partition}, 1000);
+    EncounterMapPartitionObservation input = MakeMapObservation(
+        group, membership, partition, 995, EncounterMapActivityState::Active,
+        { MakeCreature(1801, 14507, partition) });
+    input.epoch.value = 1;
+    input.instanceSources = MakeInstanceSources();
+    input.instanceSources.sources[0].phaseEvidenceAuraSpellId = 23966;
+    input.instanceSources.sources[0].positivePhaseId = 1;
+    EncounterAuraObservation batForm;
+    batForm.spellId = 23966;
+    batForm.targetGuid = 1801;
+    input.subjects.front().auras.push_back(batForm);
+
+    EncounterMapPartitionCursor source;
+    Check(ApplyEncounterMapPartitionObservation(source, input) ==
+              EncounterMapPartitionApplyResult::AcceptedComplete,
+          "Jeklik Bat Form observation is accepted");
+    EncounterObservationCursor cursor;
+    EncounterObservationFrame frame;
+    Check(ReduceEncounterObservation(groupObservation, MakeSession(group),
+              {source}, 1010, 100, 50, cursor, frame) ==
+              EncounterObservationReductionResult::AcceptedComplete &&
+          frame.instanceSourcePartitions.front().subjectBindings.front().state ==
+              EncounterInstanceSourceSubjectBindingState::Unique &&
+          frame.instanceSourcePartitions.front().subjectBindings.front().observedPhaseId == 1,
+          "Unique same-Map Jeklik with complete Bat Form Aura list yields Phase 1");
+    Check(ValidateEncounterObservationFrame(frame, group, membership, 1010, 100) ==
+              EncounterObservationValidationResult::AcceptedComplete,
+          "Jeklik Phase 1 evidence passes independent detached validation");
+
+    // Jeklik removes Bat Form on transition; absence must not infer Phase 2.
+    input.epoch.value = 2;
+    input.sampledAtMs = 1005;
+    input.subjects.front().auras.clear();
+    Check(ApplyEncounterMapPartitionObservation(source, input) ==
+              EncounterMapPartitionApplyResult::AcceptedComplete,
+          "Jeklik transition sample without Bat Form is accepted");
+    EncounterObservationCursor transitionCursor;
+    EncounterObservationFrame transitionFrame;
+    Check(ReduceEncounterObservation(groupObservation, MakeSession(group),
+              {source}, 1015, 100, 50, transitionCursor, transitionFrame) ==
+              EncounterObservationReductionResult::AcceptedComplete &&
+          transitionFrame.instanceSourcePartitions.front().subjectBindings.front().observedPhaseId == 0,
+          "Bat Form absence leaves phase Unknown instead of inferring Phase 2");
+}
+
 void TestMissingStaleAndIncompletePartitionsFailClosed()
 {
     GroupIdentity const group = MakeGroup();
@@ -964,6 +1016,7 @@ int main()
     TestTwoMapEncounterReduction();
     TestInstanceSourceSubjectBindingAmbiguityAndUnknown();
     TestPositiveAuraPhaseEvidenceIsPositiveOnly();
+    TestJeklikBatFormIsPositivePhaseOneEvidence();
     TestMissingStaleAndIncompletePartitionsFailClosed();
     TestDuplicateSubjectsAndSampleSkew();
     TestWorldStoreEncounterLifecycleAndMapLifetime();

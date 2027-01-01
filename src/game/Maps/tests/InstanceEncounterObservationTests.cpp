@@ -37,8 +37,10 @@ void TestCompleteAndPartialSourceSets()
     Check(snapshot.sources.front().subjectEntry == 14515,
           "optional source-to-Creature entry mapping is retained as a value");
     snapshot.sources.front().phaseEvidenceAuraSpellId = 24190;
+    snapshot.sources.front().positivePhaseId = 1;
+    Check(snapshot.IsValid(), "paired positive Phase 1 marker is accepted");
     snapshot.sources.front().positivePhaseId = 2;
-    Check(snapshot.IsValid(), "paired positive phase evidence marker is accepted");
+    Check(snapshot.IsValid(), "paired positive Phase 2 marker is accepted");
     snapshot.sources.front().positivePhaseId = 0;
     Check(!snapshot.IsValid(), "phase evidence marker cannot omit its positive phase ID");
     snapshot.sources.front().positivePhaseId = 2;

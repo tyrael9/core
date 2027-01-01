@@ -2,6 +2,7 @@
 
 #include <cstdlib>
 #include <iostream>
+#include <limits>
 
 using namespace PartyBotEngine::GroupRaid;
 
@@ -170,16 +171,15 @@ void TestPartitionAndSubjectFences()
 void TestSubjectFactsAndGameObjectContract()
 {
     EncounterObservationFrame frame = MakeFrame();
-    EncounterSubjectObservation& boss = frame.subjects.front();
-    boss.position.x = 0.0f / 0.0f;
+    frame.subjects.front().position.x =
+        std::numeric_limits<float>::quiet_NaN();
     Check(ValidateEncounterObservationFrame(frame, frame.group, frame.membership,
                                             1010, 100) ==
               EncounterObservationValidationResult::InvalidSubject,
           "non-finite spatial observation is rejected");
 
     frame = MakeFrame();
-    boss = frame.subjects.front();
-    boss.health = boss.maxHealth + 1;
+    frame.subjects.front().health = frame.subjects.front().maxHealth + 1;
     Check(ValidateEncounterObservationFrame(frame, frame.group, frame.membership,
                                             1010, 100) ==
               EncounterObservationValidationResult::InvalidSubject,

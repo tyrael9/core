@@ -435,6 +435,8 @@ inline EncounterObservationReductionResult ReduceEncounterObservation(
                 ++progress.observedSourceCount;
                 if (sourceRow.state == EncounterInstanceSourceState::Completed)
                     ++progress.observedCompletedCount;
+                else if (sourceRow.state != EncounterInstanceSourceState::Unknown)
+                    ++progress.observedNotCompletedCount;
                 if (sourceRow.state == EncounterInstanceSourceState::Unknown)
                     progressStatesKnown[progressIndex] = false;
             }
@@ -443,6 +445,75 @@ inline EncounterObservationReductionResult ReduceEncounterObservation(
                     sourceValues.snapshot.completeness ==
                         EncounterInstanceSourceCompleteness::Complete &&
                     progressStatesKnown[i];
+
+            for (EncounterInstanceSourceObservation const& observer :
+                 sourceValues.snapshot.sources)
+            {
+                if (observer.progressObserverGroupId == 0)
+                    continue;
+                EncounterInstanceSourceProgressGroup* progress = nullptr;
+                for (EncounterInstanceSourceProgressGroup& candidate :
+                     sourceValues.progressGroups)
+                    if (candidate.progressGroupId == observer.progressObserverGroupId)
+                    {
+                        progress = &candidate;
+                        break;
+                    }
+                if (!progress)
+                    continue;
+
+                EncounterInstanceSourceSubjectBinding const* binding = nullptr;
+                for (EncounterInstanceSourceSubjectBinding const& candidate :
+                     sourceValues.subjectBindings)
+                    if (candidate.sourceId == observer.sourceId)
+                    {
+                        binding = &candidate;
+                        break;
+                    }
+                if (!binding ||
+                    binding->state != EncounterInstanceSourceSubjectBindingState::Unique)
+                    continue;
+
+                EncounterSubjectObservation const* subject = nullptr;
+                for (EncounterSubjectObservation const& candidate : reduced.subjects)
+                    if (candidate.sourcePartition == sourceValues.partition &&
+                        candidate.guid == binding->subjectGuid &&
+                        candidate.kind == EncounterSubjectKind::Creature)
+                    {
+                        subject = &candidate;
+                        break;
+                    }
+                if (!subject ||
+                    !(subject->validFields & EncounterSubjectHasAuras))
+                    continue;
+
+                std::size_t auraCount = 0;
+                EncounterAuraObservation const* observerAura = nullptr;
+                for (EncounterAuraObservation const& aura : subject->auras)
+                    if (aura.spellId == observer.progressObserverAuraSpellId)
+                    {
+                        ++auraCount;
+                        observerAura = &aura;
+                    }
+                if (auraCount == 0)
+                {
+                    progress->observerAuraKnown = true;
+                    progress->observerAuraStackCount = 0;
+                }
+                else if (auraCount == 1 && observerAura &&
+                         observerAura->stackCountKnown)
+                {
+                    progress->observerAuraKnown = true;
+                    progress->observerAuraStackCount = observerAura->stackCount;
+                }
+
+                if (progress->complete && progress->observerAuraKnown)
+                    progress->auraAgreement =
+                        progress->observerAuraStackCount ==
+                            progress->observedNotCompletedCount
+                        ? EncounterInstanceSourceProgressAuraAgreement::Matches
+                        : EncounterInstanceSourceProgressAuraAgreement::Mismatch;
+            }
         }
     }
 

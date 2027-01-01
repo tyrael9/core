@@ -115,7 +115,7 @@ bool instance_zulgurub::CopyEncounterSourceSnapshot(
 {
     snapshot = InstanceEncounterSourceSnapshot();
     snapshot.sourceSetId = MAP_ZUL_GURUB;
-    snapshot.schemaVersion = 5;
+    snapshot.schemaVersion = 6;
     snapshot.completeness = InstanceEncounterSourceCompleteness::Complete;
     snapshot.sources.push_back({ZG_ENCOUNTER_SOURCE_ARLOKK,
         ToEncounterSourceState(m_auiEncounter[0]), NPC_ARLOKK, 24190, 2,
@@ -133,7 +133,8 @@ bool instance_zulgurub::CopyEncounterSourceSnapshot(
         ToEncounterSourceState(m_auiEncounter[4]), NPC_THEKAL, 0, 0,
         ZG_ENCOUNTER_PROGRESS_HIGH_PRIESTS});
     snapshot.sources.push_back({ZG_ENCOUNTER_SOURCE_HAKKAR,
-        ToEncounterSourceState(m_auiEncounter[8]), NPC_HAKKAR});
+        ToEncounterSourceState(m_auiEncounter[8]), NPC_HAKKAR, 0, 0, 0,
+        ZG_ENCOUNTER_PROGRESS_HIGH_PRIESTS, SPELL_HAKKAR_POWER});
     snapshot.sources.push_back({ZG_ENCOUNTER_SOURCE_JINDO,
         ToEncounterSourceState(m_auiEncounter[10]), NPC_JINDO});
     snapshot.sources.push_back({ZG_ENCOUNTER_SOURCE_GAHZRANKA,

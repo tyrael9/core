@@ -270,29 +270,66 @@ struct EncounterInstanceSourceObservation
     std::uint32_t phaseEvidenceAuraSpellId = 0;
     std::uint32_t positivePhaseId = 0;
     std::uint32_t progressGroupId = 0;
+    std::uint32_t progressObserverGroupId = 0;
+    std::uint32_t progressObserverAuraSpellId = 0;
     bool IsValid() const
     {
         bool const hasPhaseEvidence = phaseEvidenceAuraSpellId != 0 ||
             positivePhaseId != 0;
+        bool const hasProgressObserver = progressObserverGroupId != 0 ||
+            progressObserverAuraSpellId != 0;
         return sourceId != 0 && IsValidEncounterInstanceSourceState(state) &&
             (!hasPhaseEvidence || (subjectEntry != 0 &&
-                phaseEvidenceAuraSpellId != 0 && positivePhaseId != 0));
+                phaseEvidenceAuraSpellId != 0 && positivePhaseId != 0)) &&
+            (!hasProgressObserver || (subjectEntry != 0 &&
+                progressObserverGroupId != 0 &&
+                progressObserverAuraSpellId != 0));
     }
 };
 
 // Per-Map derived count of explicitly grouped source rows. Counts are only
 // exact when complete is true; otherwise they describe the rows observed.
+enum class EncounterInstanceSourceProgressAuraAgreement : std::uint8_t
+{
+    Unknown,
+    Matches,
+    Mismatch
+};
+
+inline bool IsValidEncounterInstanceSourceProgressAuraAgreement(
+    EncounterInstanceSourceProgressAuraAgreement agreement)
+{
+    return agreement == EncounterInstanceSourceProgressAuraAgreement::Unknown ||
+        agreement == EncounterInstanceSourceProgressAuraAgreement::Matches ||
+        agreement == EncounterInstanceSourceProgressAuraAgreement::Mismatch;
+}
+
 struct EncounterInstanceSourceProgressGroup
 {
     std::uint32_t progressGroupId = 0;
     std::uint32_t observedSourceCount = 0;
     std::uint32_t observedCompletedCount = 0;
+    std::uint32_t observedNotCompletedCount = 0;
     bool complete = false;
+    bool observerAuraKnown = false;
+    std::uint32_t observerAuraStackCount = 0;
+    EncounterInstanceSourceProgressAuraAgreement auraAgreement =
+        EncounterInstanceSourceProgressAuraAgreement::Unknown;
 
     bool IsValid() const
     {
-        return progressGroupId != 0 && observedSourceCount != 0 &&
-            observedCompletedCount <= observedSourceCount;
+        if (progressGroupId == 0 || observedSourceCount == 0 ||
+            observedCompletedCount > observedSourceCount ||
+            observedNotCompletedCount > observedSourceCount ||
+            observedCompletedCount + observedNotCompletedCount > observedSourceCount ||
+            !IsValidEncounterInstanceSourceProgressAuraAgreement(auraAgreement))
+            return false;
+        if (!observerAuraKnown && observerAuraStackCount != 0)
+            return false;
+        if (auraAgreement != EncounterInstanceSourceProgressAuraAgreement::Unknown &&
+            (!complete || !observerAuraKnown))
+            return false;
+        return true;
     }
 };
 
@@ -317,6 +354,22 @@ struct EncounterInstanceSourceSnapshot
             if (!sources[i].IsValid()) return false;
             for (std::size_t j = 0; j < i; ++j)
                 if (sources[j].sourceId == sources[i].sourceId) return false;
+        }
+        for (EncounterInstanceSourceObservation const& observer : sources)
+        {
+            if (observer.progressObserverGroupId == 0)
+                continue;
+            bool hasGroup = false;
+            std::size_t observerCount = 0;
+            for (EncounterInstanceSourceObservation const& candidate : sources)
+            {
+                if (candidate.progressGroupId == observer.progressObserverGroupId)
+                    hasGroup = true;
+                if (candidate.progressObserverGroupId == observer.progressObserverGroupId)
+                    ++observerCount;
+            }
+            if (!hasGroup || observerCount != 1)
+                return false;
         }
         return true;
     }

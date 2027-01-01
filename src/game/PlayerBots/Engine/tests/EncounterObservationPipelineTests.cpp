@@ -532,10 +532,11 @@ void TestInstanceSourceProgressGroupsAreMapScopedAndFailClosed()
     GroupRaidObservation const groupObservation = MakeGroupObservation(
         group, membership, {partition}, 1000);
     EncounterMapPartitionObservation input = MakeMapObservation(
-        group, membership, partition, 995, EncounterMapActivityState::Active, {});
+        group, membership, partition, 995, EncounterMapActivityState::Active,
+        { MakeCreature(1900, 14834, partition) });
     input.epoch.value = 1;
     input.instanceSources.sourceSetId = 309;
-    input.instanceSources.schemaVersion = 5;
+    input.instanceSources.schemaVersion = 6;
     input.instanceSources.completeness = EncounterInstanceSourceCompleteness::Complete;
     input.instanceSources.sources.push_back(
         {1, EncounterInstanceSourceState::Completed, 0, 0, 0, 1});
@@ -548,7 +549,13 @@ void TestInstanceSourceProgressGroupsAreMapScopedAndFailClosed()
     input.instanceSources.sources.push_back(
         {5, EncounterInstanceSourceState::Failed, 0, 0, 0, 1});
     input.instanceSources.sources.push_back(
-        {6, EncounterInstanceSourceState::NotStarted, 0, 0, 0, 0});
+        {6, EncounterInstanceSourceState::NotStarted, 14834, 0, 0, 0, 1, 24692});
+    EncounterAuraObservation powerAura;
+    powerAura.spellId = 24692;
+    powerAura.targetGuid = 1900;
+    powerAura.stackCount = 3;
+    powerAura.stackCountKnown = true;
+    input.subjects.front().auras.push_back(powerAura);
 
     EncounterMapPartitionCursor source;
     Check(ApplyEncounterMapPartitionObservation(source, input) ==
@@ -565,7 +572,12 @@ void TestInstanceSourceProgressGroupsAreMapScopedAndFailClosed()
           frame.instanceSourcePartitions.front().progressGroups.front().progressGroupId == 1 &&
           frame.instanceSourcePartitions.front().progressGroups.front().observedSourceCount == 5 &&
           frame.instanceSourcePartitions.front().progressGroups.front().observedCompletedCount == 2 &&
-          frame.instanceSourcePartitions.front().progressGroups.front().complete,
+          frame.instanceSourcePartitions.front().progressGroups.front().observedNotCompletedCount == 3 &&
+          frame.instanceSourcePartitions.front().progressGroups.front().complete &&
+          frame.instanceSourcePartitions.front().progressGroups.front().observerAuraKnown &&
+          frame.instanceSourcePartitions.front().progressGroups.front().observerAuraStackCount == 3 &&
+          frame.instanceSourcePartitions.front().progressGroups.front().auraAgreement ==
+              EncounterInstanceSourceProgressAuraAgreement::Matches,
           "complete known High Priest rows expose an exact five-member/two-completed progress fact");
     Check(ValidateEncounterObservationFrame(frame, group, membership, 1010, 100) ==
               EncounterObservationValidationResult::AcceptedComplete,
@@ -577,9 +589,29 @@ void TestInstanceSourceProgressGroupsAreMapScopedAndFailClosed()
               EncounterObservationValidationResult::InvalidInstanceSourceProgress,
           "detached validator rejects a forged progress count");
 
-    // A Partial provider roster reports only the observed lower-bound count.
+
     input.epoch.value = 2;
     input.sampledAtMs = 1005;
+    input.subjects.front().auras.front().stackCount = 4;
+    EncounterMapPartitionCursor mismatchSource;
+    Check(ApplyEncounterMapPartitionObservation(mismatchSource, input) ==
+              EncounterMapPartitionApplyResult::AcceptedComplete,
+          "Hakkar Power Aura mismatch sample is accepted");
+    EncounterObservationCursor mismatchCursor;
+    EncounterObservationFrame mismatchFrame;
+    Check(ReduceEncounterObservation(groupObservation, MakeSession(group),
+              {mismatchSource}, 1015, 100, 50, mismatchCursor, mismatchFrame) ==
+              EncounterObservationReductionResult::AcceptedComplete &&
+          mismatchFrame.instanceSourcePartitions.front().progressGroups.front().observerAuraStackCount == 4 &&
+          mismatchFrame.instanceSourcePartitions.front().progressGroups.front().auraAgreement ==
+              EncounterInstanceSourceProgressAuraAgreement::Mismatch &&
+          ValidateEncounterObservationFrame(mismatchFrame, group, membership, 1015, 100) ==
+              EncounterObservationValidationResult::AcceptedComplete,
+          "Aura mismatch is retained as a valid read-only diagnostic");
+
+    // A Partial provider roster reports only the observed lower-bound count.
+    input.epoch.value = 3;
+    input.sampledAtMs = 1020;
     input.instanceSources.completeness = EncounterInstanceSourceCompleteness::Partial;
     input.instanceSources.sources.resize(3);
     EncounterMapPartitionCursor partialSource;
@@ -598,8 +630,8 @@ void TestInstanceSourceProgressGroupsAreMapScopedAndFailClosed()
           "Partial source roster exposes observed count but never an exact total");
 
     // Even a Complete roster cannot be exact while any member state is Unknown.
-    input.epoch.value = 3;
-    input.sampledAtMs = 1010;
+    input.epoch.value = 4;
+    input.sampledAtMs = 1030;
     input.instanceSources = source.instanceSources;
     input.instanceSources.sources[2].state = EncounterInstanceSourceState::Unknown;
     EncounterMapPartitionCursor unknownStateSource;
@@ -613,8 +645,74 @@ void TestInstanceSourceProgressGroupsAreMapScopedAndFailClosed()
               EncounterObservationReductionResult::AcceptedComplete &&
           unknownStateFrame.instanceSourcePartitions.front().progressGroups.front().observedSourceCount == 5 &&
           unknownStateFrame.instanceSourcePartitions.front().progressGroups.front().observedCompletedCount == 2 &&
-          !unknownStateFrame.instanceSourcePartitions.front().progressGroups.front().complete,
+          unknownStateFrame.instanceSourcePartitions.front().progressGroups.front().observedNotCompletedCount == 2 &&
+          !unknownStateFrame.instanceSourcePartitions.front().progressGroups.front().complete &&
+          unknownStateFrame.instanceSourcePartitions.front().progressGroups.front().observerAuraKnown &&
+          unknownStateFrame.instanceSourcePartitions.front().progressGroups.front().auraAgreement ==
+              EncounterInstanceSourceProgressAuraAgreement::Unknown,
           "Unknown member state prevents an exact progress claim");
+
+    input.epoch.value = 5;
+    input.sampledAtMs = 1040;
+    input.instanceSources = source.instanceSources;
+    input.subjects.clear();
+    EncounterMapPartitionCursor missingObserverSource;
+    Check(ApplyEncounterMapPartitionObservation(missingObserverSource, input) ==
+              EncounterMapPartitionApplyResult::AcceptedComplete,
+          "missing Hakkar subject does not invalidate a valid source roster");
+    EncounterObservationCursor missingObserverCursor;
+    EncounterObservationFrame missingObserverFrame;
+    Check(ReduceEncounterObservation(groupObservation, MakeSession(group),
+              {missingObserverSource}, 1050, 100, 50,
+              missingObserverCursor, missingObserverFrame) ==
+              EncounterObservationReductionResult::AcceptedComplete &&
+          !missingObserverFrame.instanceSourcePartitions.front().progressGroups.front().observerAuraKnown &&
+          missingObserverFrame.instanceSourcePartitions.front().progressGroups.front().auraAgreement ==
+              EncounterInstanceSourceProgressAuraAgreement::Unknown,
+          "missing Hakkar subject leaves observer agreement Unknown");
+
+    input.epoch.value = 6;
+    input.sampledAtMs = 1060;
+    input.subjects.push_back(MakeCreature(1900, 14834, partition));
+    input.subjects.front().validFields &= ~EncounterSubjectHasAuras;
+    EncounterMapPartitionCursor incompleteAuraSource;
+    Check(ApplyEncounterMapPartitionObservation(incompleteAuraSource, input) ==
+              EncounterMapPartitionApplyResult::AcceptedComplete,
+          "incomplete Hakkar Aura list remains a structurally valid subject");
+    EncounterObservationCursor incompleteAuraCursor;
+    EncounterObservationFrame incompleteAuraFrame;
+    Check(ReduceEncounterObservation(groupObservation, MakeSession(group),
+              {incompleteAuraSource}, 1070, 100, 50,
+              incompleteAuraCursor, incompleteAuraFrame) ==
+              EncounterObservationReductionResult::AcceptedComplete &&
+          !incompleteAuraFrame.instanceSourcePartitions.front().progressGroups.front().observerAuraKnown &&
+          incompleteAuraFrame.instanceSourcePartitions.front().progressGroups.front().auraAgreement ==
+              EncounterInstanceSourceProgressAuraAgreement::Unknown,
+          "incomplete Hakkar Aura list cannot infer zero stacks");
+
+    input.epoch.value = 7;
+    input.sampledAtMs = 1080;
+    input.subjects.front() = MakeCreature(1900, 14834, partition);
+    for (std::size_t i = 0; i < 5; ++i)
+        input.instanceSources.sources[i].state = EncounterInstanceSourceState::Completed;
+    EncounterMapPartitionCursor zeroStackSource;
+    Check(ApplyEncounterMapPartitionObservation(zeroStackSource, input) ==
+              EncounterMapPartitionApplyResult::AcceptedComplete,
+          "Hakkar with no Power Aura and all five priests completed is accepted");
+    EncounterObservationCursor zeroStackCursor;
+    EncounterObservationFrame zeroStackFrame;
+    Check(ReduceEncounterObservation(groupObservation, MakeSession(group),
+              {zeroStackSource}, 1090, 100, 50, zeroStackCursor, zeroStackFrame) ==
+              EncounterObservationReductionResult::AcceptedComplete &&
+          zeroStackFrame.instanceSourcePartitions.front().progressGroups.front().complete &&
+          zeroStackFrame.instanceSourcePartitions.front().progressGroups.front().observerAuraKnown &&
+          zeroStackFrame.instanceSourcePartitions.front().progressGroups.front().observerAuraStackCount == 0 &&
+          zeroStackFrame.instanceSourcePartitions.front().progressGroups.front().auraAgreement ==
+              EncounterInstanceSourceProgressAuraAgreement::Matches &&
+          ValidateEncounterObservationFrame(zeroStackFrame, group, membership, 1090, 100) ==
+              EncounterObservationValidationResult::AcceptedComplete,
+          "complete Aura list without the spell represents zero Power stacks and agrees at zero");
+
 }
 
 void TestJeklikBatFormIsPositivePhaseOneEvidence()

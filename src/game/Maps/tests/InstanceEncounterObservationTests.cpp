@@ -58,6 +58,37 @@ void TestCompleteAndPartialSourceSets()
 
     snapshot.sources[0].state = InstanceEncounterSourceState::Unknown;
     Check(snapshot.IsValid(), "unknown row state does not erase source identity");
+
+    InstanceEncounterSourceSnapshot observerSnapshot;
+    observerSnapshot.sourceSetId = 309;
+    observerSnapshot.schemaVersion = 6;
+    observerSnapshot.completeness = InstanceEncounterSourceCompleteness::Complete;
+    InstanceEncounterSourceObservation member;
+    member.sourceId = 10;
+    member.state = InstanceEncounterSourceState::Completed;
+    member.progressGroupId = 7;
+    observerSnapshot.sources.push_back(member);
+    InstanceEncounterSourceObservation observer;
+    observer.sourceId = 11;
+    observer.subjectEntry = 14834;
+    observer.progressObserverGroupId = 7;
+    observer.progressObserverAuraSpellId = 24692;
+    observerSnapshot.sources.push_back(observer);
+    Check(observerSnapshot.IsValid(),
+          "progress observer references an existing group and audited subject/Aura");
+    observerSnapshot.sources.back().progressObserverGroupId = 8;
+    Check(!observerSnapshot.IsValid(),
+          "progress observer cannot reference an undeclared group");
+    observerSnapshot.sources.back().progressObserverGroupId = 7;
+    observerSnapshot.sources.back().progressObserverAuraSpellId = 0;
+    Check(!observerSnapshot.IsValid(),
+          "progress observer cannot omit its Aura identity");
+    observerSnapshot.sources.back().progressObserverAuraSpellId = 24692;
+    InstanceEncounterSourceObservation duplicateObserver = observerSnapshot.sources.back();
+    duplicateObserver.sourceId = 12;
+    observerSnapshot.sources.push_back(duplicateObserver);
+    Check(!observerSnapshot.IsValid(),
+          "a progress group cannot declare multiple competing Aura observers");
 }
 
 void TestInvalidSnapshotShapesAreRejected()

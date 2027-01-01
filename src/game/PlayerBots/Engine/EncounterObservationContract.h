@@ -374,6 +374,8 @@ inline EncounterObservationValidationResult ValidateEncounterObservationFrame(
             ++progress.observedSourceCount;
             if (sourceRow.state == EncounterInstanceSourceState::Completed)
                 ++progress.observedCompletedCount;
+            else if (sourceRow.state != EncounterInstanceSourceState::Unknown)
+                ++progress.observedNotCompletedCount;
             if (sourceRow.state == EncounterInstanceSourceState::Unknown)
                 expectedProgressStatesKnown[progressIndex] = false;
         }
@@ -382,6 +384,76 @@ inline EncounterObservationValidationResult ValidateEncounterObservationFrame(
                 sourcePartition.snapshot.completeness ==
                     EncounterInstanceSourceCompleteness::Complete &&
                 expectedProgressStatesKnown[i];
+
+        for (EncounterInstanceSourceObservation const& observer :
+             sourcePartition.snapshot.sources)
+        {
+            if (observer.progressObserverGroupId == 0)
+                continue;
+            EncounterInstanceSourceProgressGroup* progress = nullptr;
+            for (EncounterInstanceSourceProgressGroup& candidate :
+                 expectedProgressGroups)
+                if (candidate.progressGroupId == observer.progressObserverGroupId)
+                {
+                    progress = &candidate;
+                    break;
+                }
+            if (!progress)
+                return EncounterObservationValidationResult::InvalidInstanceSourceProgress;
+
+            EncounterInstanceSourceSubjectBinding const* observerBinding = nullptr;
+            for (EncounterInstanceSourceSubjectBinding const& candidate :
+                 sourcePartition.subjectBindings)
+                if (candidate.sourceId == observer.sourceId)
+                {
+                    observerBinding = &candidate;
+                    break;
+                }
+            if (!observerBinding ||
+                observerBinding->state != EncounterInstanceSourceSubjectBindingState::Unique)
+                continue;
+
+            EncounterSubjectObservation const* observerSubject = nullptr;
+            for (EncounterSubjectObservation const& subject : frame.subjects)
+                if (SameEncounterPartitionIdentity(
+                        subject.sourcePartition, sourcePartition.partition) &&
+                    subject.guid == observerBinding->subjectGuid &&
+                    subject.kind == EncounterSubjectKind::Creature)
+                {
+                    observerSubject = &subject;
+                    break;
+                }
+            if (!observerSubject ||
+                !(observerSubject->validFields & EncounterSubjectHasAuras))
+                continue;
+
+            std::size_t auraCount = 0;
+            EncounterAuraObservation const* observerAura = nullptr;
+            for (EncounterAuraObservation const& aura : observerSubject->auras)
+                if (aura.spellId == observer.progressObserverAuraSpellId)
+                {
+                    ++auraCount;
+                    observerAura = &aura;
+                }
+            if (auraCount == 0)
+            {
+                progress->observerAuraKnown = true;
+                progress->observerAuraStackCount = 0;
+            }
+            else if (auraCount == 1 && observerAura &&
+                     observerAura->stackCountKnown)
+            {
+                progress->observerAuraKnown = true;
+                progress->observerAuraStackCount = observerAura->stackCount;
+            }
+
+            if (progress->complete && progress->observerAuraKnown)
+                progress->auraAgreement =
+                    progress->observerAuraStackCount ==
+                        progress->observedNotCompletedCount
+                    ? EncounterInstanceSourceProgressAuraAgreement::Matches
+                    : EncounterInstanceSourceProgressAuraAgreement::Mismatch;
+        }
 
         if (expectedProgressGroups.size() != sourcePartition.progressGroups.size())
             return EncounterObservationValidationResult::InvalidInstanceSourceProgress;
@@ -395,7 +467,11 @@ inline EncounterObservationValidationResult ValidateEncounterObservationFrame(
                 actual.progressGroupId != expected.progressGroupId ||
                 actual.observedSourceCount != expected.observedSourceCount ||
                 actual.observedCompletedCount != expected.observedCompletedCount ||
-                actual.complete != expected.complete)
+                actual.observedNotCompletedCount != expected.observedNotCompletedCount ||
+                actual.complete != expected.complete ||
+                actual.observerAuraKnown != expected.observerAuraKnown ||
+                actual.observerAuraStackCount != expected.observerAuraStackCount ||
+                actual.auraAgreement != expected.auraAgreement)
                 return EncounterObservationValidationResult::InvalidInstanceSourceProgress;
         }
     }

@@ -58,14 +58,21 @@ struct InstanceEncounterSourceObservation
     // Optional provider-defined set whose completed members form a progress fact.
     // Zero means this source is not a member of a progress group.
     std::uint32_t progressGroupId = 0;
+    std::uint32_t progressObserverGroupId = 0;
+    std::uint32_t progressObserverAuraSpellId = 0;
 
     bool IsValid() const
     {
         bool const hasPhaseEvidence = phaseEvidenceAuraSpellId != 0 ||
             positivePhaseId != 0;
+        bool const hasProgressObserver = progressObserverGroupId != 0 ||
+            progressObserverAuraSpellId != 0;
         return sourceId != 0 && IsValidInstanceEncounterSourceState(state) &&
             (!hasPhaseEvidence || (subjectEntry != 0 &&
-                phaseEvidenceAuraSpellId != 0 && positivePhaseId != 0));
+                phaseEvidenceAuraSpellId != 0 && positivePhaseId != 0)) &&
+            (!hasProgressObserver || (subjectEntry != 0 &&
+                progressObserverGroupId != 0 &&
+                progressObserverAuraSpellId != 0));
     }
 };
 
@@ -98,6 +105,22 @@ struct InstanceEncounterSourceSnapshot
             for (std::size_t j = 0; j < i; ++j)
                 if (sources[j].sourceId == sources[i].sourceId)
                     return false;
+        }
+        for (InstanceEncounterSourceObservation const& observer : sources)
+        {
+            if (observer.progressObserverGroupId == 0)
+                continue;
+            bool hasGroup = false;
+            std::size_t observerCount = 0;
+            for (InstanceEncounterSourceObservation const& candidate : sources)
+            {
+                if (candidate.progressGroupId == observer.progressObserverGroupId)
+                    hasGroup = true;
+                if (candidate.progressObserverGroupId == observer.progressObserverGroupId)
+                    ++observerCount;
+            }
+            if (!hasGroup || observerCount != 1)
+                return false;
         }
         return true;
     }

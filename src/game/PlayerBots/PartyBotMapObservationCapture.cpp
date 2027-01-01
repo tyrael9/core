@@ -5,6 +5,7 @@
 #include "CoreHealObservationCapture.h"
 #include "Maps/Map.h"
 #include "Objects/Player.h"
+#include "Objects/Creature.h"
 #include "Group/Group.h"
 #include "World.h"
 #include "ObjectAccessor.h"
@@ -12,8 +13,10 @@
 #include "CombatBotBaseAI.h"
 #include "PartyBotAI.h"
 #include "Spell.h"
+#include "Spells/SpellAuras.h"
 #include "CoreHealObservation.h"
 #include "Engine/GroupRaidObservationStore.h"
+#include "Engine/EncounterObservationStore.h"
 #include <algorithm>
 #include <cmath>
 #include <map>
@@ -21,6 +24,154 @@
 
 namespace PartyBotHost
 {
+namespace
+{
+void CaptureEncounterCreature(
+    Creature* creature,
+    Map* map,
+    PartyBotEngine::GroupRaid::MapPartitionIdentity const& partition,
+    std::map<PartyBotEngine::Guid,
+        PartyBotEngine::GroupRaid::EncounterSubjectObservation>& subjects,
+    bool& sourceComplete)
+{
+    using namespace PartyBotEngine::GroupRaid;
+    if (!creature || !map)
+        return;
+    if (!creature->IsInWorld() || creature->GetMap() != map ||
+        map->GetLifetimeGeneration() != partition.lifetimeGeneration)
+    {
+        sourceComplete = false;
+        return;
+    }
+
+    Guid const guid = creature->GetObjectGuid().GetRawValue();
+    if (!guid)
+    {
+        sourceComplete = false;
+        return;
+    }
+    if (subjects.find(guid) != subjects.end())
+        return;
+
+    EncounterSubjectObservation subject;
+    subject.guid = guid;
+    subject.entry = creature->GetEntry();
+    subject.kind = EncounterSubjectKind::Creature;
+    subject.sourcePartition = partition;
+    if (!subject.entry)
+    {
+        sourceComplete = false;
+        return;
+    }
+
+    subject.alive = creature->IsAlive()
+        ? EncounterFactState::True : EncounterFactState::False;
+
+    std::uint32_t const maxHealth = creature->GetMaxHealth();
+    std::uint32_t const health = creature->GetHealth();
+    if (maxHealth && health <= maxHealth)
+    {
+        subject.health = health;
+        subject.maxHealth = maxHealth;
+        subject.validFields |= EncounterSubjectHasHealth;
+    }
+    else
+        sourceComplete = false;
+
+    Unit* const victim = creature->GetVictim();
+    subject.victim.state = victim
+        ? EncounterGuidFactState::Present : EncounterGuidFactState::None;
+    if (victim)
+        subject.victim.value = victim->GetObjectGuid().GetRawValue();
+    subject.validFields |= EncounterSubjectHasVictim;
+
+    float const x = creature->GetPositionX();
+    float const y = creature->GetPositionY();
+    float const z = creature->GetPositionZ();
+    float const orientation = creature->GetOrientation();
+    if (std::isfinite(x) && std::isfinite(y) && std::isfinite(z) &&
+        std::isfinite(orientation))
+    {
+        subject.position.x = x;
+        subject.position.y = y;
+        subject.position.z = z;
+        subject.position.orientation = orientation;
+        subject.validFields |= EncounterSubjectHasPosition;
+    }
+    else
+        sourceComplete = false;
+
+    Spell* currentSpell = creature->GetCurrentSpell(CURRENT_GENERIC_SPELL);
+    bool channeling = false;
+    if (!currentSpell)
+    {
+        currentSpell = creature->GetCurrentSpell(CURRENT_CHANNELED_SPELL);
+        channeling = currentSpell != nullptr;
+    }
+    if (!currentSpell)
+        currentSpell = creature->GetCurrentSpell(CURRENT_AUTOREPEAT_SPELL);
+
+    if (currentSpell && currentSpell->m_spellInfo)
+    {
+        subject.hasCast = EncounterFactState::True;
+        subject.cast.spellId = currentSpell->m_spellInfo->Id;
+        subject.cast.targetGuid =
+            currentSpell->m_targets.getUnitTargetGuid().GetRawValue();
+        subject.cast.durationMs = currentSpell->GetCastedTime();
+        subject.cast.channeling = channeling;
+    }
+    else if (currentSpell)
+        sourceComplete = false;
+    else
+        subject.hasCast = EncounterFactState::False;
+    subject.validFields |= EncounterSubjectHasCast;
+
+    Unit::SpellAuraHolderMap const& holders =
+        creature->GetSpellAuraHolderMap();
+    subject.auras.reserve(std::min(
+        holders.size(), MaxEncounterObservationAurasPerSubject));
+    for (Unit::SpellAuraHolderMap::const_iterator itr = holders.begin();
+         itr != holders.end(); ++itr)
+    {
+        SpellAuraHolder* const holder = itr->second;
+        if (!holder || holder->IsDeleted())
+        {
+            sourceComplete = false;
+            continue;
+        }
+        if (subject.auras.size() >= MaxEncounterObservationAurasPerSubject)
+        {
+            sourceComplete = false;
+            break;
+        }
+
+        EncounterAuraObservation aura;
+        aura.spellId = holder->GetId();
+        aura.casterGuid = holder->GetCasterGuid().GetRawValue();
+        aura.targetGuid = guid;
+
+        std::uint32_t const stackCount = holder->GetStackAmount();
+        if (stackCount && stackCount <= 0xffu)
+        {
+            aura.stackCount = static_cast<std::uint8_t>(stackCount);
+            aura.stackCountKnown = true;
+        }
+        else if (stackCount > 0xffu)
+            sourceComplete = false;
+
+        std::int32_t const remainingMs = holder->GetAuraDuration();
+        if (remainingMs >= 0)
+        {
+            aura.remainingMs = static_cast<std::uint32_t>(remainingMs);
+            aura.remainingTimeKnown = true;
+        }
+        subject.auras.push_back(aura);
+    }
+    subject.validFields |= EncounterSubjectHasAuras;
+
+    subjects.emplace(guid, std::move(subject));
+}
+}
 MapMemberPartitionFrame CapturePartyBotMapMemberPartitionFrame(
     MapUpdateFinishedObservation const& observation)
 {
@@ -37,6 +188,11 @@ MapMemberPartitionFrame CapturePartyBotMapMemberPartitionFrame(
         return captured;
 
     std::map<std::uint32_t, MapMemberPartitionObservation> observationsByGroup;
+    std::map<std::uint32_t, EncounterMapPartitionObservation>
+        encounterObservationsByGroup;
+    std::map<std::uint32_t,
+        std::map<PartyBotEngine::Guid, EncounterSubjectObservation>>
+        encounterSubjectsByGroup;
 
     // MapRuntimeObserver carries only actor identities. Resolve each Player
     // inside the Host on the owning Map thread and fence it to this exact
@@ -68,6 +224,8 @@ MapMemberPartitionFrame CapturePartyBotMapMemberPartitionFrame(
             continue;
 
         MapMemberPartitionObservation& local = observationsByGroup[group->GetId()];
+        EncounterMapPartitionObservation& encounterLocal =
+            encounterObservationsByGroup[group->GetId()];
         if (!local.group.IsValid())
         {
             local.group = identity;
@@ -75,12 +233,23 @@ MapMemberPartitionFrame CapturePartyBotMapMemberPartitionFrame(
             local.partition = captured.partition;
             local.sampledAtMs = captured.sampledAtMs;
             local.completeness = ObservationCompleteness::Complete;
+
+            encounterLocal.group = identity;
+            encounterLocal.membership = roster.membership;
+            encounterLocal.partition = captured.partition;
+            encounterLocal.sampledAtMs = captured.sampledAtMs;
+            encounterLocal.completeness = ObservationCompleteness::Complete;
+            encounterLocal.activity = EncounterMapActivityState::Inactive;
         }
         else if (local.group != identity || local.membership != roster.membership)
         {
             // Never merge rows from different Group lifetimes or roster frames.
             local.completeness = ObservationCompleteness::Unknown;
             local.members.clear();
+            encounterLocal.completeness = ObservationCompleteness::Unknown;
+            encounterLocal.activity = EncounterMapActivityState::Unknown;
+            encounterLocal.subjects.clear();
+            encounterSubjectsByGroup[group->GetId()].clear();
             continue;
         }
 
@@ -92,6 +261,7 @@ MapMemberPartitionFrame CapturePartyBotMapMemberPartitionFrame(
         if (rosterMember == roster.members.end() || rosterMember->guid != memberGuid)
         {
             local.completeness = ObservationCompleteness::Partial;
+            encounterLocal.completeness = ObservationCompleteness::Partial;
             continue;
         }
 
@@ -183,6 +353,7 @@ MapMemberPartitionFrame CapturePartyBotMapMemberPartitionFrame(
             if (!currentSpell->m_spellInfo)
             {
                 local.completeness = ObservationCompleteness::Partial;
+                encounterLocal.completeness = ObservationCompleteness::Partial;
                 continue;
             }
             member.currentSpellId = currentSpell->m_spellInfo->Id;
@@ -236,14 +407,68 @@ MapMemberPartitionFrame CapturePartyBotMapMemberPartitionFrame(
         if (!member.IsValid())
         {
             local.completeness = ObservationCompleteness::Partial;
+            encounterLocal.completeness = ObservationCompleteness::Partial;
             continue;
         }
+
+        // Gather only the creature subjects connected to current Group member
+        // combat references. This avoids a Map-wide Creature/GameObject scan.
+        if (member.inCombat)
+            encounterLocal.activity = EncounterMapActivityState::Active;
+        bool encounterSourceComplete = true;
+        std::map<PartyBotEngine::Guid, EncounterSubjectObservation>&
+            encounterSubjects = encounterSubjectsByGroup[group->GetId()];
+
+        if (Unit* const currentVictim = player->GetVictim())
+            CaptureEncounterCreature(
+                currentVictim->ToCreature(), map, captured.partition,
+                encounterSubjects, encounterSourceComplete);
+
+        Unit::AttackerSet const& attackers = player->GetAttackers();
+        for (Unit* attacker : attackers)
+        {
+            if (!attacker || !attacker->IsInWorld() ||
+                attacker->GetMap() != map)
+            {
+                encounterSourceComplete = false;
+                continue;
+            }
+            CaptureEncounterCreature(
+                attacker->ToCreature(), map, captured.partition,
+                encounterSubjects, encounterSourceComplete);
+        }
+
+        if (!encounterSourceComplete)
+            encounterLocal.completeness = ObservationCompleteness::Partial;
+
         local.members.push_back(std::move(member));
     }
 
     captured.observations.reserve(observationsByGroup.size());
     for (auto& entry : observationsByGroup)
         captured.observations.push_back(std::move(entry.second));
+
+    captured.encounterObservations.reserve(encounterObservationsByGroup.size());
+    for (auto& entry : encounterObservationsByGroup)
+    {
+        EncounterMapPartitionObservation& encounter = entry.second;
+        auto const memberFrame = observationsByGroup.find(entry.first);
+        if (memberFrame == observationsByGroup.end() ||
+            memberFrame->second.completeness != ObservationCompleteness::Complete)
+        {
+            if (encounter.completeness == ObservationCompleteness::Complete)
+                encounter.completeness = ObservationCompleteness::Partial;
+        }
+
+        auto const subjects = encounterSubjectsByGroup.find(entry.first);
+        if (subjects != encounterSubjectsByGroup.end())
+        {
+            encounter.subjects.reserve(subjects->second.size());
+            for (auto const& subject : subjects->second)
+                encounter.subjects.push_back(subject.second);
+        }
+        captured.encounterObservations.push_back(std::move(encounter));
+    }
 
     return captured;
 

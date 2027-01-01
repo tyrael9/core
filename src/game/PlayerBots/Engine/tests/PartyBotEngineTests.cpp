@@ -1064,6 +1064,72 @@ void TestHardActionConstraintsScopeMovementAndThreatAndRevalidateDispatch()
     }
 }
 
+// A queued auto-attack is not grandfathered by the snapshot that enqueued it.
+// On the next owning decision frame the exact current hard constraint must
+// veto Mandokir/unknown targets while preserving attacks on unrelated adds.
+void TestPendingAutoAttackConstraintRevalidatesAgainstCurrentSnapshot()
+{
+    auto exercise = [](Guid targetGuid, bool shouldExecute)
+    {
+        Fixture fixture;
+        StartHardConstraintTestEncounter(fixture);
+        DecisionContext initialContext(
+            fixture.snapshot, fixture.bot, fixture.coordinator, 1000u);
+        PartyBotEngine::PartyBotEngine engine;
+        auto action = std::make_shared<TestAction>("pending_watch_auto_attack");
+        action->pendingLifetimeMs = 2000u;
+        assert(engine.RegisterAction(action));
+
+        ActionCandidate candidate = Candidate(
+            "pending_watch_auto_attack", 20.0f, ActionChannel::Targeting);
+        candidate.capabilities = ActionCapabilityAutoAttack;
+        candidate.targetGuid = targetGuid;
+        assert(engine.QueuePendingAction(initialContext, candidate) ==
+               PendingActionEnqueueResult::Queued);
+        assert(action->executeCount == 0u);
+
+        // Same Group/Map/Instance/owner/encounter, but a fresh snapshot epoch
+        // now carries the Provider's current actor-scoped boss constraint.
+        ++fixture.snapshot.epoch;
+        HardActionConstraintSet& set = fixture.snapshot.hardActionConstraints;
+        set.coverage = HardActionConstraintCoverage::Complete;
+        set.snapshotEpoch = fixture.snapshot.epoch;
+        HardActionConstraint constraint;
+        constraint.actorGuid = fixture.bot.guid;
+        constraint.referenceGuid = 9000u;
+        constraint.encounterId = fixture.coordinator.GetEncounterId();
+        constraint.observedAtMs = 1100u;
+        constraint.lifetimeMs = 5000u;
+        constraint.kind = HardActionConstraintKind::NoAutoAttackAgainst;
+        assert(constraint.IsValid());
+        set.constraints.push_back(constraint);
+        assert(set.IsValidForSnapshot(fixture.snapshot.epoch));
+
+        DecisionContext currentContext(
+            fixture.snapshot, fixture.bot, fixture.coordinator, 1100u);
+        PendingActionDispatchSummary const dispatch =
+            engine.ExecutePendingActions(currentContext);
+        assert(dispatch.dequeued == 1u);
+        assert(engine.GetPendingActionCount() == 0u);
+        if (shouldExecute)
+        {
+            assert(dispatch.rejected == 0u);
+            assert(dispatch.selected == 1u && dispatch.executed == 1u);
+            assert(action->executeCount == 1u);
+        }
+        else
+        {
+            assert(dispatch.rejected == 1u);
+            assert(dispatch.selected == 0u && dispatch.executed == 0u);
+            assert(action->executeCount == 0u);
+        }
+    };
+
+    exercise(9000u, false); // Mandokir itself
+    exercise(9001u, true);  // an unrelated add remains attackable
+    exercise(0u, false);    // an unresolved target fails closed
+}
+
 bool PublishDirectHealAssignmentFixture(
     Fixture& fixture, Guid targetGuid, std::uint32_t spellId,
     std::uint32_t groupId, std::uint64_t groupGeneration,
@@ -19268,6 +19334,7 @@ void TestGroupRaidObservationStoreFacadeOwnsRegistryOperations()
 int main() {
     TestMandokirWatchBuildsScopedConstraintsAndTracksFearReanchor();
     TestHardActionConstraintsScopeMovementAndThreatAndRevalidateDispatch();
+    TestPendingAutoAttackConstraintRevalidatesAgainstCurrentSnapshot();
     TestMapMemberPartitionCursorFencesIdentityMembershipAndFreshness();
     TestMapMemberPartitionRejectsMalformedDuplicateAndStaleBindings();
     TestMapMemberPartitionRegistryFencesStaleFramesAndRetiredMapWriters();

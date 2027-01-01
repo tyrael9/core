@@ -282,8 +282,8 @@ void TestMissingStaleAndIncompletePartitionsFailClosed()
         1010, 100, 50, cursor, frame);
     Check(result == EncounterObservationReductionResult::AcceptedPartial &&
           (frame.issues & EncounterObservationIssueMask(
-              EncounterObservationIssue::StalePartition)) != 0,
-          "Partial Map frame cannot contribute subjects or certify absence");
+              EncounterObservationIssue::IncompletePartition)) != 0,
+          "fresh Partial Map frame is incomplete, not stale, and cannot certify absence");
 }
 
 void TestDuplicateSubjectsAndSampleSkew()

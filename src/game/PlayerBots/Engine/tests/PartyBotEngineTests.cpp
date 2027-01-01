@@ -86,6 +86,7 @@
 #include "StopFollowingUnsafeTrigger.h"
 #include "ThreatBudget.h"
 #include "ThreatBudgetPolicy.h"
+#include "HardActionConstraints.h"
 #include "ThreatReservationTerminalListener.h"
 #include "HealReservationTerminalListener.h"
 #include "ControlReservationTerminalListener.h"
@@ -578,6 +579,249 @@ struct Fixture {
 ActionCandidate Candidate(std::string name, float priority, ActionChannel channel) {
     ActionCandidate c; c.actionName = std::move(name); c.targetGuid = 22;
     c.basePriority = priority; c.channel = channel; return c;
+}
+
+void StartHardConstraintTestEncounter(Fixture& fixture)
+{
+    fixture.snapshot.groupId = 91;
+    fixture.snapshot.mapId = 33;
+    fixture.snapshot.instanceId = 101;
+    PartyMemberSnapshot inCombatBot = fixture.bot;
+    inCombatBot.inCombat = true;
+    fixture.snapshot.members.push_back(inCombatBot);
+    EncounterTransition const started =
+        fixture.coordinator.ObserveEncounter(fixture.snapshot, 1000, 30000);
+    assert(started.kind == EncounterTransitionKind::Started);
+}
+
+HardActionConstraint MakeStayWithinConstraint(
+    Guid actorGuid, std::uint64_t encounterId,
+    std::uint32_t nowMs, float anchorX, float anchorY, float radiusYards)
+{
+    HardActionConstraint constraint;
+    constraint.actorGuid = actorGuid;
+    constraint.encounterId = encounterId;
+    constraint.observedAtMs = nowMs;
+    constraint.lifetimeMs = 5000u;
+    constraint.kind = HardActionConstraintKind::StayWithinRadius2D;
+    constraint.anchorX = anchorX;
+    constraint.anchorY = anchorY;
+    constraint.radiusYards = radiusYards;
+    return constraint;
+}
+
+HardActionConstraint MakeNoThreatConstraint(
+    Guid actorGuid, std::uint64_t encounterId,
+    std::uint32_t nowMs, Guid hostileGuid)
+{
+    HardActionConstraint constraint;
+    constraint.actorGuid = actorGuid;
+    constraint.referenceGuid = hostileGuid;
+    constraint.encounterId = encounterId;
+    constraint.observedAtMs = nowMs;
+    constraint.lifetimeMs = 5000u;
+    constraint.kind = HardActionConstraintKind::NoThreatIncreaseAgainst;
+    return constraint;
+}
+
+void TestHardActionConstraintsScopeMovementAndThreatAndRevalidateDispatch()
+{
+    // Movement is constrained by an exact actor/encounter/time row. Missing
+    // destinations are unknown, not silently treated as stationary.
+    {
+        Fixture f;
+        StartHardConstraintTestEncounter(f);
+        DecisionContext context(f.snapshot, f.bot, f.coordinator, 1000);
+        assert(context.encounter.encounterId != 0);
+        f.snapshot.hardActionConstraints.coverage =
+            HardActionConstraintCoverage::Complete;
+        f.snapshot.hardActionConstraints.snapshotEpoch = f.snapshot.epoch;
+        f.snapshot.hardActionConstraints.constraints.push_back(
+            MakeStayWithinConstraint(f.bot.guid, context.encounter.encounterId,
+                                     context.nowMs, 0.0f, 0.0f, 2.0f));
+
+        PartyBotEngine::PartyBotEngine engine;
+        auto allowed = std::make_shared<TestAction>("move_allowed");
+        auto outside = std::make_shared<TestAction>("move_outside");
+        auto unknownDestination = std::make_shared<TestAction>("move_unknown_destination");
+        assert(engine.RegisterAction(allowed) && engine.RegisterAction(outside) &&
+               engine.RegisterAction(unknownDestination));
+
+        auto trigger = std::make_shared<TestTrigger>("hard_constraint_movement_trigger");
+        ActionCandidate insideCandidate = Candidate(
+            "move_allowed", 40.0f, ActionChannel::Movement);
+        insideCandidate.hasDestination = true;
+        insideCandidate.destinationX = 1.5f;
+        insideCandidate.destinationY = 0.0f;
+        trigger->generated.push_back(insideCandidate);
+
+        ActionCandidate outsideCandidate = Candidate(
+            "move_outside", 50.0f, ActionChannel::Movement);
+        outsideCandidate.hasDestination = true;
+        outsideCandidate.destinationX = 2.5f;
+        outsideCandidate.destinationY = 0.0f;
+        trigger->generated.push_back(outsideCandidate);
+        trigger->generated.push_back(Candidate(
+            "move_unknown_destination", 30.0f, ActionChannel::Movement));
+
+        auto strategy = std::make_shared<Strategy>("hard_constraint_movement_strategy");
+        strategy->AddTrigger(trigger);
+        engine.AddStrategy(strategy);
+
+        DecisionReport report = engine.Evaluate(context);
+        assert(report.selectedIndices.size() == 1);
+        assert(report.candidates.size() == 3);
+        assert(report.candidates[0].status == CandidateStatus::Selected);
+        assert(report.candidates[1].status == CandidateStatus::RejectedHardConstraint);
+        assert(report.candidates[2].status == CandidateStatus::RejectedHardConstraint);
+        assert(report.candidates[1].reason ==
+               "hard_constraint_movement_outside_allowed_radius");
+        assert(report.candidates[2].reason ==
+               "hard_constraint_movement_destination_unknown");
+        assert(SummarizeDecisionReport(report).hardConstraintVetoCount == 2u);
+        engine.ExecuteSelected(context, report);
+        assert(allowed->executeCount == 1u);
+        assert(outside->executeCount == 0u && unknownDestination->executeCount == 0u);
+    }
+
+    // Threat suppression is scoped to the watched actor's increase against
+    // one exact hostile. Other-hostile threat remains eligible; Unknown is vetoed.
+    {
+        Fixture f;
+        StartHardConstraintTestEncounter(f);
+        DecisionContext context(f.snapshot, f.bot, f.coordinator, 1000);
+        Guid const mandokirGuid = 11382;
+        f.snapshot.hardActionConstraints.coverage =
+            HardActionConstraintCoverage::Complete;
+        f.snapshot.hardActionConstraints.snapshotEpoch = f.snapshot.epoch;
+        f.snapshot.hardActionConstraints.constraints.push_back(
+            MakeNoThreatConstraint(f.bot.guid, context.encounter.encounterId,
+                                   context.nowMs, mandokirGuid));
+
+        PartyBotEngine::PartyBotEngine engine;
+        auto bossThreat = std::make_shared<TestAction>("threat_mandokir");
+        bossThreat->useThreatImpact = true;
+        bossThreat->threatImpact.completeness = ThreatImpactCompleteness::Complete;
+        bossThreat->threatImpact.reservationDurationMs = 1000u;
+        bossThreat->threatImpact.impacts.push_back({
+            f.bot.guid, mandokirGuid, 5.0f,
+            ThreatImpactSource::DirectDamage, ThreatImpactBound::UpperBound});
+        auto otherThreat = std::make_shared<TestAction>("threat_other");
+        otherThreat->useThreatImpact = true;
+        otherThreat->threatImpact.completeness = ThreatImpactCompleteness::Complete;
+        otherThreat->threatImpact.reservationDurationMs = 1000u;
+        otherThreat->threatImpact.impacts.push_back({
+            f.bot.guid, 11383, 5.0f,
+            ThreatImpactSource::DirectDamage, ThreatImpactBound::UpperBound});
+        auto unknownThreat = std::make_shared<TestAction>("threat_unknown");
+        unknownThreat->returnDefaultUnknown = true;
+        assert(engine.RegisterAction(bossThreat) && engine.RegisterAction(otherThreat) &&
+               engine.RegisterAction(unknownThreat));
+
+        auto trigger = std::make_shared<TestTrigger>("hard_constraint_threat_trigger");
+        trigger->generated.push_back(Candidate(
+            "threat_mandokir", 50.0f, ActionChannel::GlobalCooldown));
+        trigger->generated.push_back(Candidate(
+            "threat_other", 40.0f, ActionChannel::Utility));
+        trigger->generated.push_back(Candidate(
+            "threat_unknown", 30.0f, ActionChannel::Targeting));
+        auto strategy = std::make_shared<Strategy>("hard_constraint_threat_strategy");
+        strategy->AddTrigger(trigger);
+        engine.AddStrategy(strategy);
+
+        DecisionReport report = engine.Evaluate(context);
+        assert(report.candidates.size() == 3);
+        assert(report.candidates[0].status == CandidateStatus::RejectedHardConstraint);
+        assert(report.candidates[0].reason ==
+               "hard_constraint_threat_increase_against_protected_hostile");
+        assert(report.candidates[1].status != CandidateStatus::RejectedHardConstraint);
+        assert(report.candidates[2].status == CandidateStatus::RejectedHardConstraint);
+        assert(report.candidates[2].reason == "hard_constraint_threat_estimate_unknown");
+        assert(SummarizeDecisionReport(report).hardConstraintVetoCount == 2u);
+    }
+
+    // A Partial source cannot be interpreted as an empty constraint list.
+    // The default NotConfigured state remains a separate no-provider case.
+    {
+        Fixture f;
+        StartHardConstraintTestEncounter(f);
+        DecisionContext context(f.snapshot, f.bot, f.coordinator, 1000);
+        f.snapshot.hardActionConstraints.coverage =
+            HardActionConstraintCoverage::Partial;
+        f.snapshot.hardActionConstraints.snapshotEpoch = f.snapshot.epoch;
+
+        PartyBotEngine::PartyBotEngine engine;
+        auto action = std::make_shared<TestAction>("partial_constraint_safe_looking_action");
+        assert(engine.RegisterAction(action));
+        auto trigger = std::make_shared<TestTrigger>("partial_constraint_trigger");
+        trigger->generated.push_back(Candidate(
+            "partial_constraint_safe_looking_action", 20.0f, ActionChannel::Utility));
+        auto strategy = std::make_shared<Strategy>("partial_constraint_strategy");
+        strategy->AddTrigger(trigger);
+        engine.AddStrategy(strategy);
+        DecisionReport report = engine.Evaluate(context);
+        assert(report.candidates.size() == 1);
+        assert(report.candidates[0].status == CandidateStatus::RejectedHardConstraint);
+        assert(report.candidates[0].reason == "hard_constraint_source_partial");
+        assert(report.selectedIndices.empty());
+    }
+
+    // Immediate Selected candidates are checked again after scoring, before
+    // any reservation or adapter call.
+    {
+        Fixture f;
+        StartHardConstraintTestEncounter(f);
+        DecisionContext context(f.snapshot, f.bot, f.coordinator, 1000);
+        PartyBotEngine::PartyBotEngine engine;
+        auto action = std::make_shared<TestAction>("dispatch_revalidation_action");
+        assert(engine.RegisterAction(action));
+        auto trigger = std::make_shared<TestTrigger>("dispatch_revalidation_trigger");
+        trigger->generated.push_back(Candidate(
+            "dispatch_revalidation_action", 20.0f, ActionChannel::Utility));
+        auto strategy = std::make_shared<Strategy>("dispatch_revalidation_strategy");
+        strategy->AddTrigger(trigger);
+        engine.AddStrategy(strategy);
+        DecisionReport report = engine.Evaluate(context);
+        assert(report.selectedIndices.size() == 1);
+        assert(action->executeCount == 0u);
+
+        f.snapshot.hardActionConstraints.coverage =
+            HardActionConstraintCoverage::Partial;
+        f.snapshot.hardActionConstraints.snapshotEpoch = f.snapshot.epoch;
+        engine.ExecuteSelected(context, report);
+        assert(action->executeCount == 0u);
+        assert(report.candidates[0].status == CandidateStatus::RejectedHardConstraint);
+        assert(report.candidates[0].actionResult == ActionResult::Skipped);
+        assert(report.candidates[0].reason == "hard_constraint_source_partial");
+    }
+
+    // Pending actions are re-scored with the new context; a newly partial
+    // constraint source rejects the queued work before dispatch.
+    {
+        Fixture f;
+        StartHardConstraintTestEncounter(f);
+        DecisionContext initialContext(f.snapshot, f.bot, f.coordinator, 1000);
+        PartyBotEngine::PartyBotEngine engine;
+        auto action = std::make_shared<TestAction>("pending_constraint_action");
+        action->pendingLifetimeMs = 1000u;
+        assert(engine.RegisterAction(action));
+        ActionCandidate candidate = Candidate(
+            "pending_constraint_action", 20.0f, ActionChannel::Utility);
+        assert(engine.QueuePendingAction(initialContext, candidate) ==
+               PendingActionEnqueueResult::Queued);
+
+        f.snapshot.hardActionConstraints.coverage =
+            HardActionConstraintCoverage::Partial;
+        f.snapshot.hardActionConstraints.snapshotEpoch = f.snapshot.epoch;
+        DecisionContext currentContext(f.snapshot, f.bot, f.coordinator, 1100);
+        DecisionReport emptyReport;
+        emptyReport.snapshotEpoch = f.snapshot.epoch;
+        PendingActionDispatchSummary dispatch =
+            engine.ExecuteDecisionCycle(currentContext, emptyReport);
+        assert(dispatch.rejected == 1u);
+        assert(action->executeCount == 0u);
+        assert(engine.GetPendingActionCount() == 0u);
+    }
 }
 
 bool PublishDirectHealAssignmentFixture(
@@ -18782,6 +19026,7 @@ void TestGroupRaidObservationStoreFacadeOwnsRegistryOperations()
 }
 
 int main() {
+    TestHardActionConstraintsScopeMovementAndThreatAndRevalidateDispatch();
     TestMapMemberPartitionCursorFencesIdentityMembershipAndFreshness();
     TestMapMemberPartitionRejectsMalformedDuplicateAndStaleBindings();
     TestMapMemberPartitionRegistryFencesStaleFramesAndRetiredMapWriters();

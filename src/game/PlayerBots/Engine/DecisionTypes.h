@@ -58,6 +58,7 @@ enum class CandidateStatus : std::uint8_t {
     RejectedInvalidPriority,
     RejectedThreatUnknown,
     RejectedThreatBudget,
+    RejectedHardConstraint,
     NotSelected,
     Selected,
     Queued,
@@ -215,6 +216,7 @@ struct DecisionSummary {
     std::uint32_t invalidPriorityCount = 0;
     std::uint32_t threatUnknownCount = 0;
     std::uint32_t threatBudgetVetoCount = 0;
+    std::uint32_t hardConstraintVetoCount = 0;
     std::uint32_t executedCount = 0;
     std::uint32_t executionFailedCount = 0;
 };
@@ -263,6 +265,9 @@ inline DecisionSummary SummarizeDecisionReport(DecisionReport const& report) {
                 break;
             case CandidateStatus::RejectedThreatBudget:
                 IncrementDecisionSummaryCount(summary.threatBudgetVetoCount);
+                break;
+            case CandidateStatus::RejectedHardConstraint:
+                IncrementDecisionSummaryCount(summary.hardConstraintVetoCount);
                 break;
             case CandidateStatus::NotSelected:
                 if (evaluation.reason == "lower_priority_same_channel")

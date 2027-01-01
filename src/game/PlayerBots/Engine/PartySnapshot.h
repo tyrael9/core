@@ -2,6 +2,7 @@
 #define MANGOS_PARTYBOT_PARTY_SNAPSHOT_H
 #include "DecisionTypes.h"
 #include "GroupRaidObservationTypes.h"
+#include "HardActionConstraints.h"
 #include <cstddef>
 #include <vector>
 namespace PartyBotEngine {
@@ -193,6 +194,9 @@ struct PartySnapshot {
     // Map-local Bot snapshot. Partial is preserved so consumers fail closed.
     GroupRaid::GroupRaidObservation groupRaidObservation;
     bool hasGroupRaidObservation = false;
+    // Optional Engine-owned encounter constraints. NotConfigured preserves
+    // current behavior until a source provider supplies an authoritative set.
+    HardActionConstraintSet hardActionConstraints;
     Guid groupLeaderGuid = 0;
     std::vector<PartyMemberSnapshot> members;
     std::vector<PartyCompanionSnapshot> companions;

@@ -22,6 +22,7 @@
 #include "GroupRaidObservationStore.h"
 #include "GroupRaidAssignmentAuthority.h"
 #include "ThreatBudgetPolicy.h"
+#include "HardActionConstraints.h"
 #include <algorithm>
 #include <cmath>
 #include <set>
@@ -1769,6 +1770,15 @@ CandidateEvaluation PartyBotEngine::EvaluateCandidate(
         return evaluation;
     }
     evaluation.threatImpact = action->EstimateThreatImpact(context, evaluatedCandidate);
+    HardActionConstraintResult const hardConstraint = EvaluateHardActionConstraints(
+        context.snapshot.hardActionConstraints, context.snapshot.epoch,
+        context.encounter.encounterId, context.bot.guid, evaluatedCandidate,
+        evaluation.threatImpact, context.nowMs);
+    if (hardConstraint != HardActionConstraintResult::Allowed) {
+        evaluation.status = CandidateStatus::RejectedHardConstraint;
+        evaluation.reason = HardActionConstraintResultReason(hardConstraint);
+        return evaluation;
+    }
     if (!IsWellFormedThreatImpactEstimate(evaluation.threatImpact) ||
         evaluation.threatImpact.snapshotEpoch != context.snapshot.epoch) {
         evaluation.status = CandidateStatus::RejectedThreatUnknown;
@@ -2301,6 +2311,25 @@ void PartyBotEngine::ExecuteSelected(DecisionContext& context, DecisionReport& r
             evaluation.reason = "action_unregistered_before_execution";
             recordAction(evaluation, actionId, EngineActionTraceStage::Result,
                          false, ActionResult::Failed, evaluation.reason.c_str());
+            continue;
+        }
+
+        // The selected snapshot may have been amended after scoring. Recheck
+        // hard policy before reservations or adapter/Core command dispatch.
+        HardActionConstraintResult const hardConstraint = EvaluateHardActionConstraints(
+            executionContext.snapshot.hardActionConstraints,
+            executionContext.snapshot.epoch,
+            executionContext.encounter.encounterId,
+            executionContext.bot.guid,
+            evaluation.candidate,
+            evaluation.threatImpact,
+            executionContext.nowMs);
+        if (hardConstraint != HardActionConstraintResult::Allowed) {
+            evaluation.status = CandidateStatus::RejectedHardConstraint;
+            evaluation.actionResult = ActionResult::Skipped;
+            evaluation.reason = HardActionConstraintResultReason(hardConstraint);
+            recordAction(evaluation, actionId, EngineActionTraceStage::Result,
+                         false, ActionResult::Skipped, evaluation.reason.c_str());
             continue;
         }
 

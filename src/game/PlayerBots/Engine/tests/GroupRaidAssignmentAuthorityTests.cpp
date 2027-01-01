@@ -1539,6 +1539,43 @@ void TestEncounterObjectiveCandidatesFailClosedOnEpochDefinitionAndSeat()
           "one objective generation cannot be redefined within one batch");
 }
 
+
+void TestObjectiveInvalidAssignmentIdCannotCancelPredecessor()
+{
+    GroupRaidAssignmentAuthority authority(MakeGroup());
+    Check(authority.PublishObservation(MakeObservation(1u)) ==
+              AuthorityResult::Accepted,
+          "duplicate-ID fencing starts from a complete Group observation");
+    EncounterObjectiveCandidate generationOne =
+        MakeObjective(904u, 0x7100u, 1u, 10u, 1u, 1u, 2u);
+    std::vector<AuthorizedAssignment> first;
+    Check(authority.Arbitrate({
+              MakeObjectiveAssignment(100u, generationOne, 0u, 100u)},
+              100u, first) == AuthorityResult::Accepted && first.size() == 1u,
+          "predecessor objective is initially assigned");
+    if (first.empty())
+        return;
+
+    Check(authority.PublishObservation(MakeObservation(2u)) ==
+              AuthorityResult::Accepted,
+          "a new complete observation can present the next generation");
+    EncounterObjectiveCandidate generationTwo = generationOne;
+    generationTwo.identity.generation = 2u;
+    generationTwo.sourceObservationEpoch.value = 2u;
+    AssignmentCandidate invalidReplacement =
+        MakeObjectiveAssignment(200u, generationTwo, 0u, 100u);
+    invalidReplacement.id = first.front().lifecycle.id; // duplicate ID is rejected
+    std::vector<AuthorizedAssignment> replacement;
+    Check(authority.Arbitrate({invalidReplacement}, 200u, replacement) ==
+              AuthorityResult::Accepted && replacement.empty(),
+          "a duplicate AssignmentId rejects the newer candidate");
+    AuthorizedAssignment predecessor;
+    Check(authority.CopyAssignment(first.front().lifecycle.id, predecessor) &&
+              predecessor.lifecycle.state == AssignmentState::Assigned &&
+              predecessor.lifecycle.objective.generation == 1u,
+          "invalid successor identity cannot retire a valid predecessor assignment");
+}
+
 void TestEncounterObjectiveAssignmentLeaseCannotOutliveDeadline()
 {
     GroupRaidAssignmentAuthority authority(MakeGroup());
@@ -1589,6 +1626,7 @@ int main() {
     TestEncounterObjectiveGenerationRolloverCancelsOldOwner();
     TestEncounterObjectiveCandidatesFailClosedOnEpochDefinitionAndSeat();
     TestEncounterObjectiveAssignmentLeaseCannotOutliveDeadline();
+    TestObjectiveInvalidAssignmentIdCannotCancelPredecessor();
     TestHealAssignmentsAllowMultipleOwnersPerTarget();
     TestHealAssignmentCancelledWhenTargetMovesToAnotherMap();
     TestBindInFlightHealActionInGroupAuthority();

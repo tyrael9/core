@@ -14,3 +14,9 @@ static_assert(std::is_same<decltype(AuthorizedAssignment::lifecycle),
 static_assert(std::is_same<decltype(AssignmentRecord::objective),
                            EncounterObjectiveIdentity>::value,
               "the authoritative lifecycle row must retain the exact objective generation");
+
+static_assert(std::is_same<decltype(AssignmentCandidate::objective),
+                           EncounterObjectiveCandidate>::value &&
+                  std::is_same<decltype(AuthorizedAssignment::objective),
+                               EncounterObjectiveCandidate>::value,
+              "assignment producer and authorized receipt must retain objective values");

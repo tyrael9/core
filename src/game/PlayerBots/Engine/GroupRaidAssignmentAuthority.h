@@ -111,32 +111,40 @@ public:
                 continue;
             if (!OwnerIsCurrentBot(candidate.ownerGuid, candidate.ownerBinding))
                 continue;
+
+            AssignmentId id = candidate.id;
+            bool const generatedId = !id.IsValid();
+            if (generatedId)
+            {
+                while (m_nextId && m_records.find(m_nextId) != m_records.end())
+                {
+                    ++m_nextId;
+                    if (!m_nextId)
+                        m_nextId = 0;
+                }
+                if (!m_nextId)
+                    return AuthorityResult::IdExhausted;
+                id.value = m_nextId;
+            }
+            if (m_records.find(id.value) != m_records.end() ||
+                m_slots.find(candidate.slot) != m_slots.end())
+                continue;
+
             if (candidate.hasObjective)
             {
                 if (!IsObjectiveCandidateCurrentLocked(candidate, candidates, nowMs) ||
-                    !ObjectiveDefinitionMatchesExistingLocked(candidate.objective))
-                    continue;
-                RetireSupersededObjectiveAssignmentsLocked(
-                    candidate.objective.identity);
-                if (HasActiveObjectiveOwnerLocked(
+                    !ObjectiveDefinitionMatchesExistingLocked(candidate.objective) ||
+                    HasActiveObjectiveOwnerLocked(
                         candidate.objective.identity, candidate.ownerGuid) ||
                     ObjectiveSeatAlreadySatisfiedLocked(candidate.slot))
                     continue;
+                // All candidate, owner, slot and AssignmentId checks have passed.
+                // Only now may a newer generation retire older active work.
+                RetireSupersededObjectiveAssignmentsLocked(
+                    candidate.objective.identity);
             }
             else if (candidate.slot.hasObjective ||
                      !candidate.objective.identity.IsEmpty())
-                continue;
-
-            if (m_slots.find(candidate.slot) != m_slots.end())
-                continue;
-
-            AssignmentId id = candidate.id;
-            if (!id.IsValid()) {
-                if (!m_nextId) return AuthorityResult::IdExhausted;
-                id.value = m_nextId++;
-                if (!m_nextId) m_nextId = 0;
-            }
-            if (m_records.find(id.value) != m_records.end())
                 continue;
 
             AuthorizedAssignment item;
@@ -193,6 +201,12 @@ public:
             if (ApplyAssignmentEvent(item.lifecycle, assign) !=
                 AssignmentApplyResult::Applied)
                 continue;
+            if (generatedId)
+            {
+                ++m_nextId;
+                if (!m_nextId)
+                    m_nextId = 0;
+            }
 
             m_records[id.value] = item;
             m_slots[item.slot] = id.value;

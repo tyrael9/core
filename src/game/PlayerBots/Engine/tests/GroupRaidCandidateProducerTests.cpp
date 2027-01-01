@@ -44,6 +44,8 @@ GroupRaidObservation MakeObservation(std::uint64_t epoch, bool enabled = true)
         m.mapObservation.bindingGeneration.value=1u;
         m.mapObservation.classId=1u;
         m.mapObservation.validFields=KnownMemberObservationFieldMask();
+        // The full known-field mask includes an authoritative empty Aura list.
+        m.mapObservation.auraCompleteness=ObservationCompleteness::Complete;
         m.mapObservation.health=m.mapObservation.maxHealth=100u;
         m.mapObservation.power=m.mapObservation.maxPower=100u;
         m.mapObservation.x=static_cast<float>(i); m.mapObservation.y=1.0f;

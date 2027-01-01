@@ -684,6 +684,7 @@ game_source_block="$(sed -n '/^set (game_SRCS/,/^)/p' "$game_cmake")"
 simulator_source_block="$(sed -n '/^  add_library(partybot_simulator STATIC/,/^  set_target_properties(partybot_simulator PROPERTIES FOLDER "Test Hosts")/p' "$game_cmake")"
 for simulator_source in \
     CoreCombatSimulator.cpp \
+    ShadowStrategies.cpp \
     AuraScriptProcSimulator.cpp \
     NaturalMeleeDamageSimulator.cpp \
     NaturalSpellDamageSimulator.cpp \
@@ -10770,6 +10771,21 @@ partybot_ai_source="$ROOT/src/game/PlayerBots/PartyBotAI.cpp"
 partybot_config="$ROOT/src/mangosd/mangosd.conf.dist.in"
 partybot_update_block="$(sed -n '/^void PartyBotAI::UpdateAI(/,/^}/p' "$partybot_ai_source")"
 partybot_engine_block="$(sed -n '/^void PartyBotAI::UpdatePartyBotEngine(/,/^}/p' "$partybot_ai_source")"
+# §144 also retires the old candidate-only Shadow strategy implementation
+# from the installed production game archive. Its source remains available only
+# to the opt-in simulator and standalone policy tests.
+shadow_strategy_cmake_source="PlayerBots/Engine/ShadowStrategies.cpp"
+game_source_block="$(sed -n '/^set (game_SRCS/,/^)/p' "$game_cmake")"
+simulator_source_block="$(sed -n '/^  add_library(partybot_simulator STATIC/,/^  set_target_properties(partybot_simulator PROPERTIES FOLDER "Test Hosts")/p' "$game_cmake")"
+if grep -Fq "$shadow_strategy_cmake_source" <<<"$game_source_block" ||
+   [[ "$(grep -Fc "$shadow_strategy_cmake_source" "$game_cmake" || true)" != "1" ]] ||
+   ! grep -Fq "$shadow_strategy_cmake_source" <<<"$simulator_source_block" ||
+   ! grep -Fq 'PlayerBots/Engine/ShadowStrategies.cpp' "$ROOT/src/game/PlayerBots/Engine/tests/run_tests.sh"; then
+    echo "::error::Shadow-only candidate strategies must be excluded from production game_SRCS and compiled only by opt-in simulator/pure tests."
+    exit 1
+fi
+echo "[CoreBoundary] PASS: Shadow-only candidate strategy implementation is simulator/test-only and excluded from the production game archive."
+
 if [[ -e "$ROOT/src/game/PlayerBots/Engine/ExecutionAuthority.h" ]] ||
    grep -Fq 'GetPartyBotExecutionAuthority(' "$partybot_ai_source" ||
    grep -Fq 'ShouldRunLegacyPolicy(' "$partybot_ai_source" ||

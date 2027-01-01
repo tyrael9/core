@@ -371,7 +371,7 @@ public:
         {
             m_frameGeneration = 1;
             for (auto& entry : m_entries)
-                entry.second.lastSeenFrame = 0;
+                entry.second.session.lastSeenFrame = 0;
         }
     }
 

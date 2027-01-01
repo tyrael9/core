@@ -135,11 +135,29 @@ struct EncounterCastObservation
     }
 };
 
+enum class EncounterMapActivityState : std::uint8_t
+{
+    Unknown,
+    Inactive,
+    Active
+};
+
+inline bool IsValidEncounterMapActivityState(EncounterMapActivityState state)
+{
+    return state == EncounterMapActivityState::Unknown ||
+        state == EncounterMapActivityState::Inactive ||
+        state == EncounterMapActivityState::Active;
+}
+
 struct EncounterObservationPartition
 {
     MapPartitionIdentity identity;
+    ObservationEpoch epoch;
     std::uint32_t sampledAtMs = 0;
+    std::uint32_t subjectCount = 0;
     ObservationCompleteness completeness = ObservationCompleteness::Unknown;
+    bool fresh = false;
+    bool usable = false;
 
     bool IsValid() const
     {
@@ -168,6 +186,87 @@ struct EncounterSubjectObservation
     EncounterFactState interactionAvailable = EncounterFactState::Unknown;
 };
 
+// One Map worker publishes one complete or explicitly incomplete value frame
+// for each Group it observed. Epochs are assigned by the Engine store, not Host.
+struct EncounterMapPartitionObservation
+{
+    GroupIdentity group;
+    MembershipGeneration membership;
+    MapPartitionIdentity partition;
+    ObservationEpoch epoch;
+    std::uint32_t sampledAtMs = 0;
+    ObservationCompleteness completeness = ObservationCompleteness::Unknown;
+    EncounterMapActivityState activity = EncounterMapActivityState::Unknown;
+    std::vector<EncounterSubjectObservation> subjects;
+};
+
+struct EncounterMapPartitionCursor
+{
+    GroupIdentity group;
+    MembershipGeneration membership;
+    MapPartitionIdentity partition;
+    ObservationEpoch epoch;
+    std::uint32_t sampledAtMs = 0;
+    ObservationCompleteness completeness = ObservationCompleteness::Unknown;
+    EncounterMapActivityState activity = EncounterMapActivityState::Unknown;
+    std::vector<EncounterSubjectObservation> subjects;
+    bool initialized = false;
+    bool hasCompleteObservation = false;
+};
+
+enum class EncounterMapPartitionApplyResult : std::uint8_t
+{
+    AcceptedComplete,
+    AcceptedIncomplete,
+    InvalidIdentity,
+    WrongGroup,
+    WrongPartition,
+    StaleMembership,
+    OutOfOrderEpoch,
+    Duplicate,
+    StaleSampleTime,
+    InvalidCompleteness,
+    InvalidActivity,
+    InvalidSubject,
+    DuplicateSubject,
+    SubjectPartitionMismatch,
+    EpochExhausted
+};
+
+enum class EncounterObservationIssue : std::uint32_t
+{
+    None = 0,
+    InvalidGroupObservation = 1u << 0,
+    MissingPartition = 1u << 1,
+    StalePartition = 1u << 2,
+    IncompletePartition = 1u << 3,
+    UnexpectedPartition = 1u << 4,
+    DuplicatePartition = 1u << 5,
+    InvalidSubject = 1u << 6,
+    DuplicateSubject = 1u << 7,
+    SampleSkewExceeded = 1u << 8
+};
+
+inline std::uint32_t EncounterObservationIssueMask(EncounterObservationIssue issue)
+{
+    return static_cast<std::uint32_t>(issue);
+}
+
+struct EncounterSessionView
+{
+    EncounterIdentity identity;
+    EncounterLifecycleState lifecycle = EncounterLifecycleState::Unknown;
+    bool hasIdentity = false;
+};
+
+struct EncounterObservationCursor
+{
+    GroupIdentity group;
+    EncounterIdentity encounter;
+    ObservationEpoch epoch;
+    bool initialized = false;
+};
+
 struct EncounterObservationFrame
 {
     GroupIdentity group;
@@ -175,6 +274,9 @@ struct EncounterObservationFrame
     EncounterIdentity encounter;
     ObservationEpoch epoch;
     std::uint32_t sampledAtMs = 0;
+    std::uint32_t oldestSourceAgeMs = 0;
+    std::uint32_t newestSourceAgeMs = 0;
+    std::uint32_t issues = EncounterObservationIssueMask(EncounterObservationIssue::None);
     ObservationCompleteness completeness = ObservationCompleteness::Unknown;
     EncounterLifecycleState lifecycle = EncounterLifecycleState::Unknown;
     bool phaseKnown = false;

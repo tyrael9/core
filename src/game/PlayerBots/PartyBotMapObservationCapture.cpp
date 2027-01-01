@@ -52,6 +52,11 @@ void CaptureEncounterCreature(
     }
     if (subjects.find(guid) != subjects.end())
         return;
+    if (subjects.size() >= MaxEncounterObservationSubjects)
+    {
+        sourceComplete = false;
+        return;
+    }
 
     EncounterSubjectObservation subject;
     subject.guid = guid;

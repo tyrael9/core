@@ -22,8 +22,12 @@ enum class HardActionConstraintCoverage : std::uint8_t
 enum class HardActionConstraintKind : std::uint8_t
 {
     StayWithinRadius2D = 0,
-    NoThreatIncreaseAgainst
+    NoThreatIncreaseAgainst,
+    NoMovement,
+    NoAttackOrCast
 };
+static_assert(static_cast<std::uint8_t>(HardActionConstraintKind::NoThreatIncreaseAgainst) == 1u,
+              "existing hard-action constraint kinds must retain their ordinals");
 
 static std::size_t const MaxHardActionConstraints = 32u;
 static std::uint32_t const MaxHardActionConstraintLifetimeMs = 60000u;
@@ -59,6 +63,12 @@ struct HardActionConstraint
             case HardActionConstraintKind::NoThreatIncreaseAgainst:
                 return referenceGuid && anchorX == 0.0f &&
                     anchorY == 0.0f && radiusYards == 0.0f;
+            case HardActionConstraintKind::NoMovement:
+                return !referenceGuid && anchorX == 0.0f &&
+                    anchorY == 0.0f && radiusYards == 0.0f;
+            case HardActionConstraintKind::NoAttackOrCast:
+                return anchorX == 0.0f && anchorY == 0.0f &&
+                    radiusYards == 0.0f;
         }
         return false;
     }
@@ -118,7 +128,9 @@ enum class HardActionConstraintResult : std::uint8_t
     MovementDestinationUnknown,
     MovementOutsideAllowedRadius,
     ThreatEstimateUnknown,
-    ThreatIncreaseAgainstProtectedHostile
+    ThreatIncreaseAgainstProtectedHostile,
+    MovementForbidden,
+    AttackOrCastForbidden
 };
 
 inline char const* HardActionConstraintResultReason(
@@ -142,6 +154,10 @@ inline char const* HardActionConstraintResultReason(
             return "hard_constraint_threat_estimate_unknown";
         case HardActionConstraintResult::ThreatIncreaseAgainstProtectedHostile:
             return "hard_constraint_threat_increase_against_protected_hostile";
+        case HardActionConstraintResult::MovementForbidden:
+            return "hard_constraint_movement_forbidden";
+        case HardActionConstraintResult::AttackOrCastForbidden:
+            return "hard_constraint_attack_or_cast_forbidden";
     }
     return "hard_constraint_result_invalid";
 }
@@ -176,6 +192,23 @@ inline HardActionConstraintResult EvaluateHardActionConstraints(
             return HardActionConstraintResult::EncounterUnknown;
         if (constraint.encounterId != encounterId)
             continue;
+
+        if (constraint.kind == HardActionConstraintKind::NoMovement)
+        {
+            if (candidate.channel == ActionChannel::Movement)
+                return HardActionConstraintResult::MovementForbidden;
+            continue;
+        }
+
+        if (constraint.kind == HardActionConstraintKind::NoAttackOrCast)
+        {
+            // GlobalCooldown candidates are spell casts; native auto-attack
+            // acquisition is a separate Targeting-channel action.
+            if (candidate.channel == ActionChannel::GlobalCooldown ||
+                candidate.actionName == "core_attack_target")
+                return HardActionConstraintResult::AttackOrCastForbidden;
+            continue;
+        }
 
         if (constraint.kind == HardActionConstraintKind::StayWithinRadius2D)
         {

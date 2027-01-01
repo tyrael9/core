@@ -6130,6 +6130,18 @@ void PartyBotAI::UpdatePartyBotEngine()
             encounterTransition))
         traceEncounter(encounterTransition);
 
+    // Engine consumes detached Group/Raid values and owns the retained
+    // Watch anchor/constraint lifecycle for this exact Group/Map shard.
+    if (!PartyBotEngine::RefreshPartyCoordinatorHardActionConstraints(
+            m_partyCoordinatorIncarnationId,
+            m_partyCoordinatorGroupId, m_partyCoordinatorMapId,
+            m_partyCoordinatorInstanceId, *snapshot, nowMs))
+    {
+        setSimulatorStage(12u);
+        traceStatus("hard_action_constraint_refresh_unavailable", group->GetId());
+        return;
+    }
+
     PartyBotEngine::PartyCoordinatorEncounterView encounterView;
     bool const hasActiveEncounterView =
         PartyBotEngine::GetPartyCoordinatorEncounterView(

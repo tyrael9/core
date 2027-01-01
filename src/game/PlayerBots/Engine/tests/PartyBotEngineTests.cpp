@@ -624,6 +624,218 @@ HardActionConstraint MakeNoThreatConstraint(
     return constraint;
 }
 
+PartySnapshot MakeMandokirWatchSnapshot(
+    Fixture const& fixture, std::uint32_t epoch, std::uint32_t sampledAtMs,
+    bool fearActive, bool auraComplete, float playerX)
+{
+    PartySnapshot snapshot = fixture.snapshot;
+    snapshot.epoch = epoch;
+    snapshot.capturedAtMs = sampledAtMs;
+    snapshot.hasGroupRaidObservation = true;
+    snapshot.groupIdentity.coreGroupId = snapshot.groupId;
+    snapshot.groupIdentity.generation = 3u;
+
+    GroupRaid::GroupRaidObservation observation;
+    observation.group = snapshot.groupIdentity;
+    observation.membership.value = 1u;
+    observation.epoch.value = epoch;
+    observation.sampledAtMs = sampledAtMs;
+    observation.completeness = GroupRaid::ObservationCompleteness::Complete;
+    observation.rosterType = GroupRaid::GroupRosterType::Party;
+
+    GroupRaid::GroupRaidObservationPartition partition;
+    partition.partition.mapId = snapshot.mapId;
+    partition.partition.instanceId = snapshot.instanceId;
+    partition.partition.lifetimeGeneration = 1u;
+    partition.epoch.value = epoch;
+    partition.sampledAtMs = sampledAtMs;
+    partition.completeness = GroupRaid::ObservationCompleteness::Complete;
+    partition.memberCount = 1u;
+    partition.fresh = true;
+    partition.usable = true;
+    observation.partitions.push_back(partition);
+
+    GroupRaid::GroupRaidObservationMember watched;
+    watched.rosterMember.guid = fixture.bot.guid;
+    watched.completeness = GroupRaid::ObservationCompleteness::Complete;
+    watched.hasMapObservation = true;
+    watched.partition = partition.partition;
+    watched.mapObservation.memberGuid = fixture.bot.guid;
+    watched.mapObservation.bindingGeneration.value = 1u;
+    watched.mapObservation.validFields =
+        GroupRaid::MemberFieldPosition | GroupRaid::MemberFieldAuras;
+    watched.mapObservation.x = playerX;
+    watched.mapObservation.y = 0.0f;
+    watched.mapObservation.z = 0.0f;
+    watched.mapObservation.orientation = 0.0f;
+    watched.mapObservation.auraCompleteness = auraComplete
+        ? GroupRaid::ObservationCompleteness::Complete
+        : GroupRaid::ObservationCompleteness::Partial;
+
+    GroupRaid::MapMemberAuraObservation watchAura;
+    watchAura.spellId = 24314u;
+    watchAura.casterGuid = 9000u;
+    watchAura.stackCount = 1u;
+    watchAura.stackCountKnown = true;
+    watchAura.remainingMs = 5000u;
+    watchAura.remainingTimeKnown = true;
+    watched.mapObservation.auras.push_back(watchAura);
+    if (fearActive)
+    {
+        GroupRaid::MapMemberAuraObservation fearAura = watchAura;
+        fearAura.spellId = 19134u;
+        fearAura.remainingMs = 500u;
+        watched.mapObservation.auras.push_back(fearAura);
+    }
+    observation.members.push_back(watched);
+    snapshot.groupRaidObservation = observation;
+
+    HostileSnapshot mandokir;
+    mandokir.guid = 9000u;
+    mandokir.entry = 11382u;
+    mandokir.alive = true;
+    mandokir.positionValid = true;
+    mandokir.x = 20.0f;
+    mandokir.y = 20.0f;
+    snapshot.hostiles.push_back(mandokir);
+    return snapshot;
+}
+
+HardActionConstraint const* FindConstraint(
+    HardActionConstraintSet const& set, Guid actorGuid,
+    HardActionConstraintKind kind)
+{
+    for (HardActionConstraint const& constraint : set.constraints)
+        if (constraint.actorGuid == actorGuid && constraint.kind == kind)
+            return &constraint;
+    return nullptr;
+}
+
+void TestMandokirWatchBuildsScopedConstraintsAndTracksFearReanchor()
+{
+    Fixture fixture;
+    StartHardConstraintTestEncounter(fixture);
+
+    PartySnapshot initial = MakeMandokirWatchSnapshot(
+        fixture, 7u, 1000u, false, true, 0.0f);
+    fixture.coordinator.SetSnapshot(initial);
+    PartySnapshot const* current =
+        fixture.coordinator.GetSnapshotIfFresh(1000u, 250u);
+    assert(current);
+    assert(fixture.coordinator.RefreshHardActionConstraints(*current, 1000u));
+    current = fixture.coordinator.GetSnapshotIfFresh(1000u, 250u);
+    assert(current);
+    HardActionConstraintSet const& initialSet =
+        current->hardActionConstraints;
+    assert(initialSet.coverage == HardActionConstraintCoverage::Complete);
+    assert(initialSet.snapshotEpoch == 7u);
+    HardActionConstraint const* initialMovement = FindConstraint(
+        initialSet, fixture.bot.guid,
+        HardActionConstraintKind::StayWithinRadius2D);
+    assert(initialMovement && initialMovement->anchorX == 0.0f &&
+           initialMovement->anchorY == 0.0f &&
+           initialMovement->radiusYards == 2.0f);
+    assert(FindConstraint(initialSet, fixture.bot.guid,
+                          HardActionConstraintKind::NoAttackOrCast));
+    assert(FindConstraint(initialSet, fixture.bot.guid,
+                          HardActionConstraintKind::NoThreatIncreaseAgainst));
+
+    ActionCandidate inside = Candidate("safe_move", 10.0f, ActionChannel::Movement);
+    inside.hasDestination = true;
+    inside.destinationX = 1.5f;
+    ThreatImpactEstimate noThreat;
+    noThreat.completeness = ThreatImpactCompleteness::NoThreat;
+    noThreat.snapshotEpoch = initialSet.snapshotEpoch;
+    assert(EvaluateHardActionConstraints(
+        initialSet, initialSet.snapshotEpoch, fixture.coordinator.GetEncounterId(),
+        fixture.bot.guid, inside, noThreat, 1000u) ==
+        HardActionConstraintResult::Allowed);
+
+    ActionCandidate outside = inside;
+    outside.destinationX = 2.5f;
+    assert(EvaluateHardActionConstraints(
+        initialSet, initialSet.snapshotEpoch, fixture.coordinator.GetEncounterId(),
+        fixture.bot.guid, outside, noThreat, 1000u) ==
+        HardActionConstraintResult::MovementOutsideAllowedRadius);
+
+    ActionCandidate cast = Candidate("test_cast", 20.0f, ActionChannel::GlobalCooldown);
+    assert(EvaluateHardActionConstraints(
+        initialSet, initialSet.snapshotEpoch, fixture.coordinator.GetEncounterId(),
+        fixture.bot.guid, cast, noThreat, 1000u) ==
+        HardActionConstraintResult::AttackOrCastForbidden);
+    ActionCandidate attack = Candidate("core_attack_target", 20.0f, ActionChannel::Targeting);
+    assert(EvaluateHardActionConstraints(
+        initialSet, initialSet.snapshotEpoch, fixture.coordinator.GetEncounterId(),
+        fixture.bot.guid, attack, noThreat, 1000u) ==
+        HardActionConstraintResult::AttackOrCastForbidden);
+    assert(EvaluateHardActionConstraints(
+        initialSet, initialSet.snapshotEpoch, fixture.coordinator.GetEncounterId(),
+        fixture.bot.guid + 1u, cast, noThreat, 1000u) ==
+        HardActionConstraintResult::Allowed);
+
+    // Fear grants the 8-yard exception only for an Aura from the same Watch
+    // caster, and the source script re-anchors to the watched Player's position.
+    PartySnapshot fearSample = MakeMandokirWatchSnapshot(
+        fixture, 8u, 1100u, true, true, 5.0f);
+    fixture.coordinator.SetSnapshot(fearSample);
+    current = fixture.coordinator.GetSnapshotIfFresh(1100u, 250u);
+    assert(current && fixture.coordinator.RefreshHardActionConstraints(*current, 1100u));
+    current = fixture.coordinator.GetSnapshotIfFresh(1100u, 250u);
+    assert(current);
+    HardActionConstraint const* fearMovement = FindConstraint(
+        current->hardActionConstraints, fixture.bot.guid,
+        HardActionConstraintKind::StayWithinRadius2D);
+    assert(current->hardActionConstraints.coverage ==
+           HardActionConstraintCoverage::Complete);
+    assert(fearMovement && fearMovement->anchorX == 5.0f &&
+           fearMovement->radiusYards == 8.0f);
+
+    // After Fear ends, the last Fear-sampled position remains the anchor
+    // and the allowed movement radius returns to 2 yards.
+    PartySnapshot afterFear = MakeMandokirWatchSnapshot(
+        fixture, 9u, 1200u, false, true, 6.0f);
+    fixture.coordinator.SetSnapshot(afterFear);
+    current = fixture.coordinator.GetSnapshotIfFresh(1200u, 250u);
+    assert(current && fixture.coordinator.RefreshHardActionConstraints(*current, 1200u));
+    current = fixture.coordinator.GetSnapshotIfFresh(1200u, 250u);
+    assert(current);
+    HardActionConstraint const* resetMovement = FindConstraint(
+        current->hardActionConstraints, fixture.bot.guid,
+        HardActionConstraintKind::StayWithinRadius2D);
+    assert(resetMovement && resetMovement->anchorX == 5.0f &&
+           resetMovement->radiusYards == 2.0f);
+
+    // Empty Partial Aura lists never prove Watch ended; retain the prior
+    // actor/anchor and reject all candidates until Complete coverage returns.
+    PartySnapshot partial = MakeMandokirWatchSnapshot(
+        fixture, 10u, 1300u, false, false, 6.0f);
+    partial.groupRaidObservation.members[0].mapObservation.auras.clear();
+    fixture.coordinator.SetSnapshot(partial);
+    current = fixture.coordinator.GetSnapshotIfFresh(1300u, 250u);
+    assert(current && fixture.coordinator.RefreshHardActionConstraints(*current, 1300u));
+    current = fixture.coordinator.GetSnapshotIfFresh(1300u, 250u);
+    assert(current);
+    assert(current->hardActionConstraints.coverage ==
+           HardActionConstraintCoverage::Partial);
+    assert(FindConstraint(current->hardActionConstraints, fixture.bot.guid,
+                          HardActionConstraintKind::NoAttackOrCast));
+    assert(FindConstraint(current->hardActionConstraints, fixture.bot.guid,
+                          HardActionConstraintKind::StayWithinRadius2D));
+
+    // A fresh Complete empty Aura list authoritatively releases Watch.
+    PartySnapshot ended = MakeMandokirWatchSnapshot(
+        fixture, 11u, 1400u, false, true, 6.0f);
+    ended.groupRaidObservation.members[0].mapObservation.auras.clear();
+    fixture.coordinator.SetSnapshot(ended);
+    current = fixture.coordinator.GetSnapshotIfFresh(1400u, 250u);
+    assert(current && fixture.coordinator.RefreshHardActionConstraints(*current, 1400u));
+    current = fixture.coordinator.GetSnapshotIfFresh(1400u, 250u);
+    assert(current);
+    assert(current->hardActionConstraints.coverage ==
+           HardActionConstraintCoverage::Complete);
+    assert(current->hardActionConstraints.constraints.empty());
+}
+
 void TestHardActionConstraintsScopeMovementAndThreatAndRevalidateDispatch()
 {
     // Movement is constrained by an exact actor/encounter/time row. Missing
@@ -19026,6 +19238,7 @@ void TestGroupRaidObservationStoreFacadeOwnsRegistryOperations()
 }
 
 int main() {
+    TestMandokirWatchBuildsScopedConstraintsAndTracksFearReanchor();
     TestHardActionConstraintsScopeMovementAndThreatAndRevalidateDispatch();
     TestMapMemberPartitionCursorFencesIdentityMembershipAndFreshness();
     TestMapMemberPartitionRejectsMalformedDuplicateAndStaleBindings();

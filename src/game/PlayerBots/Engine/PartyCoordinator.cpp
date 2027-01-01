@@ -877,6 +877,7 @@ EncounterTransition PartyCoordinator::ObserveEncounter(PartySnapshot const& snap
             m_lastEncounterHeartbeatAtMs = 0;
             m_hasEncounterHeartbeat = false;
             m_trackedNonBotPartyMembers.clear();
+            m_mandokirWatchConstraints.clear();
             m_observedDamageEvents.clear();
             m_observedDamageIncompleteAtMs = 0;
             m_hasObservedDamageIncomplete = false;
@@ -957,10 +958,325 @@ EncounterTransition PartyCoordinator::CloseEncounter(std::uint32_t nowMs, char c
     m_lastEncounterHeartbeatAtMs = 0;
     m_hasEncounterHeartbeat = false;
     m_trackedNonBotPartyMembers.clear();
+    m_mandokirWatchConstraints.clear();
     m_observedDamageEvents.clear();
     m_observedDamageIncompleteAtMs = 0;
     m_hasObservedDamageIncomplete = false;
     return transition;
+}
+
+bool PartyCoordinator::RefreshHardActionConstraints(
+    PartySnapshot const& snapshot, std::uint32_t nowMs)
+{
+    if (!m_hasSnapshot || !snapshot.groupIdentity.IsValid() ||
+        snapshot.groupId != m_snapshot.groupId ||
+        snapshot.mapId != m_snapshot.mapId ||
+        snapshot.instanceId != m_snapshot.instanceId ||
+        snapshot.epoch != m_snapshot.epoch ||
+        snapshot.capturedAtMs != m_snapshot.capturedAtMs ||
+        snapshot.groupIdentity.coreGroupId != m_snapshot.groupIdentity.coreGroupId ||
+        snapshot.groupIdentity.generation != m_snapshot.groupIdentity.generation)
+        return false;
+
+    HardActionConstraintSet nextSet;
+    if (!m_encounterActive ||
+        snapshot.groupId != m_encounterGroupId ||
+        snapshot.mapId != m_encounterMapId ||
+        snapshot.instanceId != m_encounterInstanceId)
+    {
+        m_mandokirWatchConstraints.clear();
+        m_snapshot.hardActionConstraints = std::move(nextSet);
+        return true;
+    }
+
+    static std::uint32_t const MaxGroupObservationAgeMs = 5000u;
+    static std::uint32_t const MissingAuraLifetimeMs = 1000u;
+    static std::uint32_t const WatchSpellId = 24314u;
+    static std::uint32_t const FearSpellId = 19134u;
+    static std::uint32_t const MandokirEntry = 11382u;
+
+    bool mandokirObservedAlive = false;
+    for (HostileSnapshot const& hostile : snapshot.hostiles)
+        if (hostile.guid && hostile.entry == MandokirEntry && hostile.alive)
+        {
+            mandokirObservedAlive = true;
+            break;
+        }
+
+    bool sourceComplete = snapshot.hasGroupRaidObservation &&
+        snapshot.groupRaidObservation.group.coreGroupId ==
+            snapshot.groupIdentity.coreGroupId &&
+        snapshot.groupRaidObservation.group.generation ==
+            snapshot.groupIdentity.generation &&
+        snapshot.groupRaidObservation.membership.IsValid() &&
+        snapshot.groupRaidObservation.epoch.IsValid();
+
+    GroupRaid::GroupRaidObservationPartition const* localPartition = nullptr;
+    std::size_t localPartitionMatches = 0;
+    if (sourceComplete)
+        for (GroupRaid::GroupRaidObservationPartition const& partition :
+             snapshot.groupRaidObservation.partitions)
+            if (partition.partition.mapId == snapshot.mapId &&
+                partition.partition.instanceId == snapshot.instanceId)
+            {
+                localPartition = &partition;
+                ++localPartitionMatches;
+            }
+
+    std::uint32_t sourceAgeMs = 0;
+    bool const localPartitionFresh =
+        localPartitionMatches == 1 && localPartition &&
+        localPartition->partition.IsValid() && localPartition->epoch.IsValid() &&
+        localPartition->fresh && localPartition->usable &&
+        localPartition->completeness == GroupRaid::ObservationCompleteness::Complete &&
+        GroupRaid::ObservationSampleIsNotOlder(nowMs, localPartition->sampledAtMs) &&
+        (sourceAgeMs = static_cast<std::uint32_t>(
+            nowMs - localPartition->sampledAtMs)) <= MaxGroupObservationAgeMs;
+    sourceComplete = sourceComplete && localPartitionFresh;
+
+    std::size_t localObservationCount = 0;
+    bool positiveWatchObserved = false;
+    std::vector<Guid> localActors;
+    auto eraseWatchState = [&](Guid actorGuid)
+    {
+        m_mandokirWatchConstraints.erase(
+            std::remove_if(m_mandokirWatchConstraints.begin(),
+                m_mandokirWatchConstraints.end(),
+                [&](MandokirWatchConstraintState const& state)
+                {
+                    return state.actorGuid == actorGuid &&
+                        state.encounterId == m_encounterId;
+                }),
+            m_mandokirWatchConstraints.end());
+    };
+
+    if (snapshot.hasGroupRaidObservation)
+        for (GroupRaid::GroupRaidObservationMember const& member :
+             snapshot.groupRaidObservation.members)
+        {
+            if (!member.hasMapObservation ||
+                member.partition.mapId != snapshot.mapId ||
+                member.partition.instanceId != snapshot.instanceId)
+                continue;
+
+            ++localObservationCount;
+            Guid const actorGuid = member.rosterMember.guid;
+            localActors.push_back(actorGuid);
+            GroupRaid::MapMemberObservation const& values =
+                member.mapObservation;
+            if (!actorGuid || values.memberGuid != actorGuid ||
+                member.completeness != GroupRaid::ObservationCompleteness::Complete ||
+                !values.IsValid())
+            {
+                sourceComplete = false;
+                continue;
+            }
+
+            bool const auraFieldPresent =
+                (values.validFields & GroupRaid::MemberFieldAuras) != 0;
+            bool const auraComplete = values.HasCompleteAuraList();
+            if (!auraComplete)
+                sourceComplete = false;
+            if (!auraFieldPresent)
+                continue;
+
+            GroupRaid::MapMemberAuraObservation const* watchAura = nullptr;
+            std::size_t watchAuraCount = 0;
+            for (GroupRaid::MapMemberAuraObservation const& aura : values.auras)
+                if (aura.spellId == WatchSpellId)
+                {
+                    watchAura = &aura;
+                    ++watchAuraCount;
+                }
+
+            if (!watchAuraCount)
+            {
+                if (auraComplete)
+                    eraseWatchState(actorGuid);
+                continue;
+            }
+
+            positiveWatchObserved = true;
+            if (watchAuraCount != 1 || !watchAura->casterGuid)
+                sourceComplete = false;
+
+            auto stateIt = std::find_if(
+                m_mandokirWatchConstraints.begin(),
+                m_mandokirWatchConstraints.end(),
+                [&](MandokirWatchConstraintState const& state)
+                {
+                    return state.actorGuid == actorGuid &&
+                        state.encounterId == m_encounterId;
+                });
+            if (stateIt == m_mandokirWatchConstraints.end())
+            {
+                if (m_mandokirWatchConstraints.size() >=
+                    MaxMandokirWatchActors)
+                {
+                    sourceComplete = false;
+                    continue;
+                }
+                MandokirWatchConstraintState state;
+                state.actorGuid = actorGuid;
+                state.encounterId = m_encounterId;
+                m_mandokirWatchConstraints.push_back(state);
+                stateIt = m_mandokirWatchConstraints.end() - 1;
+            }
+
+            MandokirWatchConstraintState& state = *stateIt;
+            Guid const bossGuid = watchAuraCount == 1
+                ? watchAura->casterGuid : 0;
+            if (state.bossGuid && bossGuid && state.bossGuid != bossGuid)
+                state.hasAnchor = false;
+            state.bossGuid = bossGuid;
+
+            if (watchAura->remainingTimeKnown && watchAura->remainingMs)
+                state.lifetimeMs = std::min<std::uint32_t>(
+                    watchAura->remainingMs,
+                    MaxHardActionConstraintLifetimeMs);
+            else
+            {
+                state.lifetimeMs = MissingAuraLifetimeMs;
+                sourceComplete = false;
+            }
+            state.observedAtMs = nowMs;
+
+            bool fearForWatchedBoss = false;
+            bool anyFearAura = false;
+            for (GroupRaid::MapMemberAuraObservation const& aura : values.auras)
+                if (aura.spellId == FearSpellId)
+                {
+                    anyFearAura = true;
+                    if (bossGuid && aura.casterGuid == bossGuid)
+                        fearForWatchedBoss = true;
+                }
+            if (anyFearAura && !fearForWatchedBoss && !auraComplete)
+                sourceComplete = false;
+
+            bool const positionKnown =
+                (values.validFields & GroupRaid::MemberFieldPosition) != 0 &&
+                std::isfinite(values.x) && std::isfinite(values.y);
+            if (fearForWatchedBoss)
+            {
+                if (positionKnown)
+                {
+                    // Mandokir's script re-anchors during the matching Fear Aura.
+                    state.anchorX = values.x;
+                    state.anchorY = values.y;
+                    state.hasAnchor = true;
+                    state.radiusYards = 8.0f;
+                }
+                else
+                    sourceComplete = false;
+            }
+            else
+            {
+                state.radiusYards = 2.0f;
+                if (!state.hasAnchor && positionKnown)
+                {
+                    // If observation starts after Aura application, the first
+                    // positive Watch sample is the safest available anchor.
+                    state.anchorX = values.x;
+                    state.anchorY = values.y;
+                    state.hasAnchor = true;
+                }
+            }
+        }
+
+    if (!localPartitionFresh ||
+        (localPartition && localObservationCount != localPartition->memberCount))
+        sourceComplete = false;
+
+    if (localPartitionFresh)
+        m_mandokirWatchConstraints.erase(
+            std::remove_if(m_mandokirWatchConstraints.begin(),
+                m_mandokirWatchConstraints.end(),
+                [&](MandokirWatchConstraintState const& state)
+                {
+                    return state.encounterId == m_encounterId &&
+                        std::find(localActors.begin(), localActors.end(),
+                                  state.actorGuid) == localActors.end();
+                }),
+            m_mandokirWatchConstraints.end());
+
+    m_mandokirWatchConstraints.erase(
+        std::remove_if(m_mandokirWatchConstraints.begin(),
+            m_mandokirWatchConstraints.end(),
+            [&](MandokirWatchConstraintState const& state)
+            {
+                return static_cast<std::uint32_t>(
+                    nowMs - state.observedAtMs) >= state.lifetimeMs;
+            }),
+        m_mandokirWatchConstraints.end());
+
+    bool const hasRetainedWatch = !m_mandokirWatchConstraints.empty();
+    bool const watchRelevant = mandokirObservedAlive ||
+        positiveWatchObserved || hasRetainedWatch;
+    if (!watchRelevant)
+    {
+        m_mandokirWatchConstraints.clear();
+        m_snapshot.hardActionConstraints = HardActionConstraintSet();
+        return true;
+    }
+
+    nextSet.snapshotEpoch = snapshot.epoch;
+    nextSet.coverage = sourceComplete
+        ? HardActionConstraintCoverage::Complete
+        : HardActionConstraintCoverage::Partial;
+
+    for (MandokirWatchConstraintState const& state :
+         m_mandokirWatchConstraints)
+    {
+        if (!state.actorGuid || state.encounterId != m_encounterId ||
+            !state.lifetimeMs ||
+            state.lifetimeMs > MaxHardActionConstraintLifetimeMs)
+        {
+            nextSet.coverage = HardActionConstraintCoverage::Partial;
+            continue;
+        }
+
+        HardActionConstraint noAttackOrCast;
+        noAttackOrCast.actorGuid = state.actorGuid;
+        noAttackOrCast.referenceGuid = state.bossGuid;
+        noAttackOrCast.encounterId = state.encounterId;
+        noAttackOrCast.observedAtMs = state.observedAtMs;
+        noAttackOrCast.lifetimeMs = state.lifetimeMs;
+        noAttackOrCast.kind = HardActionConstraintKind::NoAttackOrCast;
+        nextSet.constraints.push_back(noAttackOrCast);
+
+        if (state.bossGuid)
+        {
+            HardActionConstraint noThreat;
+            noThreat.actorGuid = state.actorGuid;
+            noThreat.referenceGuid = state.bossGuid;
+            noThreat.encounterId = state.encounterId;
+            noThreat.observedAtMs = state.observedAtMs;
+            noThreat.lifetimeMs = state.lifetimeMs;
+            noThreat.kind = HardActionConstraintKind::NoThreatIncreaseAgainst;
+            nextSet.constraints.push_back(noThreat);
+        }
+
+        HardActionConstraint movement;
+        movement.actorGuid = state.actorGuid;
+        movement.encounterId = state.encounterId;
+        movement.observedAtMs = state.observedAtMs;
+        movement.lifetimeMs = state.lifetimeMs;
+        if (state.hasAnchor)
+        {
+            movement.kind = HardActionConstraintKind::StayWithinRadius2D;
+            movement.anchorX = state.anchorX;
+            movement.anchorY = state.anchorY;
+            movement.radiusYards = state.radiusYards;
+        }
+        else
+            movement.kind = HardActionConstraintKind::NoMovement;
+        nextSet.constraints.push_back(movement);
+    }
+
+    if (nextSet.constraints.size() > MaxHardActionConstraints)
+        nextSet.coverage = HardActionConstraintCoverage::Partial;
+    m_snapshot.hardActionConstraints = std::move(nextSet);
+    return true;
 }
 
 std::vector<PartyMemberStateChange>

@@ -134,6 +134,10 @@ bool ObservePartyCoordinatorEncounter(std::uint32_t groupId, std::uint32_t mapId
                                       PartySnapshot const& snapshot,
                                       std::uint32_t nowMs, std::uint32_t settleMs,
                                       EncounterTransition& transition);
+bool RefreshPartyCoordinatorHardActionConstraints(
+    std::uint64_t expectedIncarnationId,
+    std::uint32_t groupId, std::uint32_t mapId, std::uint32_t instanceId,
+    PartySnapshot const& snapshot, std::uint32_t nowMs);
 // Close an active encounter only through its existing exact Group/Map/instance shard.
 // The transition is detached value data; Host retains trace formatting/output.
 bool ClosePartyCoordinatorEncounter(std::uint32_t groupId, std::uint32_t mapId,

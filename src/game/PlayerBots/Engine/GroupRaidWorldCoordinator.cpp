@@ -4,6 +4,7 @@
 #include "EncounterObservationStore.h"
 #include "GroupRaidAssignmentAuthority.h"
 #include "GroupRaidCandidateProducer.h"
+#include "GroupRaidEncounterObjectiveProviderCatalog.h"
 
 #include <memory>
 #include <vector>
@@ -104,6 +105,29 @@ void ProcessGroupRaidWorldFrame(
         if (healProduced != CandidateProductionResult::Produced &&
             healProduced != CandidateProductionResult::NoCandidates)
             continue;
+
+        EncounterObservationFrame encounterObservation;
+        std::vector<EncounterObjectiveCandidate> objectiveCandidates;
+        if (CopyCurrentEncounterObservation(
+                roster.group, roster.membership, arbitrationNowMs,
+                EncounterObservationDefaultMaxSourceAgeMs(), encounterObservation))
+        {
+            EncounterObjectiveProviderResult const providerResult =
+                GroupRaidEncounterObjectiveProviderCatalog::Instance().BuildCandidates(
+                    observation, encounterObservation, arbitrationNowMs,
+                    objectiveCandidates);
+            if (providerResult == EncounterObjectiveProviderResult::Produced)
+            {
+                std::vector<AuthorizedAssignment> activeObjectiveAssignments;
+                if (authority->CopyActiveObjectiveAssignments(
+                        arbitrationNowMs, activeObjectiveAssignments))
+                {
+                    AppendGroupRaidObjectiveCandidates(
+                        observation, objectiveCandidates, activeObjectiveAssignments,
+                        arbitrationNowMs, 5000u, batch);
+                }
+            }
+        }
 
         std::vector<AuthorizedAssignment> accepted;
         authority->Arbitrate(batch.candidates, arbitrationNowMs, accepted);

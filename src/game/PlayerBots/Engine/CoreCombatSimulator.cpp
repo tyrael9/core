@@ -10421,10 +10421,10 @@ bool RunEngineCoreRealGroupThreatSnapshotSmokeTest(
                                     member->bindingGeneration.value ==
                                         observedPlayer->GetMapBindingGeneration() &&
                                     (member->validFields & (KnownMemberObservationFieldMask() &
-                                        ~MemberFieldEncounterCapabilities)) ==
+                                        ~PartyBotEngine::GroupRaid::MemberFieldEncounterCapabilities)) ==
                                         (KnownMemberObservationFieldMask() &
-                                         ~MemberFieldEncounterCapabilities) &&
-                                    (!(member->validFields & MemberFieldEncounterCapabilities) ||
+                                         ~PartyBotEngine::GroupRaid::MemberFieldEncounterCapabilities) &&
+                                    (!(member->validFields & PartyBotEngine::GroupRaid::MemberFieldEncounterCapabilities) ||
                                      member->encounterCapabilities.IsValid()) &&
                                     member->health == observedPlayer->GetHealth() &&
                                     member->maxHealth == observedPlayer->GetMaxHealth() &&

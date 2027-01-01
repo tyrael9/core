@@ -478,8 +478,18 @@ inline CandidateProductionResult AppendGroupRaidObjectiveCandidates(
             if (!SameEncounterObjectiveDefinition(a.objective, objective) ||
                 a.slot.subjectGuid != objective.subjectGuid || a.slot.responsibility != responsibility ||
                 a.slot.discriminator >= objective.maximumActorCount || !a.lifecycle.ownerGuid ||
-                !a.ownerBinding.IsValid() || !owners.insert(a.lifecycle.ownerGuid).second ||
-                !seats.insert(a.slot.discriminator).second) return CandidateProductionResult::InvalidObservation;
+                !a.ownerBinding.IsValid() || !a.lifecycle.IsValid() ||
+                !a.slot.IsValid() || !a.objective.IsValid())
+                return CandidateProductionResult::InvalidObservation;
+            auto const activeOwner = std::find_if(observation.members.begin(), observation.members.end(),
+                [&a](GroupRaidObservationMember const& member)
+                { return member.rosterMember.guid == a.lifecycle.ownerGuid; });
+            if (activeOwner == observation.members.end() ||
+                activeOwner->mapObservation.bindingGeneration != a.ownerBinding ||
+                !GroupRaidObjectiveMemberHasCapabilities(*activeOwner, objective) ||
+                !owners.insert(a.lifecycle.ownerGuid).second ||
+                !seats.insert(a.slot.discriminator).second)
+                return CandidateProductionResult::InvalidObservation;
         }
         struct Owner { Guid guid = 0; MemberBindingGeneration binding; };
         std::vector<Owner> eligible;

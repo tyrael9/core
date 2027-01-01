@@ -314,6 +314,45 @@ void TestObjectiveRequiredActorCountIsAllOrNoneAndEpochFenced()
     Check(AppendGroupRaidObjectiveCandidates(o,{objective},{},1300u,5000u,batch)==CandidateProductionResult::InvalidObservation,"stale objective epoch rejected");
     Check(batch.candidates.size()==initial && batch.objectiveCandidateCount==0u,"invalid objective leaves batch unchanged");
 }
+void TestObjectiveProducerContinuesAroundCurrentActiveSeats()
+{
+    GroupRaidObservation o = MakeObservation(13u);
+    SetObjectiveCapabilities(o.members[4],GroupRaidRoleTank,1u,{7001u,7002u},ObservationCompleteness::Complete);
+    SetObjectiveCapabilities(o.members[20],GroupRaidRoleTank,1u,{7001u,7002u},ObservationCompleteness::Partial);
+    SetObjectiveCapabilities(o.members[28],GroupRaidRoleTank,1u,{7001u,7002u},ObservationCompleteness::Complete);
+    EncounterObjectiveCandidate objective = MakeObjective(o);
+    AuthorizedAssignment active;
+    active.lifecycle.group=o.group; active.lifecycle.membership=o.membership;
+    active.lifecycle.hasEncounter=true; active.lifecycle.encounter=objective.identity.encounter;
+    active.lifecycle.hasObjective=true; active.lifecycle.objective=objective.identity;
+    active.lifecycle.id.value=1u; active.lifecycle.generation.value=1u;
+    active.lifecycle.sourceObservationEpoch=o.epoch; active.lifecycle.ownerGuid=1004u;
+    active.lifecycle.state=AssignmentState::Assigned; active.lifecycle.hasExpiry=true;
+    active.lifecycle.expiresAtMs=6000u;
+    active.slot.responsibility=AssignmentResponsibility::WorldInteraction;
+    active.slot.subjectGuid=objective.subjectGuid; active.slot.discriminator=0u;
+    active.slot.hasObjective=true; active.slot.objective=objective.identity;
+    active.ownerBinding=o.members[4].mapObservation.bindingGeneration;
+    active.hasObjective=true; active.objective=objective;
+    GroupRaidCandidateBatch batch;
+    Check(BuildGroupRaidCandidateBatch(o,1400u,5000u,batch)==CandidateProductionResult::Produced,
+          "active-seat continuity test builds the base Group batch");
+    Check(AppendGroupRaidObjectiveCandidates(o,{objective},{active},1400u,5000u,batch)==
+              CandidateProductionResult::Produced,
+          "current active seat allows remaining objective seats to be proposed");
+    std::vector<AssignmentCandidate> rows;
+    for (AssignmentCandidate const& c : batch.candidates) if(c.hasObjective) rows.push_back(c);
+    Check(rows.size()==2u && rows[0].ownerGuid==1020u && rows[0].slot.discriminator==1u &&
+              rows[1].ownerGuid==1028u && rows[1].slot.discriminator==2u,
+          "active owner/seat zero is preserved and remaining seats stay deterministic");
+    active.ownerBinding.value=9u;
+    GroupRaidCandidateBatch staleBatch;
+    Check(BuildGroupRaidCandidateBatch(o,1400u,5000u,staleBatch)==CandidateProductionResult::Produced,
+          "stale active binding test rebuilds a separate base batch");
+    Check(AppendGroupRaidObjectiveCandidates(o,{objective},{active},1400u,5000u,staleBatch)==
+              CandidateProductionResult::InvalidObservation && staleBatch.objectiveCandidateCount==0u,
+          "stale active objective owner binding fails closed");
+}
 void TestPartialAndEmptyBatch()
 {
     GroupRaidObservation complete=MakeObservation(1);
@@ -350,6 +389,7 @@ int main()
     TestGroupWideHealCoverageSubtractsAllSupportedCredit();
     TestObjectiveProducerMatchesSharedCapabilitiesAndFillsSeats();
     TestObjectiveRequiredActorCountIsAllOrNoneAndEpochFenced();
+    TestObjectiveProducerContinuesAroundCurrentActiveSeats();
     if(failures) return EXIT_FAILURE;
     std::cout<<"PASS: Group/Raid candidate producer tests"<<std::endl;
     return EXIT_SUCCESS;

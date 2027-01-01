@@ -713,6 +713,51 @@ void TestInstanceSourceProgressGroupsAreMapScopedAndFailClosed()
               EncounterObservationValidationResult::AcceptedComplete,
           "complete Aura list without the spell represents zero Power stacks and agrees at zero");
 
+    // The pinned instance script only refreshes Power stacks while Hakkar is
+    // alive. A complete Aura list on a dead/unknown-life observer is not
+    // evidence that its missing Aura represents zero stacks.
+    input.epoch.value = 8;
+    input.sampledAtMs = 1049;
+    input.subjects.front().alive = EncounterFactState::False;
+    EncounterMapPartitionCursor deadObserverSource;
+    Check(ApplyEncounterMapPartitionObservation(deadObserverSource, input) ==
+              EncounterMapPartitionApplyResult::AcceptedComplete,
+          "dead Hakkar remains a valid observed subject");
+    EncounterObservationCursor deadObserverCursor;
+    EncounterObservationFrame deadObserverFrame;
+    Check(ReduceEncounterObservation(groupObservation, MakeSession(group),
+              {deadObserverSource}, 1055, 100, 50,
+              deadObserverCursor, deadObserverFrame) ==
+              EncounterObservationReductionResult::AcceptedComplete &&
+          !deadObserverFrame.instanceSourcePartitions.front().progressGroups.front().observerAuraKnown &&
+          deadObserverFrame.instanceSourcePartitions.front().progressGroups.front().observerAuraStackCount == 0 &&
+          deadObserverFrame.instanceSourcePartitions.front().progressGroups.front().auraAgreement ==
+              EncounterInstanceSourceProgressAuraAgreement::Unknown &&
+          ValidateEncounterObservationFrame(deadObserverFrame, group, membership, 1055, 100) ==
+              EncounterObservationValidationResult::AcceptedComplete,
+          "dead Hakkar cannot turn Aura absence into a known zero-stack observation");
+
+    input.epoch.value = 9;
+    input.sampledAtMs = 1050;
+    input.subjects.front().alive = EncounterFactState::Unknown;
+    EncounterMapPartitionCursor unknownAliveObserverSource;
+    Check(ApplyEncounterMapPartitionObservation(unknownAliveObserverSource, input) ==
+              EncounterMapPartitionApplyResult::AcceptedComplete,
+          "Hakkar with unknown life state remains a valid observed subject");
+    EncounterObservationCursor unknownAliveObserverCursor;
+    EncounterObservationFrame unknownAliveObserverFrame;
+    Check(ReduceEncounterObservation(groupObservation, MakeSession(group),
+              {unknownAliveObserverSource}, 1056, 100, 50,
+              unknownAliveObserverCursor, unknownAliveObserverFrame) ==
+              EncounterObservationReductionResult::AcceptedComplete &&
+          !unknownAliveObserverFrame.instanceSourcePartitions.front().progressGroups.front().observerAuraKnown &&
+          unknownAliveObserverFrame.instanceSourcePartitions.front().progressGroups.front().observerAuraStackCount == 0 &&
+          unknownAliveObserverFrame.instanceSourcePartitions.front().progressGroups.front().auraAgreement ==
+              EncounterInstanceSourceProgressAuraAgreement::Unknown &&
+          ValidateEncounterObservationFrame(unknownAliveObserverFrame, group, membership, 1056, 100) ==
+              EncounterObservationValidationResult::AcceptedComplete,
+          "unknown Hakkar life state cannot turn Aura absence into a known zero-stack observation");
+
 }
 
 void TestJeklikBatFormIsPositivePhaseOneEvidence()

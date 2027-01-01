@@ -484,6 +484,7 @@ inline EncounterObservationReductionResult ReduceEncounterObservation(
                         break;
                     }
                 if (!subject ||
+                    subject->alive != EncounterFactState::True ||
                     !(subject->validFields & EncounterSubjectHasAuras))
                     continue;
 

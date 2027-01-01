@@ -424,6 +424,7 @@ inline EncounterObservationValidationResult ValidateEncounterObservationFrame(
                     break;
                 }
             if (!observerSubject ||
+                observerSubject->alive != EncounterFactState::True ||
                 !(observerSubject->validFields & EncounterSubjectHasAuras))
                 continue;
 

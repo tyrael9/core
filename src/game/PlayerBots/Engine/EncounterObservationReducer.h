@@ -355,6 +355,50 @@ inline EncounterObservationReductionResult ReduceEncounterObservation(
         reduced.subjects.reserve(subjectsByGuid.size());
         for (auto const& subject : subjectsByGuid)
             reduced.subjects.push_back(subject.second);
+
+        // Bind each curated source only to a positively observed Creature
+        // with its exact entry in the same Map lifetime. A missing match is
+        // Unknown because this subject census can be Partial.
+        for (EncounterObservationInstanceSourcePartition& sourceValues :
+             reduced.instanceSourcePartitions)
+        {
+            if (sourceValues.snapshot.completeness ==
+                EncounterInstanceSourceCompleteness::Unknown)
+                continue;
+
+            for (EncounterInstanceSourceObservation const& sourceRow :
+                 sourceValues.snapshot.sources)
+            {
+                EncounterInstanceSourceSubjectBinding binding;
+                binding.sourceId = sourceRow.sourceId;
+                std::size_t matchCount = 0;
+                Guid matchedGuid = 0;
+                if (sourceRow.subjectEntry != 0)
+                {
+                    for (EncounterSubjectObservation const& subject : reduced.subjects)
+                        if (subject.sourcePartition == sourceValues.partition &&
+                            subject.kind == EncounterSubjectKind::Creature &&
+                            subject.entry == sourceRow.subjectEntry)
+                        {
+                            ++matchCount;
+                            matchedGuid = subject.guid;
+                        }
+                }
+                if (matchCount == 1)
+                {
+                    binding.state =
+                        EncounterInstanceSourceSubjectBindingState::Unique;
+                    binding.subjectGuid = matchedGuid;
+                }
+                else if (matchCount > 1)
+                {
+                    binding.state =
+                        EncounterInstanceSourceSubjectBindingState::Ambiguous;
+                }
+                // Zero matches or no audited entry mapping stays Unknown.
+                sourceValues.subjectBindings.push_back(binding);
+            }
+        }
     }
 
     reduced.completeness = complete

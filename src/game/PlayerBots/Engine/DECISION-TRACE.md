@@ -11,7 +11,7 @@ The trace must answer:
 - Which action won arbitration, what was attempted, and what did the Core return?
 - What happened to target assignments, reservations, threat, health, casts and deaths before the fight failed or ended?
 
-This contract describes the target trace for New Engine Mode. The current Shadow summary/decision records are an earlier, incomplete diagnostic format and do not satisfy this contract.
+This contract describes the Engine-only PartyBot runtime trace. The older Shadow summary/decision records are historical, incomplete diagnostics and do not satisfy this contract. The Legacy/Shadow/NewEngine selector and `PlayerBot.EngineAuthority` / `PlayerBot.EngineShadow` settings were retired in §144.
 
 ## Correlation model
 
@@ -117,13 +117,13 @@ Post-fight analysis should distinguish:
 
 A log analysis must not assume that a selected candidate was executed. Only an action_result/authoritative execution record proves that an action was attempted or accepted.
 
-### F62c Shadow-only Warrior Taunt candidate records
+### F62c historical Shadow-only Warrior Taunt candidate records (retired in §144)
 
 F62c uses the existing `candidate` event schema with action `shadow_warrior_taunt_diagnostic`. The `status` and `reason` fields expose snapshot and live-preflight outcomes, including `warrior_taunt_gcd_active`, `warrior_taunt_spell_not_ready`, `warrior_taunt_insufficient_resource`, `warrior_taunt_target_cc_protected`, `warrior_taunt_out_of_range` and `warrior_taunt_line_of_sight_blocked`. A `Selected` status means only that the read-only Shadow evaluator would select the candidate. It does not mean `StartWarriorTaunt` or Core `CastSpell` was called. In Shadow authority Legacy remains the executor; only actual Core cast result/terminal records prove a Legacy cast attempt/outcome.
 
 The `party_snapshot` heartbeat now serializes up to five threat-reference rows per hostile (up from two) so a five-player group can compare the Tank, healer and DPS values against the hostile's current victim. Threat values in this compact field are encoded in tenths; `refs_omitted` remains explicit when more rows exist. Correlate the hostile GUID and `victimGuid` across successive snapshots rather than inferring a Taunt from candidate status alone.
 
-The F62c acceptance fixture is automated in `RunEngineCoreWarriorTauntEngineActionSmokeTest`; it does not require a manually operated test realm. For optional later trace inspection, set `PlayerBot.EngineAuthority=1` and `PlayerBot.DecisionTrace=1` and filter for `action=shadow_warrior_taunt_diagnostic`. The candidate/action is registered only by `RegisterDefaultShadowStrategies`; NewEngine production registration remains unchanged.
+The F62c acceptance fixture was automated in `RunEngineCoreWarriorTauntEngineActionSmokeTest`; it did not require a manually operated test realm. Its former instructions to set `PlayerBot.EngineAuthority=1` are obsolete: those settings and `RegisterDefaultShadowStrategies` were removed by §144. Treat `shadow_warrior_taunt_diagnostic` only as a historical trace schema/example, not as an action that can be enabled on the current branch.
 
 ## Current implementation status and remaining gaps
 

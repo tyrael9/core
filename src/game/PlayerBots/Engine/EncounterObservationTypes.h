@@ -3,12 +3,14 @@
 
 #include "GroupRaidSourceObservationTypes.h"
 
+#include <cstddef>
 #include <cstdint>
 #include <vector>
 
 namespace PartyBotEngine {
 namespace GroupRaid {
 
+static std::size_t const MaxEncounterObservationPartitions = 40;
 static std::size_t const MaxEncounterObservationSubjects = 512;
 static std::size_t const MaxEncounterObservationAurasPerSubject = 128;
 

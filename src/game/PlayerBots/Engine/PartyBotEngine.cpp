@@ -690,16 +690,14 @@ bool ObservePartyCoordinatorEncounter(
     return true;
 }
 
-bool PublishPartyCoordinatorHardActionConstraints(
+bool RefreshPartyCoordinatorHardActionConstraints(
     std::uint64_t expectedIncarnationId,
     std::uint32_t groupId, std::uint32_t mapId, std::uint32_t instanceId,
-    PartySnapshot const& snapshot,
-    HardActionConstraintSet const& constraints)
+    PartySnapshot const& snapshot, std::uint32_t nowMs)
 {
     if (!expectedIncarnationId || !groupId ||
         snapshot.groupId != groupId || snapshot.mapId != mapId ||
-        snapshot.instanceId != instanceId || !snapshot.epoch ||
-        !constraints.IsValidForSnapshot(snapshot.epoch))
+        snapshot.instanceId != instanceId || !snapshot.epoch)
         return false;
 
     std::shared_ptr<PartyCoordinator> const coordinator =
@@ -707,7 +705,7 @@ bool PublishPartyCoordinatorHardActionConstraints(
     if (!coordinator ||
         coordinator->GetIncarnationId() != expectedIncarnationId)
         return false;
-    return coordinator->PublishHardActionConstraints(snapshot, constraints);
+    return coordinator->RefreshHardActionConstraints(snapshot, nowMs);
 }
 
 bool ClosePartyCoordinatorEncounter(

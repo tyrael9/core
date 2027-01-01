@@ -78,7 +78,6 @@
 #include "FollowPartyLeaderTrigger.h"
 #include "FollowPartyMemberAction.h"
 #include "BotBehaviorState.h"
-#include "EncounterContent/ZulGurub/MandokirWatchProvider.h"
 #include "AutoResurrectSelfTrigger.h"
 #include "AutoResurrectSelfAction.h"
 #include "ResurrectionPolicy.h"
@@ -627,8 +626,7 @@ HardActionConstraint MakeNoThreatConstraint(
 
 PartySnapshot MakeMandokirWatchSnapshot(
     Fixture const& fixture, std::uint32_t epoch, std::uint32_t sampledAtMs,
-    bool fearActive, bool auraComplete, float playerX,
-    Guid watchedActorGuid = 0)
+    bool fearActive, bool auraComplete, float playerX)
 {
     PartySnapshot snapshot = fixture.snapshot;
     snapshot.epoch = epoch;
@@ -636,8 +634,6 @@ PartySnapshot MakeMandokirWatchSnapshot(
     snapshot.hasGroupRaidObservation = true;
     snapshot.groupIdentity.coreGroupId = snapshot.groupId;
     snapshot.groupIdentity.generation = 3u;
-    if (!watchedActorGuid)
-        watchedActorGuid = fixture.bot.guid;
 
     GroupRaid::GroupRaidObservation observation;
     observation.group = snapshot.groupIdentity;
@@ -654,52 +650,44 @@ PartySnapshot MakeMandokirWatchSnapshot(
     partition.epoch.value = epoch;
     partition.sampledAtMs = sampledAtMs;
     partition.completeness = GroupRaid::ObservationCompleteness::Complete;
-    partition.memberCount = watchedActorGuid == fixture.bot.guid ? 1u : 2u;
+    partition.memberCount = 1u;
     partition.fresh = true;
     partition.usable = true;
     observation.partitions.push_back(partition);
 
-    auto addMember = [&](Guid actorGuid, bool watched, float x)
+    GroupRaid::GroupRaidObservationMember watched;
+    watched.rosterMember.guid = fixture.bot.guid;
+    watched.completeness = GroupRaid::ObservationCompleteness::Complete;
+    watched.hasMapObservation = true;
+    watched.partition = partition.partition;
+    watched.mapObservation.memberGuid = fixture.bot.guid;
+    watched.mapObservation.bindingGeneration.value = 1u;
+    watched.mapObservation.validFields =
+        GroupRaid::MemberFieldPosition | GroupRaid::MemberFieldAuras;
+    watched.mapObservation.x = playerX;
+    watched.mapObservation.y = 0.0f;
+    watched.mapObservation.z = 0.0f;
+    watched.mapObservation.orientation = 0.0f;
+    watched.mapObservation.auraCompleteness = auraComplete
+        ? GroupRaid::ObservationCompleteness::Complete
+        : GroupRaid::ObservationCompleteness::Partial;
+
+    GroupRaid::MapMemberAuraObservation watchAura;
+    watchAura.spellId = 24314u;
+    watchAura.casterGuid = 9000u;
+    watchAura.stackCount = 1u;
+    watchAura.stackCountKnown = true;
+    watchAura.remainingMs = 5000u;
+    watchAura.remainingTimeKnown = true;
+    watched.mapObservation.auras.push_back(watchAura);
+    if (fearActive)
     {
-        GroupRaid::GroupRaidObservationMember member;
-        member.rosterMember.guid = actorGuid;
-        member.completeness = GroupRaid::ObservationCompleteness::Complete;
-        member.hasMapObservation = true;
-        member.partition = partition.partition;
-        member.mapObservation.memberGuid = actorGuid;
-        member.mapObservation.bindingGeneration.value = 1u;
-        member.mapObservation.validFields =
-            GroupRaid::MemberFieldPosition | GroupRaid::MemberFieldAuras;
-        member.mapObservation.x = x;
-        member.mapObservation.y = 0.0f;
-        member.mapObservation.z = 0.0f;
-        member.mapObservation.orientation = 0.0f;
-        member.mapObservation.auraCompleteness = auraComplete
-            ? GroupRaid::ObservationCompleteness::Complete
-            : GroupRaid::ObservationCompleteness::Partial;
-        if (watched)
-        {
-            GroupRaid::MapMemberAuraObservation watchAura;
-            watchAura.spellId = 24314u;
-            watchAura.casterGuid = 9000u;
-            watchAura.stackCount = 1u;
-            watchAura.stackCountKnown = true;
-            watchAura.remainingMs = 5000u;
-            watchAura.remainingTimeKnown = true;
-            member.mapObservation.auras.push_back(watchAura);
-            if (fearActive)
-            {
-                GroupRaid::MapMemberAuraObservation fearAura = watchAura;
-                fearAura.spellId = 19134u;
-                fearAura.remainingMs = 500u;
-                member.mapObservation.auras.push_back(fearAura);
-            }
-        }
-        observation.members.push_back(member);
-    };
-    addMember(watchedActorGuid, true, playerX);
-    if (watchedActorGuid != fixture.bot.guid)
-        addMember(fixture.bot.guid, false, 1.0f);
+        GroupRaid::MapMemberAuraObservation fearAura = watchAura;
+        fearAura.spellId = 19134u;
+        fearAura.remainingMs = 500u;
+        watched.mapObservation.auras.push_back(fearAura);
+    }
+    observation.members.push_back(watched);
     snapshot.groupRaidObservation = observation;
 
     HostileSnapshot mandokir;
@@ -727,120 +715,125 @@ void TestMandokirWatchBuildsScopedConstraintsAndTracksFearReanchor()
 {
     Fixture fixture;
     StartHardConstraintTestEncounter(fixture);
-    std::uint64_t const encounterId = fixture.coordinator.GetEncounterId();
-    Guid const watchedHumanGuid = fixture.bot.guid + 1000u;
-    ZulGurub::MandokirWatchProvider provider;
-    HardActionConstraintSet initialSet;
 
-    // Shared Group/Raid evidence may describe a Human, not only the Bot
-    // currently executing the decision cycle.
     PartySnapshot initial = MakeMandokirWatchSnapshot(
-        fixture, 7u, 1000u, false, true, 0.0f, watchedHumanGuid);
-    assert(provider.Build(initial, encounterId, 1000u, initialSet));
+        fixture, 7u, 1000u, false, true, 0.0f);
+    fixture.coordinator.SetSnapshot(initial);
+    PartySnapshot const* current =
+        fixture.coordinator.GetSnapshotIfFresh(1000u, 250u);
+    assert(current);
+    assert(fixture.coordinator.RefreshHardActionConstraints(*current, 1000u));
+    current = fixture.coordinator.GetSnapshotIfFresh(1000u, 250u);
+    assert(current);
+    HardActionConstraintSet const& initialSet =
+        current->hardActionConstraints;
     assert(initialSet.coverage == HardActionConstraintCoverage::Complete);
     assert(initialSet.snapshotEpoch == 7u);
-    assert(FindConstraint(initialSet, watchedHumanGuid,
-                          HardActionConstraintKind::NoMovement));
-    assert(FindConstraint(initialSet, watchedHumanGuid,
+    HardActionConstraint const* initialMovement = FindConstraint(
+        initialSet, fixture.bot.guid,
+        HardActionConstraintKind::StayWithinRadius2D);
+    assert(initialMovement && initialMovement->anchorX == 0.0f &&
+           initialMovement->anchorY == 0.0f &&
+           initialMovement->radiusYards == 2.0f);
+    assert(FindConstraint(initialSet, fixture.bot.guid,
                           HardActionConstraintKind::NoAttackOrCast));
-    assert(FindConstraint(initialSet, watchedHumanGuid,
+    assert(FindConstraint(initialSet, fixture.bot.guid,
                           HardActionConstraintKind::NoThreatIncreaseAgainst));
 
+    ActionCandidate inside = Candidate("safe_move", 10.0f, ActionChannel::Movement);
+    inside.hasDestination = true;
+    inside.destinationX = 1.5f;
     ThreatImpactEstimate noThreat;
     noThreat.completeness = ThreatImpactCompleteness::NoThreat;
     noThreat.snapshotEpoch = initialSet.snapshotEpoch;
-
-    ActionCandidate movement = Candidate("move_while_watched", 10.0f,
-                                         ActionChannel::Movement);
     assert(EvaluateHardActionConstraints(
-        initialSet, initialSet.snapshotEpoch, encounterId,
-        watchedHumanGuid, movement, noThreat, 1000u) ==
-        HardActionConstraintResult::MovementForbidden);
-
-    ActionCandidate cast = Candidate("test_cast", 20.0f,
-                                     ActionChannel::GlobalCooldown);
-    assert(EvaluateHardActionConstraints(
-        initialSet, initialSet.snapshotEpoch, encounterId,
-        watchedHumanGuid, cast, noThreat, 1000u) ==
-        HardActionConstraintResult::AttackOrCastForbidden);
-
-    ActionCandidate attack = Candidate("arbitrary_attack_action", 20.0f,
-                                       ActionChannel::Targeting);
-    attack.capabilities = ActionCapabilityAutoAttack;
-    assert(EvaluateHardActionConstraints(
-        initialSet, initialSet.snapshotEpoch, encounterId,
-        watchedHumanGuid, attack, noThreat, 1000u) ==
-        HardActionConstraintResult::AttackOrCastForbidden);
-
-    // Diagnostic names do not grant semantics; typed capabilities do.
-    ActionCandidate nameOnly = Candidate("core_attack_target", 20.0f,
-                                         ActionChannel::Targeting);
-    assert(EvaluateHardActionConstraints(
-        initialSet, initialSet.snapshotEpoch, encounterId,
-        watchedHumanGuid, nameOnly, noThreat, 1000u) ==
+        initialSet, initialSet.snapshotEpoch, fixture.coordinator.GetEncounterId(),
+        fixture.bot.guid, inside, noThreat, 1000u) ==
         HardActionConstraintResult::Allowed);
 
-    ThreatImpactEstimate predictedThreat;
-    predictedThreat.completeness = ThreatImpactCompleteness::Complete;
-    predictedThreat.snapshotEpoch = initialSet.snapshotEpoch;
-    predictedThreat.impacts.push_back({
-        watchedHumanGuid, 9000u, 5.0f,
-        ThreatImpactSource::DirectDamage, ThreatImpactBound::UpperBound});
-    ActionCandidate harmful = Candidate(
-        "candidate_with_predicted_threat", 20.0f, ActionChannel::Utility);
+    ActionCandidate outside = inside;
+    outside.destinationX = 2.5f;
     assert(EvaluateHardActionConstraints(
-        initialSet, initialSet.snapshotEpoch, encounterId,
-        watchedHumanGuid, harmful, predictedThreat, 1000u) ==
-        HardActionConstraintResult::ThreatIncreaseAgainstProtectedHostile);
+        initialSet, initialSet.snapshotEpoch, fixture.coordinator.GetEncounterId(),
+        fixture.bot.guid, outside, noThreat, 1000u) ==
+        HardActionConstraintResult::MovementOutsideAllowedRadius);
 
+    ActionCandidate cast = Candidate("test_cast", 20.0f, ActionChannel::GlobalCooldown);
+    assert(EvaluateHardActionConstraints(
+        initialSet, initialSet.snapshotEpoch, fixture.coordinator.GetEncounterId(),
+        fixture.bot.guid, cast, noThreat, 1000u) ==
+        HardActionConstraintResult::AttackOrCastForbidden);
+    ActionCandidate attack = Candidate("core_attack_target", 20.0f, ActionChannel::Targeting);
+    assert(EvaluateHardActionConstraints(
+        initialSet, initialSet.snapshotEpoch, fixture.coordinator.GetEncounterId(),
+        fixture.bot.guid, attack, noThreat, 1000u) ==
+        HardActionConstraintResult::AttackOrCastForbidden);
+    assert(EvaluateHardActionConstraints(
+        initialSet, initialSet.snapshotEpoch, fixture.coordinator.GetEncounterId(),
+        fixture.bot.guid + 1u, cast, noThreat, 1000u) ==
+        HardActionConstraintResult::Allowed);
+
+    // Fear grants the 8-yard exception only for an Aura from the same Watch
+    // caster, and the source script re-anchors to the watched Player's position.
     PartySnapshot fearSample = MakeMandokirWatchSnapshot(
-        fixture, 8u, 1100u, true, true, 5.0f, watchedHumanGuid);
-    HardActionConstraintSet fearSet;
-    assert(provider.Build(fearSample, encounterId, 1100u, fearSet));
+        fixture, 8u, 1100u, true, true, 5.0f);
+    fixture.coordinator.SetSnapshot(fearSample);
+    current = fixture.coordinator.GetSnapshotIfFresh(1100u, 250u);
+    assert(current && fixture.coordinator.RefreshHardActionConstraints(*current, 1100u));
+    current = fixture.coordinator.GetSnapshotIfFresh(1100u, 250u);
+    assert(current);
     HardActionConstraint const* fearMovement = FindConstraint(
-        fearSet, watchedHumanGuid, HardActionConstraintKind::StayWithinRadius2D);
-    assert(fearSet.coverage == HardActionConstraintCoverage::Complete);
+        current->hardActionConstraints, fixture.bot.guid,
+        HardActionConstraintKind::StayWithinRadius2D);
+    assert(current->hardActionConstraints.coverage ==
+           HardActionConstraintCoverage::Complete);
     assert(fearMovement && fearMovement->anchorX == 5.0f &&
            fearMovement->radiusYards == 8.0f);
 
+    // After Fear ends, the last Fear-sampled position remains the anchor
+    // and the allowed movement radius returns to 2 yards.
     PartySnapshot afterFear = MakeMandokirWatchSnapshot(
-        fixture, 9u, 1200u, false, true, 6.0f, watchedHumanGuid);
-    HardActionConstraintSet afterFearSet;
-    assert(provider.Build(afterFear, encounterId, 1200u, afterFearSet));
+        fixture, 9u, 1200u, false, true, 6.0f);
+    fixture.coordinator.SetSnapshot(afterFear);
+    current = fixture.coordinator.GetSnapshotIfFresh(1200u, 250u);
+    assert(current && fixture.coordinator.RefreshHardActionConstraints(*current, 1200u));
+    current = fixture.coordinator.GetSnapshotIfFresh(1200u, 250u);
+    assert(current);
     HardActionConstraint const* resetMovement = FindConstraint(
-        afterFearSet, watchedHumanGuid,
+        current->hardActionConstraints, fixture.bot.guid,
         HardActionConstraintKind::StayWithinRadius2D);
     assert(resetMovement && resetMovement->anchorX == 5.0f &&
            resetMovement->radiusYards == 2.0f);
 
-    // Partial Aura evidence cannot prove Watch ended. Only that actor is held
-    // fail-closed; the fully observed teammate remains free to act.
+    // Empty Partial Aura lists never prove Watch ended; retain the prior
+    // actor/anchor and reject all candidates until Complete coverage returns.
     PartySnapshot partial = MakeMandokirWatchSnapshot(
-        fixture, 10u, 1300u, false, false, 6.0f, watchedHumanGuid);
+        fixture, 10u, 1300u, false, false, 6.0f);
     partial.groupRaidObservation.members[0].mapObservation.auras.clear();
-    HardActionConstraintSet partialSet;
-    assert(provider.Build(partial, encounterId, 1300u, partialSet));
-    assert(partialSet.coverage == HardActionConstraintCoverage::Partial);
-    assert(partialSet.incompleteActorGuids.size() == 1u &&
-           partialSet.incompleteActorGuids.front() == watchedHumanGuid);
-    assert(FindConstraint(partialSet, watchedHumanGuid,
+    fixture.coordinator.SetSnapshot(partial);
+    current = fixture.coordinator.GetSnapshotIfFresh(1300u, 250u);
+    assert(current && fixture.coordinator.RefreshHardActionConstraints(*current, 1300u));
+    current = fixture.coordinator.GetSnapshotIfFresh(1300u, 250u);
+    assert(current);
+    assert(current->hardActionConstraints.coverage ==
+           HardActionConstraintCoverage::Partial);
+    assert(FindConstraint(current->hardActionConstraints, fixture.bot.guid,
+                          HardActionConstraintKind::NoAttackOrCast));
+    assert(FindConstraint(current->hardActionConstraints, fixture.bot.guid,
                           HardActionConstraintKind::StayWithinRadius2D));
-    assert(EvaluateHardActionConstraints(
-        partialSet, partialSet.snapshotEpoch, encounterId,
-        watchedHumanGuid, cast, noThreat, 1300u) ==
-        HardActionConstraintResult::IncompleteCoverage);
-    assert(EvaluateHardActionConstraints(
-        partialSet, partialSet.snapshotEpoch, encounterId,
-        fixture.bot.guid, cast, noThreat, 1300u) ==
-        HardActionConstraintResult::Allowed);
 
+    // A fresh Complete empty Aura list authoritatively releases Watch.
     PartySnapshot ended = MakeMandokirWatchSnapshot(
-        fixture, 11u, 1400u, false, true, 6.0f, watchedHumanGuid);
+        fixture, 11u, 1400u, false, true, 6.0f);
     ended.groupRaidObservation.members[0].mapObservation.auras.clear();
-    HardActionConstraintSet endedSet;
-    assert(provider.Build(ended, encounterId, 1400u, endedSet));
-    assert(endedSet.coverage == HardActionConstraintCoverage::Complete);
-    assert(endedSet.constraints.empty());
+    fixture.coordinator.SetSnapshot(ended);
+    current = fixture.coordinator.GetSnapshotIfFresh(1400u, 250u);
+    assert(current && fixture.coordinator.RefreshHardActionConstraints(*current, 1400u));
+    current = fixture.coordinator.GetSnapshotIfFresh(1400u, 250u);
+    assert(current);
+    assert(current->hardActionConstraints.coverage ==
+           HardActionConstraintCoverage::Complete);
+    assert(current->hardActionConstraints.constraints.empty());
 }
 
 void TestHardActionConstraintsScopeMovementAndThreatAndRevalidateDispatch()

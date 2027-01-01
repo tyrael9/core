@@ -49,19 +49,6 @@ struct ThreatImpactEstimate {
 };
 enum class PartyRole : std::uint8_t { Unknown, Tank, MainTank, Healer, RangedDamage, MeleeDamage, Support };
 enum class ActionChannel : std::uint8_t { GlobalCooldown, Movement, Targeting, Utility };
-enum ActionCapability : std::uint32_t {
-    ActionCapabilityNone = 0,
-    ActionCapabilityAutoAttack = 1u << 0,
-    ActionCapabilitySpellCast = 1u << 1,
-    ActionCapabilityTargetSelection = 1u << 2,
-    ActionCapabilityItemUse = 1u << 3,
-    ActionCapabilityInteract = 1u << 4
-};
-inline bool HasActionCapability(std::uint32_t capabilities,
-                                ActionCapability capability)
-{
-    return (capabilities & static_cast<std::uint32_t>(capability)) != 0;
-}
 enum class ActionResult : std::uint8_t { NotAttempted, Success, Impossible, Useless, Failed, Skipped };
 // Numeric values are emitted in decision diagnostics and simulator records.
 // Keep this enum append-only so existing status values remain stable.
@@ -115,8 +102,6 @@ struct ActionCandidate {
     float basePriority = 0.0f;
     float finalPriority = 0.0f;
     ActionChannel channel = ActionChannel::GlobalCooldown;
-    // Semantic action families used by hard mechanic constraints; independent of diagnostic names.
-    std::uint32_t capabilities = ActionCapabilityNone;
     float destinationX = 0.0f, destinationY = 0.0f, destinationZ = 0.0f;
     bool hasDestination = false;
     // Stable party-relative Follow slot; invalid candidates keep legacy slot-zero geometry.

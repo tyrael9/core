@@ -22,7 +22,6 @@
 #include "Engine/HealReservationTerminalListener.h"
 #include "Engine/ControlReservationTerminalListener.h"
 #include "Engine/PartyCoordinatorEncounterView.h"
-#include "Engine/EncounterContent/EncounterProviderCatalog.h"
 #include "Engine/PartyCoordinatorEncounterEvents.h"
 #include "Engine/PartyCoordinatorLease.h"
 #include "Engine/PartyCoordinatorTraceLimits.h"
@@ -6131,30 +6130,23 @@ void PartyBotAI::UpdatePartyBotEngine()
             encounterTransition))
         traceEncounter(encounterTransition);
 
+    // Engine consumes detached Group/Raid values and owns the retained
+    // Watch anchor/constraint lifecycle for this exact Group/Map shard.
+    if (!PartyBotEngine::RefreshPartyCoordinatorHardActionConstraints(
+            m_partyCoordinatorIncarnationId,
+            m_partyCoordinatorGroupId, m_partyCoordinatorMapId,
+            m_partyCoordinatorInstanceId, *snapshot, nowMs))
+    {
+        setSimulatorStage(12u);
+        traceStatus("hard_action_constraint_refresh_unavailable", group->GetId());
+        return;
+    }
+
     PartyBotEngine::PartyCoordinatorEncounterView encounterView;
     bool const hasActiveEncounterView =
         PartyBotEngine::GetPartyCoordinatorEncounterView(
             m_partyCoordinatorIncarnationId, m_partyCoordinatorGroupId, mapId, instanceId,
             nowMs, encounterView);
-
-    // All Bots in this shard share one content Provider session and aggregate
-    // Group/Raid observations. Coordinator receives only generic value constraints.
-    PartyBotEngine::HardActionConstraintSet hardActionConstraints;
-    if (!PartyBotEngine::EncounterContent::EncounterProviderCatalog::Instance()
-            .BuildHardActionConstraints(
-                m_partyCoordinatorGroupId, m_partyCoordinatorMapId,
-                m_partyCoordinatorInstanceId, *snapshot,
-                hasActiveEncounterView ? encounterView.encounterId : 0,
-                nowMs, hardActionConstraints) ||
-        !PartyBotEngine::PublishPartyCoordinatorHardActionConstraints(
-            m_partyCoordinatorIncarnationId,
-            m_partyCoordinatorGroupId, m_partyCoordinatorMapId,
-            m_partyCoordinatorInstanceId, *snapshot, hardActionConstraints))
-    {
-        setSimulatorStage(12u);
-        traceStatus("encounter_mechanic_provider_unavailable", group->GetId());
-        return;
-    }
 
     if (hasActiveEncounterView && m_decisionTrace.IsEnabled())
     {

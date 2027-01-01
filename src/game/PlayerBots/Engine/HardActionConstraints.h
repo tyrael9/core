@@ -29,8 +29,7 @@ enum class HardActionConstraintKind : std::uint8_t
 static_assert(static_cast<std::uint8_t>(HardActionConstraintKind::NoThreatIncreaseAgainst) == 1u,
               "existing hard-action constraint kinds must retain their ordinals");
 
-static std::size_t const MaxHardActionConstraints = 128u;
-static std::size_t const MaxIncompleteConstraintActors = 40u;
+static std::size_t const MaxHardActionConstraints = 32u;
 static std::uint32_t const MaxHardActionConstraintLifetimeMs = 60000u;
 static float const MaxHardActionConstraintRadiusYards = 100.0f;
 
@@ -87,9 +86,6 @@ struct HardActionConstraintSet
     HardActionConstraintCoverage coverage =
         HardActionConstraintCoverage::NotConfigured;
     std::vector<HardActionConstraint> constraints;
-    // Partial coverage may be isolated to known affected actors. An empty list
-    // with Partial means the provider could not identify the incomplete scope.
-    std::vector<Guid> incompleteActorGuids;
 
     bool IsValidForSnapshot(std::uint32_t expectedSnapshotEpoch) const
     {
@@ -97,25 +93,12 @@ struct HardActionConstraintSet
             return false;
 
         if (coverage == HardActionConstraintCoverage::NotConfigured)
-            return snapshotEpoch == 0 && constraints.empty() &&
-                incompleteActorGuids.empty();
+            return snapshotEpoch == 0 && constraints.empty();
 
         if ((coverage != HardActionConstraintCoverage::Complete &&
              coverage != HardActionConstraintCoverage::Partial) ||
-            !snapshotEpoch || snapshotEpoch != expectedSnapshotEpoch ||
-            incompleteActorGuids.size() > MaxIncompleteConstraintActors ||
-            (coverage == HardActionConstraintCoverage::Complete &&
-             !incompleteActorGuids.empty()))
+            !snapshotEpoch || snapshotEpoch != expectedSnapshotEpoch)
             return false;
-
-        for (std::size_t i = 0; i < incompleteActorGuids.size(); ++i)
-        {
-            if (!incompleteActorGuids[i])
-                return false;
-            for (std::size_t j = 0; j < i; ++j)
-                if (incompleteActorGuids[j] == incompleteActorGuids[i])
-                    return false;
-        }
 
         for (std::size_t i = 0; i < constraints.size(); ++i)
         {
@@ -198,13 +181,7 @@ inline HardActionConstraintResult EvaluateHardActionConstraints(
         return HardActionConstraintResult::Allowed;
 
     if (set.coverage == HardActionConstraintCoverage::Partial)
-    {
-        if (set.incompleteActorGuids.empty() ||
-            std::find(set.incompleteActorGuids.begin(),
-                      set.incompleteActorGuids.end(), actorGuid) !=
-                set.incompleteActorGuids.end())
-            return HardActionConstraintResult::IncompleteCoverage;
-    }
+        return HardActionConstraintResult::IncompleteCoverage;
 
     for (HardActionConstraint const& constraint : set.constraints)
     {
@@ -225,14 +202,10 @@ inline HardActionConstraintResult EvaluateHardActionConstraints(
 
         if (constraint.kind == HardActionConstraintKind::NoAttackOrCast)
         {
-            // GlobalCooldown/spell identities are typed candidate data. Auto
-            // attacks are explicitly marked by their producer, not by name.
+            // GlobalCooldown candidates are spell casts; native auto-attack
+            // acquisition is a separate Targeting-channel action.
             if (candidate.channel == ActionChannel::GlobalCooldown ||
-                candidate.spellId ||
-                HasActionCapability(candidate.capabilities,
-                                    ActionCapability::SpellCast) ||
-                HasActionCapability(candidate.capabilities,
-                                    ActionCapability::AutoAttack))
+                candidate.actionName == "core_attack_target")
                 return HardActionConstraintResult::AttackOrCastForbidden;
             continue;
         }

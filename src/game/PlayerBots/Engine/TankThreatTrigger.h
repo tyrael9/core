@@ -101,14 +101,9 @@ public:
                 continue;
 
             ActionCandidate candidate;
-            bool const targetAlreadySelected =
-                context.bot.selectionGuid == hostile.guid;
-            candidate.actionName = targetAlreadySelected
+            candidate.actionName = context.bot.selectionGuid == hostile.guid
                 ? "core_attack_target"
                 : "core_select_hostile_target";
-            candidate.capabilities = targetAlreadySelected
-                ? static_cast<std::uint32_t>(ActionCapabilityAutoAttack)
-                : static_cast<std::uint32_t>(ActionCapabilityTargetSelection);
             candidate.targetGuid = hostile.guid;
             candidate.hostileAssignmentKind =
                 static_cast<std::uint8_t>(assignmentKind);

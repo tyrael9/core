@@ -93,10 +93,6 @@ public:
                                          std::uint32_t nowMs,
                                          std::uint32_t settleMs);
     EncounterTransition CloseEncounter(std::uint32_t nowMs, char const* reason);
-    // Derive an Engine-owned actor-scoped Watch constraint set from detached
-    // Group/Raid values in this exact cached snapshot.
-    bool RefreshHardActionConstraints(PartySnapshot const& snapshot,
-                                      std::uint32_t nowMs);
     // Emit one shared, interval-limited party snapshot heartbeat per active encounter.
     bool TryBeginEncounterHeartbeat(std::uint32_t nowMs, std::uint32_t intervalMs,
                                     EncounterHeartbeat& heartbeat);
@@ -136,6 +132,9 @@ public:
 
     std::uint32_t NextSnapshotEpoch();
     void SetSnapshot(PartySnapshot snapshot);
+    bool PublishHardActionConstraints(
+        PartySnapshot const& snapshot,
+        HardActionConstraintSet const& constraints);
     void InvalidateSnapshot() { m_hasSnapshot = false; }
     PartySnapshot const* GetSnapshotIfFresh(std::uint32_t nowMs, std::uint32_t maxAgeMs) const;
 
@@ -159,20 +158,6 @@ private:
     std::vector<ObservedDamageEvent> m_observedDamageEvents;
     std::uint32_t m_observedDamageIncompleteAtMs = 0;
     bool m_hasObservedDamageIncomplete = false;
-    struct MandokirWatchConstraintState
-    {
-        Guid actorGuid = 0;
-        Guid bossGuid = 0;
-        std::uint64_t encounterId = 0;
-        std::uint32_t observedAtMs = 0;
-        std::uint32_t lifetimeMs = 0;
-        float anchorX = 0.0f;
-        float anchorY = 0.0f;
-        float radiusYards = 2.0f;
-        bool hasAnchor = false;
-    };
-    static std::size_t const MaxMandokirWatchActors = 8u;
-    std::vector<MandokirWatchConstraintState> m_mandokirWatchConstraints;
     PartySnapshot m_snapshot;
     std::uint64_t m_encounterId = 0;
     std::uint32_t m_encounterSequence = 0;

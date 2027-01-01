@@ -482,6 +482,60 @@ void TestWorldStoreEncounterLifecycleAndMapLifetime()
 }
 
 
+void TestEncounterMapObjectRosterLifecycleAndLifetime()
+{
+    ClearEncounterObservationStoresForTests();
+    MapPartitionIdentity const first = MakePartition(309, 71, 8);
+    MapPartitionIdentity const replacement = MakePartition(309, 71, 9);
+    std::vector<EncounterMapObjectIdentity> objects;
+    bool truncated = false;
+    Check(ObserveEncounterMapObjectLifecycle(
+              first, 7001, 14507, EncounterSubjectKind::Creature, true),
+          "Map Creature create accepted into exact lifetime roster");
+    Check(ObserveEncounterMapObjectLifecycle(
+              first, 7002, 180100, EncounterSubjectKind::GameObject, true),
+          "Map GameObject create accepted into exact lifetime roster");
+    Check(ObserveEncounterMapObjectLifecycle(
+              first, 7001, 14507, EncounterSubjectKind::Creature, true),
+          "duplicate create notification is idempotent");
+    Check(CopyEncounterMapObjectRoster(first, objects, truncated) &&
+          objects.size() == 2 && !truncated &&
+          objects[0].guid == 7001 &&
+          objects[0].kind == EncounterSubjectKind::Creature &&
+          objects[1].guid == 7002 &&
+          objects[1].kind == EncounterSubjectKind::GameObject,
+          "Map object roster is deterministic and type-preserving");
+    Check(ObserveEncounterMapObjectLifecycle(
+              first, 7001, 14507, EncounterSubjectKind::Creature, false) &&
+          CopyEncounterMapObjectRoster(first, objects, truncated) &&
+          objects.size() == 1 && objects.front().guid == 7002,
+          "remove retires only the exact observed GUID");
+    Check(ObserveEncounterMapObjectLifecycle(
+              replacement, 8001, 14507, EncounterSubjectKind::Creature, true),
+          "new Map lifetime replaces prior roster");
+    Check(!ObserveEncounterMapObjectLifecycle(
+              first, 7003, 14507, EncounterSubjectKind::Creature, true),
+          "late old-lifetime object create is rejected");
+    Check(CopyEncounterMapObjectRoster(replacement, objects, truncated) &&
+          objects.size() == 1 && objects.front().guid == 8001,
+          "replacement roster contains no prior-lifetime objects");
+    Check(!RetireEncounterMapObjectRoster(first),
+          "old Map destruction cannot retire replacement roster");
+    Check(RetireEncounterMapObjectRoster(replacement) &&
+          !CopyEncounterMapObjectRoster(replacement, objects, truncated),
+          "exact Map destruction retires object roster");
+    Check(!ObserveEncounterMapObjectLifecycle(
+              replacement, 8002, 14507, EncounterSubjectKind::Creature, true),
+          "retired Map lifetime rejects late object creates");
+    MapPartitionIdentity const nextReplacement = MakePartition(309, 71, 10);
+    Check(ObserveEncounterMapObjectLifecycle(
+              nextReplacement, 9001, 14507, EncounterSubjectKind::Creature, true) &&
+          CopyEncounterMapObjectRoster(nextReplacement, objects, truncated) &&
+          objects.size() == 1 && objects.front().guid == 9001,
+          "strictly newer lifetime can initialize after retirement");
+    ClearEncounterObservationStoresForTests();
+}
+
 void TestAuthoritativeActivityIndependentFromPartialSubjectCensus()
 {
     ClearEncounterObservationStoresForTests();
@@ -601,6 +655,7 @@ int main()
     TestDuplicateSubjectsAndSampleSkew();
     TestWorldStoreEncounterLifecycleAndMapLifetime();
     TestAuthoritativeActivityIndependentFromPartialSubjectCensus();
+    TestEncounterMapObjectRosterLifecycleAndLifetime();
 
     if (failures)
     {

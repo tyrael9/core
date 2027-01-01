@@ -358,6 +358,161 @@ struct EncounterSessionState
     bool hasIdentity = false;
 };
 
+
+class EncounterMapObjectRegistry
+{
+public:
+    static EncounterMapObjectRegistry& Instance()
+    {
+        static EncounterMapObjectRegistry registry;
+        return registry;
+    }
+
+    bool Observe(MapPartitionIdentity const& partition, Guid guid,
+        std::uint32_t entry, EncounterSubjectKind kind, bool added)
+    {
+        if (!partition.IsValid() ||
+            (added && (!guid || !entry || !IsValidEncounterSubjectKind(kind))))
+            return false;
+
+        std::lock_guard<std::mutex> lock(m_mutex);
+        MapPartitionKey const key(partition.mapId, partition.instanceId);
+        auto itr = m_partitions.find(key);
+        if (itr == m_partitions.end())
+        {
+            if (!added)
+                return false;
+            PartitionState state;
+            state.identity = partition;
+            itr = m_partitions.emplace(key, std::move(state)).first;
+        }
+        else if (partition.lifetimeGeneration <
+                 itr->second.identity.lifetimeGeneration)
+            return false;
+        else if (partition.lifetimeGeneration >
+                 itr->second.identity.lifetimeGeneration)
+        {
+            PartitionState replacement;
+            replacement.identity = partition;
+            itr->second = std::move(replacement);
+        }
+        else if (itr->second.identity != partition || itr->second.retired)
+            return false;
+
+        PartitionState& state = itr->second;
+        if (!added)
+        {
+            state.objects.erase(guid);
+            return true;
+        }
+
+        EncounterMapObjectIdentity identity;
+        identity.guid = guid;
+        identity.entry = entry;
+        identity.kind = kind;
+        auto existing = state.objects.find(guid);
+        if (existing != state.objects.end())
+        {
+            existing->second = identity;
+            return true;
+        }
+        if (state.objects.size() >= MaxTrackedObjectsPerMap)
+        {
+            state.truncated = true;
+            return false;
+        }
+        state.objects.emplace(guid, identity);
+        return true;
+    }
+
+    bool Copy(MapPartitionIdentity const& partition,
+        std::vector<EncounterMapObjectIdentity>& objects,
+        bool& truncated) const
+    {
+        objects.clear();
+        truncated = false;
+        if (!partition.IsValid())
+            return false;
+
+        std::lock_guard<std::mutex> lock(m_mutex);
+        auto itr = m_partitions.find(
+            MapPartitionKey(partition.mapId, partition.instanceId));
+        if (itr == m_partitions.end() ||
+            itr->second.identity != partition || itr->second.retired)
+            return false;
+
+        PartitionState const& state = itr->second;
+        truncated = state.truncated ||
+            state.objects.size() > MaxEncounterObservationSubjects;
+        objects.reserve(std::min(
+            state.objects.size(), MaxEncounterObservationSubjects));
+        for (auto const& object : state.objects)
+        {
+            if (objects.size() >= MaxEncounterObservationSubjects)
+                break;
+            objects.push_back(object.second);
+        }
+        return true;
+    }
+
+    bool Retire(MapPartitionIdentity const& partition)
+    {
+        if (!partition.IsValid())
+            return false;
+        std::lock_guard<std::mutex> lock(m_mutex);
+        MapPartitionKey const key(partition.mapId, partition.instanceId);
+        auto itr = m_partitions.find(key);
+        if (itr == m_partitions.end())
+        {
+            PartitionState state;
+            state.identity = partition;
+            state.retired = true;
+            m_partitions.emplace(key, std::move(state));
+            return true;
+        }
+        if (partition.lifetimeGeneration <
+            itr->second.identity.lifetimeGeneration)
+            return false;
+        if (partition.lifetimeGeneration >
+            itr->second.identity.lifetimeGeneration)
+        {
+            PartitionState replacement;
+            replacement.identity = partition;
+            replacement.retired = true;
+            itr->second = std::move(replacement);
+            return true;
+        }
+        if (itr->second.identity != partition || itr->second.retired)
+            return false;
+        itr->second.objects.clear();
+        itr->second.truncated = false;
+        itr->second.retired = true;
+        return true;
+    }
+
+    void ClearForTests()
+    {
+        std::lock_guard<std::mutex> lock(m_mutex);
+        m_partitions.clear();
+    }
+
+private:
+    static std::size_t const MaxTrackedObjectsPerMap = 4096;
+    struct PartitionState
+    {
+        MapPartitionIdentity identity;
+        std::map<Guid, EncounterMapObjectIdentity> objects;
+        bool truncated = false;
+        bool retired = false;
+    };
+
+    EncounterMapObjectRegistry() = default;
+    EncounterMapObjectRegistry(EncounterMapObjectRegistry const&) = delete;
+    EncounterMapObjectRegistry& operator=(EncounterMapObjectRegistry const&) = delete;
+    mutable std::mutex m_mutex;
+    std::map<MapPartitionKey, PartitionState> m_partitions;
+};
+
 class EncounterObservationRegistry
 {
 public:
@@ -609,6 +764,27 @@ EncounterMapPartitionPublishResult PublishEncounterMapPartitionObservationFrame(
     return EncounterMapPartitionPublishResult::InvalidObservation;
 }
 
+bool ObserveEncounterMapObjectLifecycle(
+    MapPartitionIdentity const& partition, Guid guid, std::uint32_t entry,
+    EncounterSubjectKind kind, bool added)
+{
+    return EncounterMapObjectRegistry::Instance().Observe(
+        partition, guid, entry, kind, added);
+}
+
+bool CopyEncounterMapObjectRoster(
+    MapPartitionIdentity const& partition,
+    std::vector<EncounterMapObjectIdentity>& objects, bool& truncated)
+{
+    return EncounterMapObjectRegistry::Instance().Copy(
+        partition, objects, truncated);
+}
+
+bool RetireEncounterMapObjectRoster(MapPartitionIdentity const& partition)
+{
+    return EncounterMapObjectRegistry::Instance().Retire(partition);
+}
+
 bool MarkEncounterMapPartitionIncomplete(
     MapPartitionIdentity const& partition, std::uint32_t sampledAtMs)
 {
@@ -618,7 +794,11 @@ bool MarkEncounterMapPartitionIncomplete(
 
 bool RetireEncounterMapPartition(MapPartitionIdentity const& partition)
 {
-    return EncounterMapPartitionRegistry::Instance().RetirePartition(partition);
+    bool const retiredPartition =
+        EncounterMapPartitionRegistry::Instance().RetirePartition(partition);
+    bool const retiredObjects =
+        EncounterMapObjectRegistry::Instance().Retire(partition);
+    return retiredPartition || retiredObjects;
 }
 
 std::size_t CopyEncounterMapPartitionsForGroup(
@@ -679,6 +859,7 @@ std::uint32_t EncounterObservationDefaultSettleMs()
 void ClearEncounterObservationStoresForTests()
 {
     EncounterMapPartitionRegistry::Instance().ClearForTests();
+    EncounterMapObjectRegistry::Instance().ClearForTests();
     EncounterObservationRegistry::Instance().ClearForTests();
 }
 

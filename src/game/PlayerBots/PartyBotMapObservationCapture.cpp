@@ -7,6 +7,7 @@
 #include "Maps/InstanceData.h"
 #include "Objects/Player.h"
 #include "Objects/Creature.h"
+#include "Objects/GameObject.h"
 #include "Group/Group.h"
 #include "World.h"
 #include "ObjectAccessor.h"
@@ -27,6 +28,91 @@ namespace PartyBotHost
 {
 namespace
 {
+void CaptureEncounterMapCreature(
+    Creature* creature, Map* map, MapPartitionIdentity const& partition,
+    std::map<PartyBotEngine::Guid, EncounterSubjectObservation>& subjects)
+{
+    using namespace PartyBotEngine::GroupRaid;
+    if (!creature || !map || !creature->IsInWorld() ||
+        creature->GetMap() != map ||
+        map->GetLifetimeGeneration() != partition.lifetimeGeneration)
+        return;
+    PartyBotEngine::Guid const guid = creature->GetObjectGuid().GetRawValue();
+    std::uint32_t const entry = creature->GetEntry();
+    if (!guid || !entry || subjects.find(guid) != subjects.end() ||
+        subjects.size() >= MaxEncounterObservationSubjects)
+        return;
+    EncounterSubjectObservation subject;
+    subject.guid = guid;
+    subject.entry = entry;
+    subject.kind = EncounterSubjectKind::Creature;
+    subject.sourcePartition = partition;
+    subject.alive = creature->IsAlive()
+        ? EncounterFactState::True : EncounterFactState::False;
+    std::uint32_t const maxHealth = creature->GetMaxHealth();
+    std::uint32_t const health = creature->GetHealth();
+    if (maxHealth && health <= maxHealth)
+    {
+        subject.health = health;
+        subject.maxHealth = maxHealth;
+        subject.validFields |= EncounterSubjectHasHealth;
+    }
+    Unit* const victim = creature->GetVictim();
+    if (victim)
+    {
+        PartyBotEngine::Guid const victimGuid =
+            victim->GetObjectGuid().GetRawValue();
+        if (victimGuid)
+        {
+            subject.victim.state = EncounterGuidFactState::Present;
+            subject.victim.value = victimGuid;
+            subject.validFields |= EncounterSubjectHasVictim;
+        }
+    }
+    else
+    {
+        subject.victim.state = EncounterGuidFactState::None;
+        subject.validFields |= EncounterSubjectHasVictim;
+    }
+    float const x = creature->GetPositionX(), y = creature->GetPositionY();
+    float const z = creature->GetPositionZ(), o = creature->GetOrientation();
+    if (std::isfinite(x) && std::isfinite(y) && std::isfinite(z) && std::isfinite(o))
+    {
+        subject.position.x = x; subject.position.y = y;
+        subject.position.z = z; subject.position.orientation = o;
+        subject.validFields |= EncounterSubjectHasPosition;
+    }
+    subjects.emplace(guid, std::move(subject));
+}
+
+void CaptureEncounterGameObject(
+    GameObject* go, Map* map, MapPartitionIdentity const& partition,
+    std::map<PartyBotEngine::Guid, EncounterSubjectObservation>& subjects)
+{
+    using namespace PartyBotEngine::GroupRaid;
+    if (!go || !map || !go->IsInWorld() || go->GetMap() != map ||
+        map->GetLifetimeGeneration() != partition.lifetimeGeneration)
+        return;
+    PartyBotEngine::Guid const guid = go->GetObjectGuid().GetRawValue();
+    std::uint32_t const entry = go->GetEntry();
+    if (!guid || !entry || subjects.find(guid) != subjects.end() ||
+        subjects.size() >= MaxEncounterObservationSubjects)
+        return;
+    EncounterSubjectObservation subject;
+    subject.guid = guid; subject.entry = entry;
+    subject.kind = EncounterSubjectKind::GameObject;
+    subject.sourcePartition = partition;
+    float const x = go->GetPositionX(), y = go->GetPositionY();
+    float const z = go->GetPositionZ(), o = go->GetOrientation();
+    if (std::isfinite(x) && std::isfinite(y) && std::isfinite(z) && std::isfinite(o))
+    {
+        subject.position.x = x; subject.position.y = y;
+        subject.position.z = z; subject.position.orientation = o;
+        subject.validFields |= EncounterSubjectHasPosition;
+    }
+    subjects.emplace(guid, std::move(subject));
+}
+
 void CaptureEncounterCreature(
     Creature* creature,
     Map* map,
@@ -193,6 +279,27 @@ void CaptureEncounterCreature(
     subjects.emplace(guid, std::move(subject));
 }
 }
+void ObservePartyBotMapObjectLifecycle(
+    MapObjectLifecycleObservation const& observation)
+{
+    if (!observation.mapLifetimeGeneration || !observation.objectGuid ||
+        !observation.entry)
+        return;
+    using namespace PartyBotEngine::GroupRaid;
+    MapPartitionIdentity const partition = {
+        observation.mapId, observation.instanceId,
+        observation.mapLifetimeGeneration };
+    EncounterSubjectKind const kind =
+        observation.kind == MapRuntimeObjectKind::Creature
+            ? EncounterSubjectKind::Creature
+            : EncounterSubjectKind::GameObject;
+    ObserveEncounterMapObjectLifecycle(
+        partition, observation.objectGuid, observation.entry,
+        kind, observation.added);
+    MarkEncounterMapPartitionIncomplete(
+        partition, WorldTimer::getMSTime());
+}
+
 MapMemberPartitionFrame CapturePartyBotMapMemberPartitionFrame(
     MapUpdateFinishedObservation const& observation)
 {
@@ -214,6 +321,7 @@ MapMemberPartitionFrame CapturePartyBotMapMemberPartitionFrame(
     std::map<std::uint32_t,
         std::map<PartyBotEngine::Guid, EncounterSubjectObservation>>
         encounterSubjectsByGroup;
+    Map* owningMap = nullptr;
 
     // MapRuntimeObserver carries only actor identities. Resolve each Player
     // inside the Host on the owning Map thread and fence it to this exact
@@ -231,6 +339,11 @@ MapMemberPartitionFrame CapturePartyBotMapMemberPartitionFrame(
             map->GetInstanceId() != observation.instanceId ||
             map->GetLifetimeGeneration() !=
                 observation.mapLifetimeGeneration)
+            continue;
+
+        if (!owningMap)
+            owningMap = map;
+        else if (owningMap != map)
             continue;
 
         Group* const group = player->GetGroup();
@@ -455,8 +568,9 @@ MapMemberPartitionFrame CapturePartyBotMapMemberPartitionFrame(
             continue;
         }
 
-        // Gather only the creature subjects connected to current Group member
-        // combat references. This avoids a Map-wide Creature/GameObject scan.
+        // Seed positive subjects from current Group member combat references.
+        // Lifecycle-tracked Map objects are merged once after all Players have
+        // been sampled; no repeated Map-wide scan occurs.
         bool encounterSourceComplete = true;
         std::map<PartyBotEngine::Guid, EncounterSubjectObservation>&
             encounterSubjects = encounterSubjectsByGroup[group->GetId()];
@@ -485,6 +599,32 @@ MapMemberPartitionFrame CapturePartyBotMapMemberPartitionFrame(
 
         local.members.push_back(std::move(member));
     }
+
+    std::vector<EncounterMapObjectIdentity> mapObjects;
+    bool mapObjectRosterTruncated = false;
+    bool const haveMapObjectRoster = owningMap &&
+        CopyEncounterMapObjectRoster(
+            captured.partition, mapObjects, mapObjectRosterTruncated);
+    if (haveMapObjectRoster)
+    {
+        for (auto& groupSubjects : encounterSubjectsByGroup)
+        {
+            std::map<PartyBotEngine::Guid, EncounterSubjectObservation>& subjects =
+                groupSubjects.second;
+            for (EncounterMapObjectIdentity const& object : mapObjects)
+            {
+                if (object.kind == EncounterSubjectKind::Creature)
+                    CaptureEncounterMapCreature(
+                        owningMap->GetCreature(ObjectGuid(object.guid)),
+                        owningMap, captured.partition, subjects);
+                else if (object.kind == EncounterSubjectKind::GameObject)
+                    CaptureEncounterGameObject(
+                        owningMap->GetGameObject(ObjectGuid(object.guid)),
+                        owningMap, captured.partition, subjects);
+            }
+        }
+    }
+    (void)mapObjectRosterTruncated;
 
     captured.observations.reserve(observationsByGroup.size());
     for (auto& entry : observationsByGroup)

@@ -78,6 +78,19 @@ inline bool IsValidEncounterSubjectKind(EncounterSubjectKind kind)
         kind == EncounterSubjectKind::GameObject;
 }
 
+struct EncounterMapObjectIdentity
+{
+    Guid guid = 0;
+    std::uint32_t entry = 0;
+    EncounterSubjectKind kind = EncounterSubjectKind::Unknown;
+
+    bool IsValid() const
+    {
+        return guid != 0 && entry != 0 &&
+            IsValidEncounterSubjectKind(kind);
+    }
+};
+
 enum EncounterSubjectField : std::uint32_t
 {
     EncounterSubjectHasPosition = 1u << 0,

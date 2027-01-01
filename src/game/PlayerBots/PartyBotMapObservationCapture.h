@@ -21,6 +21,11 @@ struct MapMemberPartitionFrame
         encounterObservations;
 };
 
+// Host-only forwarding of generic Map object lifecycle values into the
+// detached Engine roster. No Core pointer crosses this boundary.
+void ObservePartyBotMapObjectLifecycle(
+    MapObjectLifecycleObservation const& observation);
+
 // Host-only Core sampling; the returned frame contains values only.
 MapMemberPartitionFrame CapturePartyBotMapMemberPartitionFrame(
     MapUpdateFinishedObservation const& observation);

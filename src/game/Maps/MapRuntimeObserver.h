@@ -73,6 +73,25 @@ struct MapDestroyingObservation
     std::uint64_t mapLifetimeGeneration = 0;
 };
 
+enum class MapRuntimeObjectKind : std::uint8_t
+{
+    Creature = 0,
+    GameObject = 1
+};
+
+// Object lifecycle notifications are detached scalar identities. They do not
+// imply that a Map's streamed grids or full instance encounter roster is known.
+struct MapObjectLifecycleObservation
+{
+    std::uint32_t mapId = 0;
+    std::uint32_t instanceId = 0;
+    std::uint64_t mapLifetimeGeneration = 0;
+    std::uint64_t objectGuid = 0;
+    std::uint32_t entry = 0;
+    MapRuntimeObjectKind kind = MapRuntimeObjectKind::Creature;
+    bool added = false;
+};
+
 struct PlayerRemovingFromMapObservation
 {
     std::uint64_t actorGuid = 0;
@@ -107,6 +126,7 @@ public:
     virtual ~MapRuntimeObserver() = default;
     virtual void OnMapUpdateFinished(MapUpdateFinishedObservation const& observation) {}
     virtual void OnMapDestroying(MapDestroyingObservation const&) {}
+    virtual void OnMapObjectLifecycle(MapObjectLifecycleObservation const&) {}
     virtual void OnPlayerRemovingFromMap(PlayerRemovingFromMapObservation const&) {}
     // Core-owned request identity and copied movement facts; delivery remains
     // passive and occurs on the movement owner's thread.
@@ -127,6 +147,7 @@ bool UnregisterMapRuntimeObserver(MapRuntimeObserver* observer);
 bool HasMapRuntimeObservers();
 void NotifyMapUpdateFinished(MapUpdateFinishedObservation const& observation);
 void NotifyMapDestroying(MapDestroyingObservation const& observation);
+void NotifyMapObjectLifecycle(MapObjectLifecycleObservation const& observation);
 void NotifyPlayerRemovingFromMap(PlayerRemovingFromMapObservation const& observation);
 void NotifyPointMovementFinished(PointMovementFinishedObservation const& observation);
 void NotifyPlayerSpellPreparing(PlayerSpellPreparingObservation const& observation);

@@ -30,6 +30,18 @@ EncounterMapPartitionPublishResult PublishEncounterMapPartitionObservationFrame(
     std::uint32_t sampledAtMs,
     std::vector<EncounterMapPartitionObservation> const& observations);
 
+// Map-object lifecycle observations are detached values received from generic
+// Core Map callbacks. The registry is exact-lifetime fenced and bounded; a
+// missing lifecycle event never implies that an object is absent.
+bool ObserveEncounterMapObjectLifecycle(
+    MapPartitionIdentity const& partition, Guid guid, std::uint32_t entry,
+    EncounterSubjectKind kind, bool added);
+bool CopyEncounterMapObjectRoster(
+    MapPartitionIdentity const& partition,
+    std::vector<EncounterMapObjectIdentity>& objects,
+    bool& truncated);
+bool RetireEncounterMapObjectRoster(MapPartitionIdentity const& partition);
+
 // Conservative lifecycle operations. Player removal invalidates the whole
 // affected Map frame until its next successful sample; Map destruction retires
 // only the exact Map lifetime and cannot erase a replacement instance.

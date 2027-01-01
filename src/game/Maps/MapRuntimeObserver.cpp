@@ -68,6 +68,12 @@ void NotifyMapDestroying(MapDestroyingObservation const& observation)
         o.OnMapDestroying(observation);
     });
 }
+void NotifyMapObjectLifecycle(MapObjectLifecycleObservation const& observation)
+{
+    NotifyObservers([&observation](MapRuntimeObserver& o) {
+        o.OnMapObjectLifecycle(observation);
+    });
+}
 void NotifyPlayerRemovingFromMap(PlayerRemovingFromMapObservation const& observation)
 {
     NotifyObservers([&observation](MapRuntimeObserver& o) {

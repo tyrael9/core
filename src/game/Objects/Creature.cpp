@@ -37,6 +37,7 @@
 #include "LootMgr.h"
 #include "MapManager.h"
 #include "Map.h"
+#include "Maps/MapRuntimeObserver.h"
 #include "CreatureAI.h"
 #include "CreatureAISelector.h"
 #include "MovementGenerator.h"
@@ -299,8 +300,21 @@ void Creature::AddToWorld()
 
     if (!m_AI)
         AIM_Initialize();
-    if (!bWasInWorld && m_zoneScript)
-        m_zoneScript->OnCreatureCreate(this);
+    if (!bWasInWorld)
+    {
+        Map* const map = GetMap();
+        if (m_zoneScript)
+            m_zoneScript->OnCreatureCreate(this);
+        if (map)
+        {
+            MapObjectLifecycleObservation const observation = {
+                map->GetId(), map->GetInstanceId(),
+                map->GetLifetimeGeneration(),
+                GetObjectGuid().GetRawValue(), GetEntry(),
+                MapRuntimeObjectKind::Creature, true };
+            NotifyMapObjectLifecycle(observation);
+        }
+    }
 }
 
 void Creature::RemoveFromWorld()
@@ -315,8 +329,18 @@ void Creature::RemoveFromWorld()
         }
         if (AI())
             AI()->OnRemoveFromWorld();
-        if (GetObjectGuid().GetHigh() == HIGHGUID_UNIT)
-            GetMap()->EraseObject<Creature>(GetObjectGuid());
+        Map* const map = GetMap();
+        if (map)
+        {
+            MapObjectLifecycleObservation const observation = {
+                map->GetId(), map->GetInstanceId(),
+                map->GetLifetimeGeneration(),
+                GetObjectGuid().GetRawValue(), GetEntry(),
+                MapRuntimeObjectKind::Creature, false };
+            NotifyMapObjectLifecycle(observation);
+        }
+        if (GetObjectGuid().GetHigh() == HIGHGUID_UNIT && map)
+            map->EraseObject<Creature>(GetObjectGuid());
         if (m_zoneScript)
             m_zoneScript->OnCreatureRemove(this);
     }

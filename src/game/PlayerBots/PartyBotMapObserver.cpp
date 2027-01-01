@@ -4,6 +4,7 @@
 #include "PartyBotSpellActionObserver.h"
 #include "PartyBotPointMovementObserver.h"
 #include "PartyBotMapSnapshotObserver.h"
+#include "PartyBotMapObservationCapture.h"
 #include "PartyBotSpellActionCorrelationStore.h"
 #include "PartyBotItemUseCorrelationStore.h"
 #include "Maps/MapRuntimeObserver.h"
@@ -16,6 +17,12 @@ namespace
 class PartyBotMapObserver final : public MapRuntimeObserver
 {
 public:
+    void OnMapObjectLifecycle(
+        MapObjectLifecycleObservation const& observation) override
+    {
+        PartyBotHost::ObservePartyBotMapObjectLifecycle(observation);
+    }
+
     void OnPlayerRemovingFromMap(
         PlayerRemovingFromMapObservation const& observation) override
     {

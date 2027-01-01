@@ -523,7 +523,101 @@ void TestPositiveAuraPhaseEvidenceIsPositiveOnly()
           "unknown Aura completeness cannot claim any phase");
 }
 
-void TestJeklikBatFormIsPositivePhaseOneEvidence()
+
+void TestInstanceSourceProgressGroupsAreMapScopedAndFailClosed()
+{
+    GroupIdentity const group = MakeGroup();
+    MembershipGeneration const membership = MakeMembership();
+    MapPartitionIdentity const partition = MakePartition(309, 61, 22);
+    GroupRaidObservation const groupObservation = MakeGroupObservation(
+        group, membership, {partition}, 1000);
+    EncounterMapPartitionObservation input = MakeMapObservation(
+        group, membership, partition, 995, EncounterMapActivityState::Active, {});
+    input.epoch.value = 1;
+    input.instanceSources.sourceSetId = 309;
+    input.instanceSources.schemaVersion = 5;
+    input.instanceSources.completeness = EncounterInstanceSourceCompleteness::Complete;
+    input.instanceSources.sources.push_back(
+        {1, EncounterInstanceSourceState::Completed, 0, 0, 0, 1});
+    input.instanceSources.sources.push_back(
+        {2, EncounterInstanceSourceState::Completed, 0, 0, 0, 1});
+    input.instanceSources.sources.push_back(
+        {3, EncounterInstanceSourceState::InProgress, 0, 0, 0, 1});
+    input.instanceSources.sources.push_back(
+        {4, EncounterInstanceSourceState::NotStarted, 0, 0, 0, 1});
+    input.instanceSources.sources.push_back(
+        {5, EncounterInstanceSourceState::Failed, 0, 0, 0, 1});
+    input.instanceSources.sources.push_back(
+        {6, EncounterInstanceSourceState::NotStarted, 0, 0, 0, 0});
+
+    EncounterMapPartitionCursor source;
+    Check(ApplyEncounterMapPartitionObservation(source, input) ==
+              EncounterMapPartitionApplyResult::AcceptedComplete,
+          "complete High Priest source roster is accepted");
+    EncounterObservationCursor cursor;
+    EncounterObservationFrame frame;
+    Check(ReduceEncounterObservation(groupObservation, MakeSession(group),
+              {source}, 1010, 100, 50, cursor, frame) ==
+              EncounterObservationReductionResult::AcceptedComplete,
+          "progress-group source rows reduce with the Map partition");
+    Check(frame.instanceSourcePartitions.size() == 1 &&
+          frame.instanceSourcePartitions.front().progressGroups.size() == 1 &&
+          frame.instanceSourcePartitions.front().progressGroups.front().progressGroupId == 1 &&
+          frame.instanceSourcePartitions.front().progressGroups.front().observedSourceCount == 5 &&
+          frame.instanceSourcePartitions.front().progressGroups.front().observedCompletedCount == 2 &&
+          frame.instanceSourcePartitions.front().progressGroups.front().complete,
+          "complete known High Priest rows expose an exact five-member/two-completed progress fact");
+    Check(ValidateEncounterObservationFrame(frame, group, membership, 1010, 100) ==
+              EncounterObservationValidationResult::AcceptedComplete,
+          "derived progress group passes independent detached validation");
+
+    EncounterObservationFrame forged = frame;
+    forged.instanceSourcePartitions.front().progressGroups.front().observedCompletedCount = 4;
+    Check(ValidateEncounterObservationFrame(forged, group, membership, 1010, 100) ==
+              EncounterObservationValidationResult::InvalidInstanceSourceProgress,
+          "detached validator rejects a forged progress count");
+
+    // A Partial provider roster reports only the observed lower-bound count.
+    input.epoch.value = 2;
+    input.sampledAtMs = 1005;
+    input.instanceSources.completeness = EncounterInstanceSourceCompleteness::Partial;
+    input.instanceSources.sources.resize(3);
+    EncounterMapPartitionCursor partialSource;
+    Check(ApplyEncounterMapPartitionObservation(partialSource, input) ==
+              EncounterMapPartitionApplyResult::AcceptedComplete,
+          "Partial provider roster is retained independently of Map completeness");
+    EncounterObservationCursor partialCursor;
+    EncounterObservationFrame partialFrame;
+    Check(ReduceEncounterObservation(groupObservation, MakeSession(group),
+              {partialSource}, 1015, 100, 50, partialCursor, partialFrame) ==
+              EncounterObservationReductionResult::AcceptedComplete &&
+          partialFrame.instanceSourcePartitions.front().progressGroups.size() == 1 &&
+          partialFrame.instanceSourcePartitions.front().progressGroups.front().observedSourceCount == 3 &&
+          partialFrame.instanceSourcePartitions.front().progressGroups.front().observedCompletedCount == 2 &&
+          !partialFrame.instanceSourcePartitions.front().progressGroups.front().complete,
+          "Partial source roster exposes observed count but never an exact total");
+
+    // Even a Complete roster cannot be exact while any member state is Unknown.
+    input.epoch.value = 3;
+    input.sampledAtMs = 1010;
+    input.instanceSources = source.instanceSources;
+    input.instanceSources.sources[2].state = EncounterInstanceSourceState::Unknown;
+    EncounterMapPartitionCursor unknownStateSource;
+    Check(ApplyEncounterMapPartitionObservation(unknownStateSource, input) ==
+              EncounterMapPartitionApplyResult::AcceptedComplete,
+          "Complete roster with an Unknown member state remains structurally valid");
+    EncounterObservationCursor unknownStateCursor;
+    EncounterObservationFrame unknownStateFrame;
+    Check(ReduceEncounterObservation(groupObservation, MakeSession(group),
+              {unknownStateSource}, 1020, 100, 50, unknownStateCursor, unknownStateFrame) ==
+              EncounterObservationReductionResult::AcceptedComplete &&
+          unknownStateFrame.instanceSourcePartitions.front().progressGroups.front().observedSourceCount == 5 &&
+          unknownStateFrame.instanceSourcePartitions.front().progressGroups.front().observedCompletedCount == 2 &&
+          !unknownStateFrame.instanceSourcePartitions.front().progressGroups.front().complete,
+          "Unknown member state prevents an exact progress claim");
+}
+
+void TestJeklikBatFormIsPositivePhaseOneEvidence()void TestJeklikBatFormIsPositivePhaseOneEvidence()
 {
     GroupIdentity const group = MakeGroup();
     MembershipGeneration const membership = MakeMembership();
@@ -532,9 +626,12 @@ void TestJeklikBatFormIsPositivePhaseOneEvidence()
         group, membership, {partition}, 1000);
     EncounterMapPartitionObservation input = MakeMapObservation(
         group, membership, partition, 995, EncounterMapActivityState::Active,
-        { MakeCreature(1801, 14507, partition) });
+        { MakeCreature(1801, 14517, partition) });
     input.epoch.value = 1;
     input.instanceSources = MakeInstanceSources();
+    input.instanceSources.sources[0].sourceId = 2;
+    input.instanceSources.sources[0].subjectEntry = 14517;
+    input.instanceSources.sources[1].sourceId = 3;
     input.instanceSources.sources[0].phaseEvidenceAuraSpellId = 23966;
     input.instanceSources.sources[0].positivePhaseId = 1;
     EncounterAuraObservation batForm;
@@ -1017,6 +1114,7 @@ int main()
     TestInstanceSourceSubjectBindingAmbiguityAndUnknown();
     TestPositiveAuraPhaseEvidenceIsPositiveOnly();
     TestJeklikBatFormIsPositivePhaseOneEvidence();
+    TestInstanceSourceProgressGroupsAreMapScopedAndFailClosed();
     TestMissingStaleAndIncompletePartitionsFailClosed();
     TestDuplicateSubjectsAndSampleSkew();
     TestWorldStoreEncounterLifecycleAndMapLifetime();

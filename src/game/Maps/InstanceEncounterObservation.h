@@ -55,6 +55,9 @@ struct InstanceEncounterSourceObservation
     // Optional positive phase marker; both values require an audited subject entry.
     std::uint32_t phaseEvidenceAuraSpellId = 0;
     std::uint32_t positivePhaseId = 0;
+    // Optional provider-defined set whose completed members form a progress fact.
+    // Zero means this source is not a member of a progress group.
+    std::uint32_t progressGroupId = 0;
 
     bool IsValid() const
     {

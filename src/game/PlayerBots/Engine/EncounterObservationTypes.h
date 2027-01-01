@@ -269,6 +269,7 @@ struct EncounterInstanceSourceObservation
     std::uint32_t subjectEntry = 0;
     std::uint32_t phaseEvidenceAuraSpellId = 0;
     std::uint32_t positivePhaseId = 0;
+    std::uint32_t progressGroupId = 0;
     bool IsValid() const
     {
         bool const hasPhaseEvidence = phaseEvidenceAuraSpellId != 0 ||
@@ -276,6 +277,22 @@ struct EncounterInstanceSourceObservation
         return sourceId != 0 && IsValidEncounterInstanceSourceState(state) &&
             (!hasPhaseEvidence || (subjectEntry != 0 &&
                 phaseEvidenceAuraSpellId != 0 && positivePhaseId != 0));
+    }
+};
+
+// Per-Map derived count of explicitly grouped source rows. Counts are only
+// exact when complete is true; otherwise they describe the rows observed.
+struct EncounterInstanceSourceProgressGroup
+{
+    std::uint32_t progressGroupId = 0;
+    std::uint32_t observedSourceCount = 0;
+    std::uint32_t observedCompletedCount = 0;
+    bool complete = false;
+
+    bool IsValid() const
+    {
+        return progressGroupId != 0 && observedSourceCount != 0 &&
+            observedCompletedCount <= observedSourceCount;
     }
 };
 
@@ -346,13 +363,14 @@ struct EncounterObservationInstanceSourcePartition
     MapPartitionIdentity partition;
     EncounterInstanceSourceSnapshot snapshot;
     std::vector<EncounterInstanceSourceSubjectBinding> subjectBindings;
+    std::vector<EncounterInstanceSourceProgressGroup> progressGroups;
 
     bool IsValid() const
     {
         if (!partition.IsValid() || !snapshot.IsValid())
             return false;
         if (snapshot.completeness == EncounterInstanceSourceCompleteness::Unknown)
-            return subjectBindings.empty();
+            return subjectBindings.empty() && progressGroups.empty();
         if (subjectBindings.size() != snapshot.sources.size())
             return false;
         for (std::size_t i = 0; i < subjectBindings.size(); ++i)
@@ -374,6 +392,15 @@ struct EncounterObservationInstanceSourcePartition
                 return false;
             for (std::size_t j = 0; j < i; ++j)
                 if (subjectBindings[j].sourceId == binding.sourceId)
+                    return false;
+        }
+        for (std::size_t i = 0; i < progressGroups.size(); ++i)
+        {
+            if (!progressGroups[i].IsValid())
+                return false;
+            for (std::size_t j = 0; j < i; ++j)
+                if (progressGroups[j].progressGroupId ==
+                    progressGroups[i].progressGroupId)
                     return false;
         }
         return true;

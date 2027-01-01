@@ -67,6 +67,12 @@ enum ZGEncounterSourceId
     ZG_ENCOUNTER_SOURCE_GAHZRANKA = 8
 };
 
+enum ZGEncounterProgressGroupId
+{
+    // Hakkar's Power stack count is driven by these five High Priest states.
+    ZG_ENCOUNTER_PROGRESS_HIGH_PRIESTS = 1
+};
+
 class instance_zulgurub : public ScriptedInstance
 {
     public:

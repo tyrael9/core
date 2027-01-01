@@ -36,6 +36,10 @@ void TestCompleteAndPartialSourceSets()
     Check(snapshot.IsValid(), "complete stable source set is accepted");
     Check(snapshot.sources.front().subjectEntry == 14515,
           "optional source-to-Creature entry mapping is retained as a value");
+    snapshot.sources.front().progressGroupId = 7;
+    Check(snapshot.IsValid() && snapshot.sources.front().progressGroupId == 7,
+          "optional progress-group membership is retained as a detached scalar");
+    snapshot.sources.front().progressGroupId = 0;
     snapshot.sources.front().phaseEvidenceAuraSpellId = 24190;
     snapshot.sources.front().positivePhaseId = 1;
     Check(snapshot.IsValid(), "paired positive Phase 1 marker is accepted");

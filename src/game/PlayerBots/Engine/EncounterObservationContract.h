@@ -40,7 +40,8 @@ enum class EncounterObservationValidationResult : std::uint8_t
     MissingInstanceSourcePartition,
     InstanceSourceSchemaConflict,
     InvalidInstanceSourceBinding,
-    InstanceSourceSubjectBindingMismatch
+    InstanceSourceSubjectBindingMismatch,
+    InvalidInstanceSourceProgress
 };
 
 inline bool IsAcceptedEncounterObservation(
@@ -347,6 +348,55 @@ inline EncounterObservationValidationResult ValidateEncounterObservationFrame(
                     }
             if (binding->observedPhaseId != observedPhaseId)
                 return EncounterObservationValidationResult::InstanceSourceSubjectBindingMismatch;
+        }
+
+        std::vector<EncounterInstanceSourceProgressGroup> expectedProgressGroups;
+        std::vector<bool> expectedProgressStatesKnown;
+        for (EncounterInstanceSourceObservation const& sourceRow :
+             sourcePartition.snapshot.sources)
+        {
+            if (sourceRow.progressGroupId == 0)
+                continue;
+            std::size_t progressIndex = 0;
+            for (; progressIndex < expectedProgressGroups.size(); ++progressIndex)
+                if (expectedProgressGroups[progressIndex].progressGroupId ==
+                    sourceRow.progressGroupId)
+                    break;
+            if (progressIndex == expectedProgressGroups.size())
+            {
+                EncounterInstanceSourceProgressGroup progress;
+                progress.progressGroupId = sourceRow.progressGroupId;
+                expectedProgressGroups.push_back(progress);
+                expectedProgressStatesKnown.push_back(true);
+            }
+            EncounterInstanceSourceProgressGroup& progress =
+                expectedProgressGroups[progressIndex];
+            ++progress.observedSourceCount;
+            if (sourceRow.state == EncounterInstanceSourceState::Completed)
+                ++progress.observedCompletedCount;
+            if (sourceRow.state == EncounterInstanceSourceState::Unknown)
+                expectedProgressStatesKnown[progressIndex] = false;
+        }
+        for (std::size_t i = 0; i < expectedProgressGroups.size(); ++i)
+            expectedProgressGroups[i].complete =
+                sourcePartition.snapshot.completeness ==
+                    EncounterInstanceSourceCompleteness::Complete &&
+                expectedProgressStatesKnown[i];
+
+        if (expectedProgressGroups.size() != sourcePartition.progressGroups.size())
+            return EncounterObservationValidationResult::InvalidInstanceSourceProgress;
+        for (std::size_t i = 0; i < expectedProgressGroups.size(); ++i)
+        {
+            EncounterInstanceSourceProgressGroup const& expected =
+                expectedProgressGroups[i];
+            EncounterInstanceSourceProgressGroup const& actual =
+                sourcePartition.progressGroups[i];
+            if (!actual.IsValid() ||
+                actual.progressGroupId != expected.progressGroupId ||
+                actual.observedSourceCount != expected.observedSourceCount ||
+                actual.observedCompletedCount != expected.observedCompletedCount ||
+                actual.complete != expected.complete)
+                return EncounterObservationValidationResult::InvalidInstanceSourceProgress;
         }
     }
 

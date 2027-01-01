@@ -409,6 +409,40 @@ inline EncounterObservationReductionResult ReduceEncounterObservation(
                 // Zero matches or no audited entry mapping stays Unknown.
                 sourceValues.subjectBindings.push_back(binding);
             }
+
+            std::vector<bool> progressStatesKnown;
+            for (EncounterInstanceSourceObservation const& sourceRow :
+                 sourceValues.snapshot.sources)
+            {
+                if (sourceRow.progressGroupId == 0)
+                    continue;
+                std::size_t progressIndex = 0;
+                for (; progressIndex < sourceValues.progressGroups.size();
+                     ++progressIndex)
+                    if (sourceValues.progressGroups[progressIndex].progressGroupId ==
+                        sourceRow.progressGroupId)
+                        break;
+                if (progressIndex == sourceValues.progressGroups.size())
+                {
+                    EncounterInstanceSourceProgressGroup progress;
+                    progress.progressGroupId = sourceRow.progressGroupId;
+                    sourceValues.progressGroups.push_back(progress);
+                    progressStatesKnown.push_back(true);
+                }
+
+                EncounterInstanceSourceProgressGroup& progress =
+                    sourceValues.progressGroups[progressIndex];
+                ++progress.observedSourceCount;
+                if (sourceRow.state == EncounterInstanceSourceState::Completed)
+                    ++progress.observedCompletedCount;
+                if (sourceRow.state == EncounterInstanceSourceState::Unknown)
+                    progressStatesKnown[progressIndex] = false;
+            }
+            for (std::size_t i = 0; i < sourceValues.progressGroups.size(); ++i)
+                sourceValues.progressGroups[i].complete =
+                    sourceValues.snapshot.completeness ==
+                        EncounterInstanceSourceCompleteness::Complete &&
+                    progressStatesKnown[i];
         }
     }
 

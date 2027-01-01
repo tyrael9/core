@@ -58,6 +58,7 @@ bool CopyDetachedInstanceEncounterSources(
         copy.subjectEntry = row.subjectEntry;
         copy.phaseEvidenceAuraSpellId = row.phaseEvidenceAuraSpellId;
         copy.positivePhaseId = row.positivePhaseId;
+        copy.progressGroupId = row.progressGroupId;
         switch (row.state)
         {
             case ::InstanceEncounterSourceState::Unknown: copy.state = EncounterInstanceSourceState::Unknown; break;

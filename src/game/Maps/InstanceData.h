@@ -25,6 +25,7 @@
 #include "Common.h"
 #include "ZoneScript.h"
 #include "ObjectGuid.h"
+#include "InstanceEncounterObservation.h"
 
 class Map;
 class Unit;
@@ -65,6 +66,17 @@ class InstanceData : public ZoneScript
         // Instance scripts must opt in before PartyBot may use Inactive to end
         // a Group encounter; this capability does not certify subject census.
         virtual bool HasAuthoritativeEncounterActivity() const { return false; }
+
+        // Optional script-owned encounter source roster. Called only on the
+        // owning Map thread; false means the script exposes no such snapshot.
+        // Snapshot completeness describes this curated source set, not the
+        // completeness of Map Creature/GameObject discovery.
+        virtual bool CopyEncounterSourceSnapshot(
+            InstanceEncounterSourceSnapshot& snapshot) const
+        {
+            snapshot = InstanceEncounterSourceSnapshot();
+            return false;
+        }
 
         // Spells
         virtual void CustomSpellCasted (uint32 /*spellId*/, Unit* /*caster*/ = nullptr, Unit* /*target*/ = nullptr) {}

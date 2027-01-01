@@ -1,0 +1,82 @@
+#include "Maps/InstanceEncounterObservation.h"
+
+#include <cstdlib>
+#include <iostream>
+
+namespace
+{
+int failures = 0;
+
+void Check(bool condition, char const* name)
+{
+    if (condition)
+        return;
+    std::cerr << "FAIL: " << name << std::endl;
+    ++failures;
+}
+
+void TestUnknownDefaultIsExplicit()
+{
+    InstanceEncounterSourceSnapshot snapshot;
+    Check(snapshot.IsValid() &&
+          snapshot.completeness == InstanceEncounterSourceCompleteness::Unknown &&
+          snapshot.sources.empty(),
+          "default snapshot is a valid explicit Unknown");
+}
+
+void TestCompleteAndPartialSourceSets()
+{
+    InstanceEncounterSourceSnapshot snapshot;
+    snapshot.sourceSetId = 309;
+    snapshot.schemaVersion = 1;
+    snapshot.completeness = InstanceEncounterSourceCompleteness::Complete;
+    snapshot.sources.push_back({1, InstanceEncounterSourceState::Completed});
+    snapshot.sources.push_back({2, InstanceEncounterSourceState::InProgress});
+    snapshot.sources.push_back({3, InstanceEncounterSourceState::NotStarted});
+    Check(snapshot.IsValid(), "complete stable source set is accepted");
+
+    snapshot.completeness = InstanceEncounterSourceCompleteness::Partial;
+    snapshot.sources.pop_back();
+    Check(snapshot.IsValid(), "partial source set retains explicit positive rows");
+
+    snapshot.sources[0].state = InstanceEncounterSourceState::Unknown;
+    Check(snapshot.IsValid(), "unknown row state does not erase source identity");
+}
+
+void TestInvalidSnapshotShapesAreRejected()
+{
+    InstanceEncounterSourceSnapshot snapshot;
+    snapshot.sourceSetId = 309;
+    snapshot.schemaVersion = 1;
+    snapshot.completeness = InstanceEncounterSourceCompleteness::Complete;
+    snapshot.sources.push_back({1, InstanceEncounterSourceState::Completed});
+    snapshot.sources.push_back({1, InstanceEncounterSourceState::InProgress});
+    Check(!snapshot.IsValid(), "duplicate source IDs are rejected");
+
+    snapshot.sources.pop_back();
+    snapshot.schemaVersion = 0;
+    Check(!snapshot.IsValid(), "source snapshots require a schema version");
+
+    snapshot.schemaVersion = 1;
+    snapshot.sources.clear();
+    Check(!snapshot.IsValid(), "Complete cannot claim an empty curated roster");
+
+    snapshot.completeness = InstanceEncounterSourceCompleteness::Unknown;
+    Check(!snapshot.IsValid(), "Unknown cannot carry a claimed source set");
+}
+}
+
+int main()
+{
+    TestUnknownDefaultIsExplicit();
+    TestCompleteAndPartialSourceSets();
+    TestInvalidSnapshotShapesAreRejected();
+    if (failures)
+    {
+        std::cerr << "Instance encounter observation failures: "
+                  << failures << std::endl;
+        return EXIT_FAILURE;
+    }
+    std::cout << "Instance encounter observation tests passed" << std::endl;
+    return EXIT_SUCCESS;
+}

@@ -1,0 +1,90 @@
+#ifndef MANGOS_INSTANCE_ENCOUNTER_OBSERVATION_H
+#define MANGOS_INSTANCE_ENCOUNTER_OBSERVATION_H
+
+#include <cstddef>
+#include <cstdint>
+#include <vector>
+
+// Detached, script-owned encounter source values. This header is deliberately
+// independent of PartyBotEngine and of live Core object types.
+enum class InstanceEncounterSourceState : std::uint8_t
+{
+    Unknown,
+    NotStarted,
+    InProgress,
+    Failed,
+    Completed,
+    Special
+};
+
+inline bool IsValidInstanceEncounterSourceState(
+    InstanceEncounterSourceState state)
+{
+    return state == InstanceEncounterSourceState::Unknown ||
+        state == InstanceEncounterSourceState::NotStarted ||
+        state == InstanceEncounterSourceState::InProgress ||
+        state == InstanceEncounterSourceState::Failed ||
+        state == InstanceEncounterSourceState::Completed ||
+        state == InstanceEncounterSourceState::Special;
+}
+
+enum class InstanceEncounterSourceCompleteness : std::uint8_t
+{
+    Unknown,
+    Partial,
+    Complete
+};
+
+inline bool IsValidInstanceEncounterSourceCompleteness(
+    InstanceEncounterSourceCompleteness completeness)
+{
+    return completeness == InstanceEncounterSourceCompleteness::Unknown ||
+        completeness == InstanceEncounterSourceCompleteness::Partial ||
+        completeness == InstanceEncounterSourceCompleteness::Complete;
+}
+
+struct InstanceEncounterSourceObservation
+{
+    std::uint32_t sourceId = 0;
+    InstanceEncounterSourceState state = InstanceEncounterSourceState::Unknown;
+
+    bool IsValid() const
+    {
+        return sourceId != 0 && IsValidInstanceEncounterSourceState(state);
+    }
+};
+
+struct InstanceEncounterSourceSnapshot
+{
+    // Stable provider namespace and schema version. sourceId is interpreted
+    // only within this pair; IDs must not be repurposed after publication.
+    std::uint32_t sourceSetId = 0;
+    std::uint32_t schemaVersion = 0;
+    InstanceEncounterSourceCompleteness completeness =
+        InstanceEncounterSourceCompleteness::Unknown;
+    std::vector<InstanceEncounterSourceObservation> sources;
+
+    bool IsValid() const
+    {
+        if (!IsValidInstanceEncounterSourceCompleteness(completeness))
+            return false;
+
+        if (completeness == InstanceEncounterSourceCompleteness::Unknown)
+            return sourceSetId == 0 && schemaVersion == 0 && sources.empty();
+
+        if (sourceSetId == 0 || schemaVersion == 0 || sources.empty())
+            return false;
+
+        for (std::size_t i = 0; i < sources.size(); ++i)
+        {
+            if (!sources[i].IsValid())
+                return false;
+            for (std::size_t j = 0; j < i; ++j)
+                if (sources[j].sourceId == sources[i].sourceId)
+                    return false;
+        }
+        return true;
+    }
+};
+
+#endif

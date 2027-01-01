@@ -31,21 +31,21 @@ public:
             actorGuid, observation.mapId, observation.instanceId,
             observation.mapLifetimeGeneration);
 
+        PartyBotEngine::GroupRaid::MapPartitionIdentity const partition = {
+            observation.mapId, observation.instanceId,
+            observation.mapLifetimeGeneration };
         std::uint64_t const oldBindingGeneration =
             observation.mapBindingGeneration;
         if (oldBindingGeneration)
         {
             std::uint64_t const tombstoneBindingGeneration =
                 NextCoreRuntimeIdentityGeneration();
-            PartyBotEngine::GroupRaid::MapPartitionIdentity const partition = {
-                observation.mapId, observation.instanceId,
-                observation.mapLifetimeGeneration };
             PartyBotEngine::GroupRaid::InvalidateMapMemberPartitionMember(
                 partition, actorGuid, oldBindingGeneration,
                 tombstoneBindingGeneration, WorldTimer::getMSTime());
-            PartyBotEngine::GroupRaid::MarkEncounterMapPartitionIncomplete(
-                partition, WorldTimer::getMSTime());
         }
+        PartyBotEngine::GroupRaid::MarkEncounterMapPartitionIncomplete(
+            partition, WorldTimer::getMSTime());
         if (observation.groupId)
             PartyBotEngine::NotifyTargetRemovedFromMap(
                 observation.groupId, observation.mapId,

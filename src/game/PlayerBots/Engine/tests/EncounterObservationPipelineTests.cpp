@@ -617,7 +617,7 @@ void TestInstanceSourceProgressGroupsAreMapScopedAndFailClosed()
           "Unknown member state prevents an exact progress claim");
 }
 
-void TestJeklikBatFormIsPositivePhaseOneEvidence()void TestJeklikBatFormIsPositivePhaseOneEvidence()
+void TestJeklikBatFormIsPositivePhaseOneEvidence()
 {
     GroupIdentity const group = MakeGroup();
     MembershipGeneration const membership = MakeMembership();

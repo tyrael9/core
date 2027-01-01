@@ -161,7 +161,7 @@ struct EncounterObservationPartition
 
     bool IsValid() const
     {
-        return identity.IsValid() &&
+        return identity.IsValid() && epoch.IsValid() &&
             IsValidObservationCompleteness(completeness);
     }
 };

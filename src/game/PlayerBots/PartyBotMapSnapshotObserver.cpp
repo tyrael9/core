@@ -3,6 +3,7 @@
 #include "Maps/MapRuntimeObserver.h"
 #include "PartyBotMapObservationCapture.h"
 #include "Engine/GroupRaidObservationStore.h"
+#include "Engine/EncounterObservationStore.h"
 
 namespace
 {
@@ -16,6 +17,8 @@ public:
             PartyBotHost::CapturePartyBotMapMemberPartitionFrame(observation);
         PartyBotEngine::GroupRaid::PublishMapMemberPartitionObservationFrame(
             frame.partition, frame.sampledAtMs, frame.observations);
+        PartyBotEngine::GroupRaid::PublishEncounterMapPartitionObservationFrame(
+            frame.partition, frame.sampledAtMs, frame.encounterObservations);
     }
 };
 PartyBotMapSnapshotObserver s_partyBotMapSnapshotObserver;

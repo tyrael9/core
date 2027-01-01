@@ -197,6 +197,9 @@ struct EncounterMapPartitionObservation
     std::uint32_t sampledAtMs = 0;
     ObservationCompleteness completeness = ObservationCompleteness::Unknown;
     EncounterMapActivityState activity = EncounterMapActivityState::Unknown;
+    // True only when an explicitly opted-in source owns this lifecycle fact.
+    // It does not certify that the subject census is complete.
+    bool activityAuthoritative = false;
     std::vector<EncounterSubjectObservation> subjects;
 };
 
@@ -209,6 +212,7 @@ struct EncounterMapPartitionCursor
     std::uint32_t sampledAtMs = 0;
     ObservationCompleteness completeness = ObservationCompleteness::Unknown;
     EncounterMapActivityState activity = EncounterMapActivityState::Unknown;
+    bool activityAuthoritative = false;
     std::vector<EncounterSubjectObservation> subjects;
     bool initialized = false;
     bool hasCompleteObservation = false;

@@ -4,6 +4,7 @@
 #include "PartyBotSpellActionCorrelationStore.h"
 #include "CoreHealObservationCapture.h"
 #include "Maps/Map.h"
+#include "Maps/InstanceData.h"
 #include "Objects/Player.h"
 #include "Objects/Creature.h"
 #include "Group/Group.h"
@@ -263,6 +264,21 @@ MapMemberPartitionFrame CapturePartyBotMapMemberPartitionFrame(
             // Positive facts are useful, but absence cannot be certified yet.
             encounterLocal.completeness = ObservationCompleteness::Partial;
             encounterLocal.activity = EncounterMapActivityState::Unknown;
+            encounterLocal.activityAuthoritative = false;
+
+            // The instance script is the only allowed negative lifecycle source.
+            // Its default IsEncounterInProgress() implementation returns false,
+            // so a script must explicitly opt in before that value is meaningful.
+            InstanceData const* const instanceData = map->GetInstanceData();
+            if (instanceData &&
+                instanceData->HasAuthoritativeEncounterActivity())
+            {
+                encounterLocal.activity =
+                    instanceData->IsEncounterInProgress()
+                        ? EncounterMapActivityState::Active
+                        : EncounterMapActivityState::Inactive;
+                encounterLocal.activityAuthoritative = true;
+            }
         }
         else if (local.group != identity || local.membership != roster.membership)
         {
@@ -271,6 +287,7 @@ MapMemberPartitionFrame CapturePartyBotMapMemberPartitionFrame(
             local.members.clear();
             encounterLocal.completeness = ObservationCompleteness::Unknown;
             encounterLocal.activity = EncounterMapActivityState::Unknown;
+            encounterLocal.activityAuthoritative = false;
             encounterLocal.subjects.clear();
             encounterSubjectsByGroup[group->GetId()].clear();
             continue;

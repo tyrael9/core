@@ -61,6 +61,7 @@ class instance_zulgurub : public ScriptedInstance
         void Create() override;
 
         bool IsEncounterInProgress() const override;
+        bool HasAuthoritativeEncounterActivity() const override { return true; }
         void OnCreatureCreate(Creature* pCreature) override;
         void OnCreatureDeath(Creature * pCreature) override;
         void SetData(uint32 uiType, uint32 uiData) override;

@@ -116,7 +116,9 @@ inline EncounterMapPartitionApplyResult ApplyEncounterMapPartitionObservation(
         return EncounterMapPartitionApplyResult::InvalidIdentity;
     if (!IsValidObservationCompleteness(observation.completeness))
         return EncounterMapPartitionApplyResult::InvalidCompleteness;
-    if (!IsValidEncounterMapActivityState(observation.activity))
+    if (!IsValidEncounterMapActivityState(observation.activity) ||
+        (observation.activityAuthoritative &&
+         observation.activity == EncounterMapActivityState::Unknown))
         return EncounterMapPartitionApplyResult::InvalidActivity;
 
     if (cursor.initialized)
@@ -162,10 +164,14 @@ inline EncounterMapPartitionApplyResult ApplyEncounterMapPartitionObservation(
         cursor.epoch = observation.epoch;
         cursor.sampledAtMs = observation.sampledAtMs;
         cursor.completeness = observation.completeness;
-        cursor.activity = observation.activity ==
-            EncounterMapActivityState::Active
-                ? EncounterMapActivityState::Active
-                : EncounterMapActivityState::Unknown;
+        cursor.activity =
+            observation.activity == EncounterMapActivityState::Active ||
+            (observation.activity == EncounterMapActivityState::Inactive &&
+             observation.activityAuthoritative)
+                ? observation.activity : EncounterMapActivityState::Unknown;
+        cursor.activityAuthoritative =
+            observation.activityAuthoritative &&
+            cursor.activity != EncounterMapActivityState::Unknown;
         // These are positive facts copied from this Partial frame only. Do not
         // retain any subject from an earlier complete/partial publication.
         cursor.subjects.swap(canonical);
@@ -187,7 +193,14 @@ inline EncounterMapPartitionApplyResult ApplyEncounterMapPartitionObservation(
     cursor.epoch = observation.epoch;
     cursor.sampledAtMs = observation.sampledAtMs;
     cursor.completeness = ObservationCompleteness::Complete;
-    cursor.activity = observation.activity;
+    cursor.activity =
+        observation.activity == EncounterMapActivityState::Active ||
+        (observation.activity == EncounterMapActivityState::Inactive &&
+         observation.activityAuthoritative)
+            ? observation.activity : EncounterMapActivityState::Unknown;
+    cursor.activityAuthoritative =
+        observation.activityAuthoritative &&
+        cursor.activity != EncounterMapActivityState::Unknown;
     cursor.subjects.swap(canonical);
     cursor.initialized = true;
     cursor.hasCompleteObservation = true;

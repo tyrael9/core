@@ -97,7 +97,8 @@ EncounterMapPartitionObservation MakeMapObservation(
     GroupIdentity const& group, MembershipGeneration membership,
     MapPartitionIdentity const& partition, std::uint32_t sampledAtMs,
     EncounterMapActivityState activity,
-    std::vector<EncounterSubjectObservation> subjects)
+    std::vector<EncounterSubjectObservation> subjects,
+    bool activityAuthoritative = false)
 {
     EncounterMapPartitionObservation observation;
     observation.group = group;
@@ -106,6 +107,7 @@ EncounterMapPartitionObservation MakeMapObservation(
     observation.sampledAtMs = sampledAtMs;
     observation.completeness = ObservationCompleteness::Complete;
     observation.activity = activity;
+    observation.activityAuthoritative = activityAuthoritative;
     observation.subjects.swap(subjects);
     return observation;
 }
@@ -178,6 +180,14 @@ void TestMapCursorEpochAndPartialInvalidation()
           "newer membership generation can establish a new complete source");
     Check(cursor.membership.value == 4 && cursor.subjects.empty(),
           "new membership does not inherit old subjects");
+
+    EncounterMapPartitionObservation invalidActivity = MakeMapObservation(
+        group, MakeMembership(4), partition, 1030,
+        EncounterMapActivityState::Unknown, {}, true);
+    invalidActivity.epoch.value = 5;
+    Check(ApplyEncounterMapPartitionObservation(cursor, invalidActivity) ==
+              EncounterMapPartitionApplyResult::InvalidActivity,
+          "an Unknown activity cannot be marked authoritative");
 }
 
 void TestTwoMapEncounterReduction()
@@ -409,9 +419,9 @@ void TestWorldStoreEncounterLifecycleAndMapLifetime()
           "Unknown Map samples preserve the active identity and current positive facts");
 
     a[0] = MakeMapObservation(group, membership, mapA, 1100,
-        EncounterMapActivityState::Inactive, {});
+        EncounterMapActivityState::Inactive, {}, true);
     b[0] = MakeMapObservation(group, membership, mapB, 1100,
-        EncounterMapActivityState::Inactive, {});
+        EncounterMapActivityState::Inactive, {}, true);
     Check(PublishEncounterMapPartitionObservationFrame(mapA, 1100, a) ==
               EncounterMapPartitionPublishResult::Accepted &&
           PublishEncounterMapPartitionObservationFrame(mapB, 1100, b) ==
@@ -428,9 +438,9 @@ void TestWorldStoreEncounterLifecycleAndMapLifetime()
           "encounter remains Active during its settle window");
 
     a[0] = MakeMapObservation(group, membership, mapA, 1600,
-        EncounterMapActivityState::Inactive, {});
+        EncounterMapActivityState::Inactive, {}, true);
     b[0] = MakeMapObservation(group, membership, mapB, 1600,
-        EncounterMapActivityState::Inactive, {});
+        EncounterMapActivityState::Inactive, {}, true);
     PublishEncounterMapPartitionObservationFrame(mapA, 1600, a);
     PublishEncounterMapPartitionObservationFrame(mapB, 1600, b);
     BeginEncounterObservationWorldFrame();
@@ -471,6 +481,116 @@ void TestWorldStoreEncounterLifecycleAndMapLifetime()
     ClearEncounterObservationStoresForTests();
 }
 
+
+void TestAuthoritativeActivityIndependentFromPartialSubjectCensus()
+{
+    ClearEncounterObservationStoresForTests();
+    GroupIdentity const group = MakeGroup();
+    MembershipGeneration const membership = MakeMembership();
+    MapPartitionIdentity const mapA = MakePartition(309, 51, 18);
+    MapPartitionIdentity const mapB = MakePartition(309, 52, 19);
+    std::vector<GroupIdentity> const activeGroups(1, group);
+    std::vector<EncounterMapPartitionObservation> a(1);
+    std::vector<EncounterMapPartitionObservation> b(1);
+
+    a[0] = MakeMapObservation(group, membership, mapA, 2000,
+        EncounterMapActivityState::Active,
+        { MakeCreature(1501, 14507, mapA) });
+    b[0] = MakeMapObservation(group, membership, mapB, 2000,
+        EncounterMapActivityState::Active, {});
+    a[0].completeness = ObservationCompleteness::Partial;
+    b[0].completeness = ObservationCompleteness::Partial;
+    PublishEncounterMapPartitionObservationFrame(mapA, 2000, a);
+    PublishEncounterMapPartitionObservationFrame(mapB, 2000, b);
+    BeginEncounterObservationWorldFrame();
+    ProcessEncounterObservationGroupFrame(
+        MakeGroupObservation(group, membership, {mapA, mapB}, 2000),
+        2000, 500, 100, 500);
+    EndEncounterObservationWorldFrame(activeGroups);
+
+    EncounterObservationFrame frame;
+    Check(CopyCurrentEncounterObservation(group, membership, 2000, 500, frame) &&
+          frame.lifecycle == EncounterLifecycleState::Active &&
+          frame.completeness == ObservationCompleteness::Partial,
+          "positive combat starts an encounter without a complete subject census");
+    std::uint64_t const encounterId = frame.encounter.encounterId;
+
+    a[0] = MakeMapObservation(group, membership, mapA, 2050,
+        EncounterMapActivityState::Inactive, {});
+    b[0] = MakeMapObservation(group, membership, mapB, 2050,
+        EncounterMapActivityState::Inactive, {});
+    a[0].completeness = ObservationCompleteness::Partial;
+    b[0].completeness = ObservationCompleteness::Partial;
+    PublishEncounterMapPartitionObservationFrame(mapA, 2050, a);
+    PublishEncounterMapPartitionObservationFrame(mapB, 2050, b);
+    BeginEncounterObservationWorldFrame();
+    ProcessEncounterObservationGroupFrame(
+        MakeGroupObservation(group, membership, {mapA, mapB}, 2050),
+        2050, 500, 100, 500);
+    EndEncounterObservationWorldFrame(activeGroups);
+    Check(CopyCurrentEncounterObservation(group, membership, 2050, 500, frame) &&
+          frame.lifecycle == EncounterLifecycleState::Active &&
+          frame.completeness == ObservationCompleteness::Partial,
+          "untrusted Inactive claims on Partial sources normalize to Unknown");
+
+    a[0] = MakeMapObservation(group, membership, mapA, 2100,
+        EncounterMapActivityState::Inactive, {}, true);
+    b[0] = MakeMapObservation(group, membership, mapB, 2100,
+        EncounterMapActivityState::Inactive, {});
+    a[0].completeness = ObservationCompleteness::Partial;
+    b[0].completeness = ObservationCompleteness::Partial;
+    PublishEncounterMapPartitionObservationFrame(mapA, 2100, a);
+    PublishEncounterMapPartitionObservationFrame(mapB, 2100, b);
+    BeginEncounterObservationWorldFrame();
+    ProcessEncounterObservationGroupFrame(
+        MakeGroupObservation(group, membership, {mapA, mapB}, 2100),
+        2100, 500, 100, 500);
+    EndEncounterObservationWorldFrame(activeGroups);
+    Check(CopyCurrentEncounterObservation(group, membership, 2100, 500, frame) &&
+          frame.lifecycle == EncounterLifecycleState::Active,
+          "one unsupported Map partition prevents Group-wide Inactive");
+
+    a[0] = MakeMapObservation(group, membership, mapA, 2150,
+        EncounterMapActivityState::Inactive, {}, true);
+    b[0] = MakeMapObservation(group, membership, mapB, 2150,
+        EncounterMapActivityState::Inactive, {}, true);
+    a[0].completeness = ObservationCompleteness::Partial;
+    b[0].completeness = ObservationCompleteness::Partial;
+    PublishEncounterMapPartitionObservationFrame(mapA, 2150, a);
+    PublishEncounterMapPartitionObservationFrame(mapB, 2150, b);
+    BeginEncounterObservationWorldFrame();
+    ProcessEncounterObservationGroupFrame(
+        MakeGroupObservation(group, membership, {mapA, mapB}, 2150),
+        2150, 500, 100, 500);
+    EndEncounterObservationWorldFrame(activeGroups);
+    Check(CopyCurrentEncounterObservation(group, membership, 2150, 500, frame) &&
+          frame.lifecycle == EncounterLifecycleState::Active &&
+          frame.completeness == ObservationCompleteness::Partial &&
+          frame.encounter.encounterId == encounterId,
+          "authoritative Inactive starts settle while the subject census stays Partial");
+
+    a[0] = MakeMapObservation(group, membership, mapA, 2650,
+        EncounterMapActivityState::Inactive, {}, true);
+    b[0] = MakeMapObservation(group, membership, mapB, 2650,
+        EncounterMapActivityState::Inactive, {}, true);
+    a[0].completeness = ObservationCompleteness::Partial;
+    b[0].completeness = ObservationCompleteness::Partial;
+    PublishEncounterMapPartitionObservationFrame(mapA, 2650, a);
+    PublishEncounterMapPartitionObservationFrame(mapB, 2650, b);
+    BeginEncounterObservationWorldFrame();
+    ProcessEncounterObservationGroupFrame(
+        MakeGroupObservation(group, membership, {mapA, mapB}, 2650),
+        2650, 500, 100, 500);
+    EndEncounterObservationWorldFrame(activeGroups);
+    Check(CopyCurrentEncounterObservation(group, membership, 2650, 500, frame) &&
+          frame.lifecycle == EncounterLifecycleState::Ended &&
+          frame.completeness == ObservationCompleteness::Partial &&
+          frame.encounter.encounterId == encounterId,
+          "authoritative lifecycle can end after settle without upgrading subject completeness");
+
+    ClearEncounterObservationStoresForTests();
+}
+
 } // namespace
 
 int main()
@@ -480,6 +600,7 @@ int main()
     TestMissingStaleAndIncompletePartitionsFailClosed();
     TestDuplicateSubjectsAndSampleSkew();
     TestWorldStoreEncounterLifecycleAndMapLifetime();
+    TestAuthoritativeActivityIndependentFromPartialSubjectCensus();
 
     if (failures)
     {

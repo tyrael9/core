@@ -160,6 +160,7 @@ public:
             {
                 cursor.completeness = ObservationCompleteness::Unknown;
                 cursor.activity = EncounterMapActivityState::Unknown;
+                cursor.activityAuthoritative = false;
                 cursor.subjects.clear();
                 cursor.hasCompleteObservation = false;
                 cursor.sampledAtMs = sampledAtMs;
@@ -168,6 +169,7 @@ public:
             ++cursor.epoch.value;
             cursor.completeness = ObservationCompleteness::Partial;
             cursor.activity = EncounterMapActivityState::Unknown;
+            cursor.activityAuthoritative = false;
             cursor.subjects.clear();
             cursor.hasCompleteObservation = false;
             cursor.sampledAtMs = sampledAtMs;
@@ -312,9 +314,11 @@ EncounterMapActivityState EvaluateGroupEncounterActivity(
             continue;
         }
 
+        // Lifecycle authority is independent from subject-census completeness.
+        // An opted-in instance script may authoritatively report Inactive while
+        // this Map's Creature/Add/GameObject subject set remains Partial.
         if (match->activity != EncounterMapActivityState::Inactive ||
-            !match->hasCompleteObservation ||
-            match->completeness != ObservationCompleteness::Complete)
+            !match->activityAuthoritative)
             allInactive = false;
     }
 

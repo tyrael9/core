@@ -61,6 +61,11 @@ class InstanceData : public ZoneScript
         //This is to prevent players from entering during boss encounters.
         virtual bool IsEncounterInProgress() const { return false; }
 
+        // The default IsEncounterInProgress() value is not negative evidence.
+        // Instance scripts must opt in before PartyBot may use Inactive to end
+        // a Group encounter; this capability does not certify subject census.
+        virtual bool HasAuthoritativeEncounterActivity() const { return false; }
+
         // Spells
         virtual void CustomSpellCasted (uint32 /*spellId*/, Unit* /*caster*/ = nullptr, Unit* /*target*/ = nullptr) {}
 

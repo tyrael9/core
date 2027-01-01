@@ -10421,10 +10421,10 @@ bool RunEngineCoreRealGroupThreatSnapshotSmokeTest(
                                     member->bindingGeneration.value ==
                                         observedPlayer->GetMapBindingGeneration() &&
                                     (member->validFields & (KnownMemberObservationFieldMask() &
-                                        ~PartyBotEngine::GroupRaid::MemberFieldEncounterCapabilities)) ==
+                                        ~::PartyBotEngine::GroupRaid::MemberFieldEncounterCapabilities)) ==
                                         (KnownMemberObservationFieldMask() &
-                                         ~PartyBotEngine::GroupRaid::MemberFieldEncounterCapabilities) &&
-                                    (!(member->validFields & PartyBotEngine::GroupRaid::MemberFieldEncounterCapabilities) ||
+                                         ~::PartyBotEngine::GroupRaid::MemberFieldEncounterCapabilities) &&
+                                    (!(member->validFields & ::PartyBotEngine::GroupRaid::MemberFieldEncounterCapabilities) ||
                                      member->encounterCapabilities.IsValid()) &&
                                     member->health == observedPlayer->GetHealth() &&
                                     member->maxHealth == observedPlayer->GetMaxHealth() &&
@@ -52038,9 +52038,9 @@ bool RunGroupRaidPhase2cScaleSmokeTest(uint32 preferredMapId,
             {
                 if (!member.IsValid() ||
                     (member.validFields & (KnownMemberObservationFieldMask() &
-                        ~PartyBotEngine::GroupRaid::MemberFieldEncounterCapabilities)) !=
+                        ~::PartyBotEngine::GroupRaid::MemberFieldEncounterCapabilities)) !=
                         (KnownMemberObservationFieldMask() &
-                         ~PartyBotEngine::GroupRaid::MemberFieldEncounterCapabilities))
+                         ~::PartyBotEngine::GroupRaid::MemberFieldEncounterCapabilities))
                     return false;
                 std::size_t playerIndex = players.size();
                 for (std::size_t i = 0; i < playerGuids.size(); ++i)

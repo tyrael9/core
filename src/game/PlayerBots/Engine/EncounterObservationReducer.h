@@ -104,7 +104,11 @@ inline EncounterObservationReductionResult ReduceEncounterObservation(
     reduced.phaseKnown = false;
     reduced.phaseId = 0;
     bool complete = groupObservation.completeness ==
-        ObservationCompleteness::Complete;
+        ObservationCompleteness::Complete &&
+        !groupObservation.partitions.empty();
+    if (groupObservation.partitions.empty())
+        reduced.issues |= EncounterObservationIssueMask(
+            EncounterObservationIssue::MissingPartition);
 
     std::uint32_t groupAgeMs = 0;
     if (!EncounterObservationSampleAge(
@@ -126,6 +130,7 @@ inline EncounterObservationReductionResult ReduceEncounterObservation(
     {
         EncounterObservationPartition stamp;
         stamp.identity = expected.partition;
+        stamp.epoch = expected.epoch;
         stamp.sampledAtMs = expected.sampledAtMs;
         stamp.completeness = expected.completeness;
         stamp.fresh = expected.fresh;

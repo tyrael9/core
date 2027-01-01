@@ -374,6 +374,8 @@ enum class EncounterObservationIssue : std::uint32_t
     InvalidSubject = 1u << 6,
     DuplicateSubject = 1u << 7,
     SampleSkewExceeded = 1u << 8,
+    // Optional instance-script source diagnostics. These bits never upgrade
+    // or downgrade the independent Creature/GameObject subject-census completeness.
     InstanceSourceSchemaConflict = 1u << 9,
     InvalidInstanceSource = 1u << 10
 };

@@ -674,9 +674,12 @@ PartySnapshot MakeMandokirWatchSnapshot(
         member.mapObservation.y = 0.0f;
         member.mapObservation.z = 0.0f;
         member.mapObservation.orientation = 0.0f;
-        member.mapObservation.auraCompleteness = auraComplete
-            ? GroupRaid::ObservationCompleteness::Complete
-            : GroupRaid::ObservationCompleteness::Partial;
+        // The watched actor has Partial Aura evidence in the incomplete case;
+        // the teammate's independently complete empty list stays Complete.
+        member.mapObservation.auraCompleteness =
+            watched && !auraComplete
+            ? GroupRaid::ObservationCompleteness::Partial
+            : GroupRaid::ObservationCompleteness::Complete;
         if (watched)
         {
             GroupRaid::MapMemberAuraObservation watchAura;
@@ -742,7 +745,7 @@ void TestMandokirWatchBuildsScopedConstraintsAndTracksFearReanchor()
     assert(FindConstraint(initialSet, watchedHumanGuid,
                           HardActionConstraintKind::NoMovement));
     assert(FindConstraint(initialSet, watchedHumanGuid,
-                          HardActionConstraintKind::NoAttackOrCast));
+                          HardActionConstraintKind::NoAutoAttack));
     assert(FindConstraint(initialSet, watchedHumanGuid,
                           HardActionConstraintKind::NoThreatIncreaseAgainst));
 
@@ -759,10 +762,12 @@ void TestMandokirWatchBuildsScopedConstraintsAndTracksFearReanchor()
 
     ActionCandidate cast = Candidate("test_cast", 20.0f,
                                      ActionChannel::GlobalCooldown);
+    // A non-threatening cast is not forbidden merely because Watch is active.
+    cast.capabilities = ActionCapabilitySpellCast;
     assert(EvaluateHardActionConstraints(
         initialSet, initialSet.snapshotEpoch, encounterId,
         watchedHumanGuid, cast, noThreat, 1000u) ==
-        HardActionConstraintResult::AttackOrCastForbidden);
+        HardActionConstraintResult::Allowed);
 
     ActionCandidate attack = Candidate("arbitrary_attack_action", 20.0f,
                                        ActionChannel::Targeting);
@@ -770,7 +775,7 @@ void TestMandokirWatchBuildsScopedConstraintsAndTracksFearReanchor()
     assert(EvaluateHardActionConstraints(
         initialSet, initialSet.snapshotEpoch, encounterId,
         watchedHumanGuid, attack, noThreat, 1000u) ==
-        HardActionConstraintResult::AttackOrCastForbidden);
+        HardActionConstraintResult::AutoAttackForbidden);
 
     // Diagnostic names do not grant semantics; typed capabilities do.
     ActionCandidate nameOnly = Candidate("core_attack_target", 20.0f,
@@ -788,6 +793,7 @@ void TestMandokirWatchBuildsScopedConstraintsAndTracksFearReanchor()
         ThreatImpactSource::DirectDamage, ThreatImpactBound::UpperBound});
     ActionCandidate harmful = Candidate(
         "candidate_with_predicted_threat", 20.0f, ActionChannel::Utility);
+    harmful.capabilities = ActionCapabilitySpellCast;
     assert(EvaluateHardActionConstraints(
         initialSet, initialSet.snapshotEpoch, encounterId,
         watchedHumanGuid, harmful, predictedThreat, 1000u) ==

@@ -24,7 +24,7 @@ enum class HardActionConstraintKind : std::uint8_t
     StayWithinRadius2D = 0,
     NoThreatIncreaseAgainst,
     NoMovement,
-    NoAttackOrCast
+    NoAutoAttack
 };
 static_assert(static_cast<std::uint8_t>(HardActionConstraintKind::NoThreatIncreaseAgainst) == 1u,
               "existing hard-action constraint kinds must retain their ordinals");
@@ -67,7 +67,7 @@ struct HardActionConstraint
             case HardActionConstraintKind::NoMovement:
                 return !referenceGuid && anchorX == 0.0f &&
                     anchorY == 0.0f && radiusYards == 0.0f;
-            case HardActionConstraintKind::NoAttackOrCast:
+            case HardActionConstraintKind::NoAutoAttack:
                 return anchorX == 0.0f && anchorY == 0.0f &&
                     radiusYards == 0.0f;
         }
@@ -147,7 +147,7 @@ enum class HardActionConstraintResult : std::uint8_t
     ThreatEstimateUnknown,
     ThreatIncreaseAgainstProtectedHostile,
     MovementForbidden,
-    AttackOrCastForbidden
+    AutoAttackForbidden
 };
 
 inline char const* HardActionConstraintResultReason(
@@ -173,8 +173,8 @@ inline char const* HardActionConstraintResultReason(
             return "hard_constraint_threat_increase_against_protected_hostile";
         case HardActionConstraintResult::MovementForbidden:
             return "hard_constraint_movement_forbidden";
-        case HardActionConstraintResult::AttackOrCastForbidden:
-            return "hard_constraint_attack_or_cast_forbidden";
+        case HardActionConstraintResult::AutoAttackForbidden:
+            return "hard_constraint_auto_attack_forbidden";
     }
     return "hard_constraint_result_invalid";
 }
@@ -223,17 +223,14 @@ inline HardActionConstraintResult EvaluateHardActionConstraints(
             continue;
         }
 
-        if (constraint.kind == HardActionConstraintKind::NoAttackOrCast)
+        if (constraint.kind == HardActionConstraintKind::NoAutoAttack)
         {
-            // GlobalCooldown/spell identities are typed candidate data. Auto
-            // attacks are explicitly marked by their producer, not by name.
-            if (candidate.channel == ActionChannel::GlobalCooldown ||
-                candidate.spellId ||
-                HasActionCapability(candidate.capabilities,
-                                    ActionCapabilitySpellCast) ||
-                HasActionCapability(candidate.capabilities,
+            // Watch prohibits attacking. Non-threatening casts remain possible;
+            // the separate NoThreatIncreaseAgainst constraint checks their
+            // prospective same-epoch ThreatImpact estimate.
+            if (HasActionCapability(candidate.capabilities,
                                     ActionCapabilityAutoAttack))
-                return HardActionConstraintResult::AttackOrCastForbidden;
+                return HardActionConstraintResult::AutoAttackForbidden;
             continue;
         }
 

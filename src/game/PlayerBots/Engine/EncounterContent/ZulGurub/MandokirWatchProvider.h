@@ -249,7 +249,7 @@ public:
             noAttackOrCast.encounterId = encounterId;
             noAttackOrCast.observedAtMs = state.observedAtMs;
             noAttackOrCast.lifetimeMs = state.lifetimeMs;
-            noAttackOrCast.kind = HardActionConstraintKind::NoAttackOrCast;
+            noAttackOrCast.kind = HardActionConstraintKind::NoAutoAttack;
             constraints.constraints.push_back(noAttackOrCast);
 
             if (state.bossGuid)

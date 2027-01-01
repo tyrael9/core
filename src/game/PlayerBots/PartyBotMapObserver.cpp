@@ -9,6 +9,7 @@
 #include "Maps/MapRuntimeObserver.h"
 #include "World.h"
 #include "Engine/GroupRaidObservationStore.h"
+#include "Engine/EncounterObservationStore.h"
 #include "Engine/PartyBotEngine.h"
 namespace
 {
@@ -42,6 +43,8 @@ public:
             PartyBotEngine::GroupRaid::InvalidateMapMemberPartitionMember(
                 partition, actorGuid, oldBindingGeneration,
                 tombstoneBindingGeneration, WorldTimer::getMSTime());
+            PartyBotEngine::GroupRaid::MarkEncounterMapPartitionIncomplete(
+                partition, WorldTimer::getMSTime());
         }
         if (observation.groupId)
             PartyBotEngine::NotifyTargetRemovedFromMap(
@@ -62,6 +65,7 @@ public:
             observation.mapLifetimeGeneration };
         PartyBotEngine::GroupRaid::RetireMapMemberPartition(
             partition);
+        PartyBotEngine::GroupRaid::RetireEncounterMapPartition(partition);
     }
 
 };

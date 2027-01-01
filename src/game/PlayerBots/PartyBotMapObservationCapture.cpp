@@ -29,8 +29,10 @@ namespace PartyBotHost
 namespace
 {
 void CaptureEncounterMapCreature(
-    Creature* creature, Map* map, MapPartitionIdentity const& partition,
-    std::map<PartyBotEngine::Guid, EncounterSubjectObservation>& subjects)
+    Creature* creature, Map* map,
+    PartyBotEngine::GroupRaid::MapPartitionIdentity const& partition,
+    std::map<PartyBotEngine::Guid,
+        PartyBotEngine::GroupRaid::EncounterSubjectObservation>& subjects)
 {
     using namespace PartyBotEngine::GroupRaid;
     if (!creature || !map || !creature->IsInWorld() ||
@@ -86,8 +88,10 @@ void CaptureEncounterMapCreature(
 }
 
 void CaptureEncounterGameObject(
-    GameObject* go, Map* map, MapPartitionIdentity const& partition,
-    std::map<PartyBotEngine::Guid, EncounterSubjectObservation>& subjects)
+    GameObject* go, Map* map,
+    PartyBotEngine::GroupRaid::MapPartitionIdentity const& partition,
+    std::map<PartyBotEngine::Guid,
+        PartyBotEngine::GroupRaid::EncounterSubjectObservation>& subjects)
 {
     using namespace PartyBotEngine::GroupRaid;
     if (!go || !map || !go->IsInWorld() || go->GetMap() != map ||

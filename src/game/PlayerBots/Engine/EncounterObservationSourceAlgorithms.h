@@ -139,6 +139,21 @@ inline EncounterMapPartitionApplyResult ApplyEncounterMapPartitionObservation(
     bool const membershipChanged = cursor.initialized &&
         observation.membership != cursor.membership;
 
+    if (observation.subjects.size() > MaxEncounterObservationSubjects)
+        return EncounterMapPartitionApplyResult::InvalidSubject;
+
+    std::vector<EncounterSubjectObservation> canonical = observation.subjects;
+    for (EncounterSubjectObservation const& subject : canonical)
+        if (!IsEncounterSubjectObservationValidForPartition(
+                subject, observation.partition))
+            return EncounterMapPartitionApplyResult::InvalidSubject;
+
+    std::sort(canonical.begin(), canonical.end(),
+        EncounterMapPartitionSubjectGuidLess);
+    for (std::size_t i = 1; i < canonical.size(); ++i)
+        if (canonical[i - 1].guid == canonical[i].guid)
+            return EncounterMapPartitionApplyResult::DuplicateSubject;
+
     if (observation.completeness != ObservationCompleteness::Complete)
     {
         cursor.group = observation.group;
@@ -165,21 +180,6 @@ inline EncounterMapPartitionApplyResult ApplyEncounterMapPartitionObservation(
         // identities, so a prior current subject may never be replaced by an
         // older source epoch (already checked above).
     }
-
-    if (observation.subjects.size() > MaxEncounterObservationSubjects)
-        return EncounterMapPartitionApplyResult::InvalidSubject;
-
-    std::vector<EncounterSubjectObservation> canonical = observation.subjects;
-    for (EncounterSubjectObservation const& subject : canonical)
-        if (!IsEncounterSubjectObservationValidForPartition(
-                subject, observation.partition))
-            return EncounterMapPartitionApplyResult::InvalidSubject;
-
-    std::sort(canonical.begin(), canonical.end(),
-        EncounterMapPartitionSubjectGuidLess);
-    for (std::size_t i = 1; i < canonical.size(); ++i)
-        if (canonical[i - 1].guid == canonical[i].guid)
-            return EncounterMapPartitionApplyResult::DuplicateSubject;
 
     cursor.group = observation.group;
     cursor.membership = observation.membership;

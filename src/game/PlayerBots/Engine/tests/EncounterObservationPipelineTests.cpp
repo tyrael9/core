@@ -273,7 +273,8 @@ void TestMissingStaleAndIncompletePartitionsFailClosed()
 
     EncounterMapPartitionCursor partialB;
     EncounterMapPartitionObservation partialInput = MakeMapObservation(
-        group, membership, mapB, 1005, EncounterMapActivityState::Unknown, {});
+        group, membership, mapB, 1005, EncounterMapActivityState::Unknown,
+        { MakeCreature(1202, 14507, mapB) });
     partialInput.completeness = ObservationCompleteness::Partial;
     partialInput.epoch.value = 1;
     ApplyEncounterMapPartitionObservation(partialB, partialInput);
@@ -284,6 +285,10 @@ void TestMissingStaleAndIncompletePartitionsFailClosed()
           (frame.issues & EncounterObservationIssueMask(
               EncounterObservationIssue::IncompletePartition)) != 0,
           "fresh Partial Map frame is incomplete, not stale, and cannot certify absence");
+    Check(frame.subjects.size() == 2 &&
+          frame.subjects[0].guid == 1101 &&
+          frame.subjects[1].guid == 1202,
+          "fresh Partial Map frame contributes only its current positive subject facts");
 }
 
 void TestDuplicateSubjectsAndSampleSkew()

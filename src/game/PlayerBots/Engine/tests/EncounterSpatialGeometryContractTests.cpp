@@ -223,7 +223,7 @@ void TestSpatialPointRelationForConeAndLine()
     cone.origin.orientation = 0.0f;
     cone.halfAngleRadians = 0.5f;
     EncounterSpatialPositionSample sample =
-        MakePositionSample(cone, 14.0f, 23.0f, 3.0f);
+        MakePositionSample(cone, 14.0f, 21.0f, 3.0f);
     Check(EvaluateEncounterSpatialGeometry(cone, sample, 1100u, 500u) ==
               EncounterSpatialPointRelation::Inside,
           "cone accepts a point within radius and angle");

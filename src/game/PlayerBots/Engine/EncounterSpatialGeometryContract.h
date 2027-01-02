@@ -3,6 +3,7 @@
 
 #include "EncounterObservationTypes.h"
 
+#include <algorithm>
 #include <array>
 #include <cmath>
 #include <cstddef>
@@ -218,7 +219,7 @@ struct EncounterSpatialGeometry
 
     bool HasEmptyEndAndPolygon() const
     {
-        if (!end.x == 0.0f || !end.y == 0.0f || !end.z == 0.0f ||
+        if (end.x != 0.0f || end.y != 0.0f || end.z != 0.0f ||
             end.orientation != 0.0f || vertexCount != 0u)
             return false;
         for (EncounterSpatialPoint const& vertex : vertices)
@@ -294,8 +295,8 @@ struct EncounterSpatialGeometry
                     HasEmptyPolygon();
 
             case EncounterSpatialGeometryKind::Area:
-                if (!HasEmptyOrigin() || !end.x == 0.0f || !end.y == 0.0f ||
-                    !end.z == 0.0f || end.orientation != 0.0f ||
+                if (!HasEmptyOrigin() || end.x != 0.0f || end.y != 0.0f ||
+                    end.z != 0.0f || end.orientation != 0.0f ||
                     radiusYards != 0.0f || halfWidthYards != 0.0f ||
                     halfAngleRadians != 0.0f)
                     return false;

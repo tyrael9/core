@@ -1654,6 +1654,87 @@ void TestObjectiveSubjectIdentityIncludesMapLifetime()
           "the same GUID in another current Map lifetime is not blocked by the first Map's removal fence");
 }
 
+void TestObjectiveTargetTerminalRemovalReleasesAndFencesExactMapSubject()
+{
+    GroupRaidAssignmentAuthority authority(MakeGroup());
+    GroupRaidObservation first = MakeObservation(1u);
+    Check(authority.PublishObservation(first) == AuthorityResult::Accepted,
+          "terminal target removal begins from a Complete Group observation");
+
+    EncounterObjectiveCandidate objective =
+        MakeObjective(900u, 0x7b45u, 1u, 40u, 1u, 1u, 1u);
+    Check(authority.ReconcileEncounterLifecycle(
+              objective.identity.encounter, true) == AuthorityResult::Accepted,
+          "terminal removal test registers the exact Active Encounter");
+
+    std::vector<AuthorizedAssignment> assigned;
+    Check(authority.Arbitrate({
+              MakeObjectiveAssignment(100u, objective, 0u, 100u)},
+              120u, assigned) == AuthorityResult::Accepted &&
+              assigned.size() == 1u,
+          "a Bot initially receives the exact Map-bound Objective seat");
+    if (assigned.empty())
+        return;
+
+    EncounterObservationFrame removed =
+        MakeObjectiveEncounterObservation(first, objective, 1u, 180u);
+    removed.completeness = ObservationCompleteness::Partial;
+    removed.partitions.front().completeness = ObservationCompleteness::Partial;
+    removed.subjects.clear();
+    EncounterSubjectRemovalObservation terminal;
+    terminal.guid = objective.subjectGuid;
+    terminal.entry = 14507u;
+    terminal.kind = EncounterSubjectKind::Creature;
+    terminal.sourcePartition = objective.subjectPartition;
+    removed.removedSubjects.push_back(terminal);
+    Check(authority.ReconcileObjectiveSubjectLife(
+              removed, 180u, 5000u) == AuthorityResult::Accepted &&
+              authority.ActiveCount() == 0u,
+          "an exact terminal removal cancels the target seat despite Partial subject census");
+
+    AuthorizedAssignment cancelled;
+    Check(authority.CopyAssignment(
+              assigned.front().lifecycle.id, cancelled) &&
+          cancelled.lifecycle.state == AssignmentState::Cancelled,
+          "terminal object removal uses shared Cancel lifecycle and releases its slot");
+
+    GroupRaidObservedSpellActionFrame lateEvidence =
+        MakeObjectiveSpellFrame(first, objective, removed, {100u}, 180u);
+    std::uint8_t contributors = 0u;
+    bool satisfied = false;
+    Check(authority.SettleObservedSpellActionEvidence(
+              objective, removed, lateEvidence, 180u, 5000u,
+              contributors, satisfied) == AuthorityResult::LifecycleRejected,
+          "positive Spell evidence cannot settle after its exact target was removed");
+
+    GroupRaidObservation second = MakeObservation(2u);
+    Check(authority.PublishObservation(second) == AuthorityResult::Accepted,
+          "new Group epoch can arbitrate after exact terminal removal");
+    objective.sourceObservationEpoch.value = 2u;
+    std::vector<AuthorizedAssignment> blocked;
+    Check(authority.Arbitrate({
+              MakeObjectiveAssignment(200u, objective, 0u, 100u)},
+              240u, blocked) == AuthorityResult::Accepted && blocked.empty(),
+          "a fresh candidate cannot reacquire a terminally removed Map-local GUID");
+
+    GroupRaidObservation third = MakeObservation(3u);
+    Check(authority.PublishObservation(third) == AuthorityResult::Accepted,
+          "next Group epoch remains available for a positively reappearing target");
+    objective.sourceObservationEpoch.value = 3u;
+    EncounterObservationFrame reappeared =
+        MakeObjectiveEncounterObservation(third, objective, 2u, 300u);
+    reappeared.subjects.front().alive = EncounterFactState::True;
+    Check(authority.ReconcileObjectiveSubjectLife(
+              reappeared, 300u, 5000u) == AuthorityResult::Accepted,
+          "a positive current subject observation clears its exact removal fence");
+    std::vector<AuthorizedAssignment> reacquired;
+    Check(authority.Arbitrate({
+              MakeObjectiveAssignment(200u, objective, 0u, 100u)},
+              300u, reacquired) == AuthorityResult::Accepted &&
+              reacquired.size() == 1u,
+          "positive reappearance permits a newly arbitrated assignment without reviving the cancelled one");
+}
+
 void TestObjectiveSubjectDeathReleasesSeatsWithoutTreatingAbsenceAsDeath()
 {
     GroupRaidAssignmentAuthority authority(MakeGroup());
@@ -2429,7 +2510,8 @@ void TestEncounterObjectiveAssignmentLeaseCannotOutliveDeadline()
 int main() {
     TestObjectiveObservedSpellEvidenceRequiresDistinctActors();
     TestObjectiveOwnerDeathReleasesSeatWithoutTreatingUnknownAsDead();
-    TestObjectiveSubjectDeathReleasesSeatsWithoutTreatingAbsenceAsDeath();
+    TestObjectiveTargetTerminalRemovalReleasesAndFencesExactMapSubject();
+        TestObjectiveSubjectDeathReleasesSeatsWithoutTreatingAbsenceAsDeath();
     TestObjectiveSubjectIdentityIncludesMapLifetime();
     TestEncounterLifecycleRetiresObjectiveAssignmentsAndEvidence();
     TestObjectiveEvidenceSelectionIsStableAcrossFrameOrder();

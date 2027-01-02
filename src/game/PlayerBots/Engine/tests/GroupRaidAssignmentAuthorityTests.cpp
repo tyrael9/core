@@ -1690,7 +1690,7 @@ void TestObjectiveSubjectIdentityIncludesMapLifetime()
           authority.CopyAssignment(
               otherMapAssigned[1].lifecycle.id, preservedShard) &&
           cancelledShard.lifecycle.state == AssignmentState::Cancelled &&
-          preservedShard.lifecycle.state == AssignmentState::Active,
+          preservedShard.lifecycle.state == AssignmentState::Assigned,
           "Map-local overflow uses shared cancellation and preserves peer-Map work");
 
     GroupRaidObservation afterOverflow = next;

@@ -1549,6 +1549,7 @@ int main()
     TestWorldStoreEncounterLifecycleAndMapLifetime();
     TestAuthoritativeActivityIndependentFromPartialSubjectCensus();
     TestEncounterMapObjectRosterLifecycleAndLifetime();
+    TestTerminalRemovalIsPublishedWithPartialSubjectCensus();
     TestTerminalRemovalAggregateCapacityIsBounded();
 
     if (failures)

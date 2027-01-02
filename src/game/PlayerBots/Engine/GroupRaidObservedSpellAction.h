@@ -206,6 +206,7 @@ inline bool GroupRaidObservedSpellActionSourceIsCurrent(
             ++actorMatches;
         }
     if (actorMatches != 1 || !actor ||
+        !actor->rosterMember.IsValid(groupObservation.rosterType) ||
         actor->rosterMember.participantKind != event.actorKind ||
         actor->completeness != ObservationCompleteness::Complete ||
         !actor->hasMapObservation ||
@@ -233,6 +234,8 @@ inline GroupRaidObservedSpellActionBuildResult BuildGroupRaidObservedSpellAction
         !groupObservation.membership.IsValid() ||
         !groupObservation.epoch.IsValid() ||
         !IsValidObservationCompleteness(groupObservation.completeness) ||
+        !IsValidGroupRosterType(groupObservation.rosterType) ||
+        groupObservation.rosterType == GroupRosterType::Unknown ||
         groupObservation.members.size() > MaxGroupRaidMembers ||
         groupObservation.partitions.size() > MaxGroupRaidPartitions ||
         !GroupRaidObservedSpellActionSampleIsFresh(

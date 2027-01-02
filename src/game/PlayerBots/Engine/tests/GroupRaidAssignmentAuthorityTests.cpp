@@ -1530,6 +1530,87 @@ void TestObjectiveObservedSpellEvidenceRequiresDistinctActors()
           "a settled objective generation cannot be assigned again");
 }
 
+void TestObjectiveEvidenceSelectionIsStableAcrossFrameOrder()
+{
+    auto settle = [](std::vector<Guid> const& actorOrder,
+                     AssignmentState& owner100State,
+                     AssignmentState& owner200State,
+                     std::uint8_t& contributorCount)
+    {
+        GroupRaidAssignmentAuthority authority(MakeGroup());
+        GroupRaidObservation observation = MakeObservation(1u);
+        if (authority.PublishObservation(observation) != AuthorityResult::Accepted)
+            return false;
+
+        EncounterObjectiveCandidate objective =
+            MakeObjective(900u, 0x7b06u, 1u, 35u, 1u, 1u, 2u);
+        std::vector<AuthorizedAssignment> assigned;
+        if (authority.Arbitrate({
+                MakeObjectiveAssignment(100u, objective, 0u, 100u),
+                MakeObjectiveAssignment(200u, objective, 1u, 90u)},
+                120u, assigned) != AuthorityResult::Accepted ||
+            assigned.size() != 2u)
+            return false;
+
+        EncounterObservationFrame encounter =
+            MakeObjectiveEncounterObservation(observation, objective, 1u, 120u);
+        GroupRaidObservedSpellActionFrame evidence =
+            MakeObjectiveSpellFrame(observation, objective, encounter,
+                                    actorOrder, 120u);
+        bool satisfied = false;
+        AuthorityResult const result =
+            authority.SettleObservedSpellActionEvidence(
+                objective, encounter, evidence, 120u, 5000u,
+                contributorCount, satisfied);
+        if (result != AuthorityResult::Accepted || !satisfied ||
+            contributorCount != 1u)
+            return false;
+
+        AuthorizedAssignment originalOwner100;
+        AuthorizedAssignment originalOwner200;
+        bool foundOwner100 = false;
+        bool foundOwner200 = false;
+        for (AuthorizedAssignment const& assignment : assigned)
+            if (assignment.lifecycle.ownerGuid == 100u)
+            {
+                originalOwner100 = assignment;
+                foundOwner100 = true;
+            }
+            else if (assignment.lifecycle.ownerGuid == 200u)
+            {
+                originalOwner200 = assignment;
+                foundOwner200 = true;
+            }
+        AuthorizedAssignment owner100;
+        AuthorizedAssignment owner200;
+        if (!foundOwner100 || !foundOwner200 ||
+            !authority.CopyAssignment(originalOwner100.lifecycle.id, owner100) ||
+            !authority.CopyAssignment(originalOwner200.lifecycle.id, owner200))
+            return false;
+        owner100State = owner100.lifecycle.state;
+        owner200State = owner200.lifecycle.state;
+        return authority.ActiveCount() == 0u;
+    };
+
+    AssignmentState forwardOwner100 = AssignmentState::Proposed;
+    AssignmentState forwardOwner200 = AssignmentState::Proposed;
+    AssignmentState reverseOwner100 = AssignmentState::Proposed;
+    AssignmentState reverseOwner200 = AssignmentState::Proposed;
+    std::uint8_t forwardCount = 0u;
+    std::uint8_t reverseCount = 0u;
+    Check(settle({100u, 200u}, forwardOwner100, forwardOwner200, forwardCount),
+          "forward observer order settles one bounded objective contributor");
+    Check(settle({200u, 100u}, reverseOwner100, reverseOwner200, reverseCount),
+          "reverse observer order settles one bounded objective contributor");
+    Check(forwardCount == 1u && reverseCount == 1u,
+          "observer order cannot change the required distinct-contributor count");
+    Check(forwardOwner100 == AssignmentState::Satisfied &&
+              forwardOwner200 == AssignmentState::Cancelled &&
+              reverseOwner100 == forwardOwner100 &&
+              reverseOwner200 == forwardOwner200,
+          "the same stable GUID is selected regardless of Map callback arrival order");
+}
+
 void TestObjectiveEvidenceRefreshesContributorBindingWithoutDoubleCounting()
 {
     GroupRaidAssignmentAuthority authority(MakeGroup());
@@ -2001,6 +2082,7 @@ void TestEncounterObjectiveAssignmentLeaseCannotOutliveDeadline()
 }
 int main() {
     TestObjectiveObservedSpellEvidenceRequiresDistinctActors();
+    TestObjectiveEvidenceSelectionIsStableAcrossFrameOrder();
     TestObjectiveEvidenceRefreshesContributorBindingWithoutDoubleCounting();
     TestObservedSpellEvidenceDoesNotSatisfyExpiredAssignment();
     TestHumanObservedEvidenceCompletesWithoutBotOwnerImpersonation();

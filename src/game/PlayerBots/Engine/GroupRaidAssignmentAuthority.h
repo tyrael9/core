@@ -606,30 +606,50 @@ public:
         bool addedContributor = false;
         bool refreshedContributorBinding = false;
         if (!progress.satisfied)
+        {
+            // Map observer callback arrival order is not a tactical ordering.
+            // Sort all current positive contributors before filling the
+            // objective's remaining seats so Map fan-out/order cannot choose
+            // a different set of owners for the same World-frame evidence.
+            std::vector<GroupRaidObservedSpellAction const*> eligibleActions;
             for (GroupRaidObservedSpellAction const& action : frame.actions)
-            {
-                if (!GroupRaidObservedSpellActionMatchesObjective(
-                        frame, action, objective) ||
-                    !GroupRaidObservedSpellActionSourceIsCurrent(
+                if (GroupRaidObservedSpellActionMatchesObjective(
+                        frame, action, objective) &&
+                    GroupRaidObservedSpellActionSourceIsCurrent(
                         m_observation, frame, action, nowMs, maxAgeMs))
-                    continue;
-                auto contributor = progress.contributors.find(action.actorGuid);
+                    eligibleActions.push_back(&action);
+
+            std::sort(eligibleActions.begin(), eligibleActions.end(),
+                [](GroupRaidObservedSpellAction const* left,
+                   GroupRaidObservedSpellAction const* right)
+                {
+                    if (left->actorGuid != right->actorGuid)
+                        return left->actorGuid < right->actorGuid;
+                    if (left->spellRuntimeId != right->spellRuntimeId)
+                        return left->spellRuntimeId < right->spellRuntimeId;
+                    return left->targetGuid < right->targetGuid;
+                });
+
+            for (GroupRaidObservedSpellAction const* action : eligibleActions)
+            {
+                auto contributor = progress.contributors.find(action->actorGuid);
                 if (contributor == progress.contributors.end())
                 {
                     progress.contributors.insert(std::make_pair(
-                        action.actorGuid, action.actorBindingGeneration));
+                        action->actorGuid, action->actorBindingGeneration));
                     addedContributor = true;
                 }
-                else if (contributor->second != action.actorBindingGeneration)
+                else if (contributor->second != action->actorBindingGeneration)
                 {
                     // A rebinding does not create a second contributor, but
                     // the current binding must be retained for seat settlement.
-                    contributor->second = action.actorBindingGeneration;
+                    contributor->second = action->actorBindingGeneration;
                     refreshedContributorBinding = true;
                 }
                 if (progress.contributors.size() >= objective.requiredActorCount)
                     break;
             }
+        }
 
         distinctContributorCount = static_cast<std::uint8_t>(
             std::min<std::size_t>(

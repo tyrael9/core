@@ -1,5 +1,7 @@
 #include "EncounterSpatialPositionRelationFrameStore.h"
 #include "EncounterSpatialIntentConstraintCompiler.h"
+#include "GroupRaidSpatialIntentProviderCatalog.h"
+#include "EncounterSpatialIntentFrameStore.h"
 #include <cstdlib>
 #include <iostream>
 using namespace PartyBotEngine::GroupRaid;
@@ -383,6 +385,260 @@ void TestSpatialIntentPartialMapScopeAndUnsupportedShape()
           "intent for unresolved actor emits no rule and remains fail-closed");
 }
 
+
+EncounterSpatialIntentProviderResult EmitNoSpatialIntent(
+    GroupRaidObservation const&, EncounterObservationFrame const&,
+    EncounterSpatialGeometryFrame const&,
+    EncounterSpatialPositionRelationFrame const&, std::uint32_t,
+    std::vector<EncounterSpatialIntent>&,
+    std::vector<std::uint64_t>&)
+{
+    return EncounterSpatialIntentProviderResult::NoIntent;
+}
+
+EncounterSpatialIntentProviderResult EmitSpatialIntent(
+    GroupRaidObservation const& group, EncounterObservationFrame const& encounter,
+    EncounterSpatialGeometryFrame const& geometry,
+    EncounterSpatialPositionRelationFrame const& relations, std::uint32_t,
+    std::vector<EncounterSpatialIntent>& rows,
+    std::vector<std::uint64_t>&)
+{
+    EncounterSpatialIntentFrame const frame = MakeIntent(
+        group, encounter, geometry, relations, EncounterSpatialIntentKind::AvoidCircle);
+    rows = frame.intents;
+    return rows.empty() ? EncounterSpatialIntentProviderResult::InvalidObservation
+                        : EncounterSpatialIntentProviderResult::Produced;
+}
+
+EncounterSpatialIntentProviderResult EmitPartialSpatialIntent(
+    GroupRaidObservation const& group, EncounterObservationFrame const& encounter,
+    EncounterSpatialGeometryFrame const& geometry,
+    EncounterSpatialPositionRelationFrame const& relations, std::uint32_t,
+    std::vector<EncounterSpatialIntent>& rows,
+    std::vector<std::uint64_t>& incompleteActors)
+{
+    EncounterSpatialIntentFrame const frame = MakeIntent(
+        group, encounter, geometry, relations, EncounterSpatialIntentKind::AvoidCircle);
+    rows = frame.intents;
+    incompleteActors.push_back(101u);
+    return EncounterSpatialIntentProviderResult::IncompleteObservation;
+}
+
+EncounterSpatialIntentProviderResult EmitGlobalPartialSpatialIntent(
+    GroupRaidObservation const&, EncounterObservationFrame const&,
+    EncounterSpatialGeometryFrame const&,
+    EncounterSpatialPositionRelationFrame const&, std::uint32_t,
+    std::vector<EncounterSpatialIntent>&,
+    std::vector<std::uint64_t>&)
+{
+    return EncounterSpatialIntentProviderResult::IncompleteObservation;
+}
+
+EncounterSpatialIntentProviderResult EmitMalformedNoSpatialIntent(
+    GroupRaidObservation const& group, EncounterObservationFrame const& encounter,
+    EncounterSpatialGeometryFrame const& geometry,
+    EncounterSpatialPositionRelationFrame const& relations, std::uint32_t,
+    std::vector<EncounterSpatialIntent>& rows,
+    std::vector<std::uint64_t>&)
+{
+    EncounterSpatialIntentFrame const frame = MakeIntent(
+        group, encounter, geometry, relations, EncounterSpatialIntentKind::AvoidCircle);
+    rows = frame.intents;
+    return EncounterSpatialIntentProviderResult::NoIntent;
+}
+
+EncounterSpatialIntentProviderResult EmitDuplicateSpatialIntent(
+    GroupRaidObservation const& group, EncounterObservationFrame const& encounter,
+    EncounterSpatialGeometryFrame const& geometry,
+    EncounterSpatialPositionRelationFrame const& relations, std::uint32_t,
+    std::vector<EncounterSpatialIntent>& rows,
+    std::vector<std::uint64_t>&)
+{
+    EncounterSpatialIntentFrame const frame = MakeIntent(
+        group, encounter, geometry, relations, EncounterSpatialIntentKind::AvoidCircle);
+    rows = frame.intents;
+    if (!rows.empty()) rows.push_back(rows.front());
+    return rows.empty() ? EncounterSpatialIntentProviderResult::InvalidObservation
+                        : EncounterSpatialIntentProviderResult::Produced;
+}
+
+void TestSpatialIntentProviderCatalogCoverageAndValidation()
+{
+    auto group = MakeGroup();
+    auto encounter = MakeEncounter(group);
+    auto geometry = MakeGeometryFrame(group, encounter);
+    EncounterSpatialPositionRelationFrame relations;
+    Check(BuildEncounterSpatialPositionRelationFrame(
+              group, encounter, geometry, 1200u, relations) ==
+              EncounterSpatialPositionRelationBuildResult::BuiltComplete,
+          "complete relation input is prepared for intent catalog");
+
+    EncounterSpatialIntentFrame frame;
+    GroupRaidSpatialIntentProviderCatalog unconfigured;
+    Check(unconfigured.BuildFrame(
+              group, encounter, geometry, relations, 1200u, frame) ==
+              EncounterSpatialIntentCatalogResult::NotConfigured &&
+          frame.coverage == EncounterSpatialIntentCoverage::NotConfigured &&
+          frame.intents.empty(),
+          "unregistered intent catalog remains NotConfigured");
+
+    GroupRaidSpatialIntentProviderCatalog empty;
+    Check(empty.RegisterProvider(1u, EmitNoSpatialIntent),
+          "empty-result intent Provider registers");
+    Check(!empty.RegisterProvider(1u, EmitNoSpatialIntent),
+          "duplicate intent Provider id is rejected");
+    Check(empty.BuildFrame(
+              group, encounter, geometry, relations, 1200u, frame) ==
+              EncounterSpatialIntentCatalogResult::NoIntent &&
+          frame.coverage == EncounterSpatialIntentCoverage::Complete &&
+          frame.intents.empty(),
+          "configured no-intent result is authoritative Complete-empty");
+
+    GroupRaidSpatialIntentProviderCatalog produced;
+    Check(produced.RegisterProvider(1u, EmitSpatialIntent),
+          "positive intent Provider registers");
+    Check(produced.BuildFrame(
+              group, encounter, geometry, relations, 1200u, frame) ==
+              EncounterSpatialIntentCatalogResult::Produced &&
+          frame.coverage == EncounterSpatialIntentCoverage::Complete &&
+          frame.intents.size() == 1u &&
+          ValidateEncounterSpatialIntentFrame(
+              frame, group, encounter, geometry, relations, 1200u) ==
+              EncounterSpatialIntentValidationResult::AcceptedComplete,
+          "positive Provider output becomes a validated Complete frame");
+
+    GroupRaidSpatialIntentProviderCatalog malformed;
+    malformed.RegisterProvider(1u, EmitMalformedNoSpatialIntent);
+    Check(malformed.BuildFrame(
+              group, encounter, geometry, relations, 1200u, frame) ==
+              EncounterSpatialIntentCatalogResult::InvalidObservation,
+          "NoIntent Provider cannot smuggle positive rows");
+
+    GroupRaidSpatialIntentProviderCatalog duplicate;
+    duplicate.RegisterProvider(1u, EmitDuplicateSpatialIntent);
+    Check(duplicate.BuildFrame(
+              group, encounter, geometry, relations, 1200u, frame) ==
+              EncounterSpatialIntentCatalogResult::InvalidObservation,
+          "duplicate intent rows fail catalog validation");
+}
+
+void TestSpatialIntentProviderPartialCoverageIsPreserved()
+{
+    auto group = MakeGroup();
+    AddMember(group, 101u, 20.0f, 5u, false);
+    auto encounter = MakeEncounter(group);
+    auto geometry = MakeGeometryFrame(group, encounter);
+    EncounterSpatialPositionRelationFrame relations;
+    Check(BuildEncounterSpatialPositionRelationFrame(
+              group, encounter, geometry, 1200u, relations) ==
+              EncounterSpatialPositionRelationBuildResult::BuiltPartial,
+          "partial relation input is available to intent Provider");
+
+    GroupRaidSpatialIntentProviderCatalog noIntent;
+    noIntent.RegisterProvider(1u, EmitNoSpatialIntent);
+    EncounterSpatialIntentFrame frame;
+    Check(noIntent.BuildFrame(
+              group, encounter, geometry, relations, 1200u, frame) ==
+              EncounterSpatialIntentCatalogResult::IncompleteObservation &&
+          frame.coverage == EncounterSpatialIntentCoverage::Partial &&
+          frame.intents.empty() &&
+          frame.incompleteActorGuids.size() == 1u &&
+          frame.incompleteActorGuids[0] == 101u,
+          "partial position source cannot become authoritative Complete-empty");
+
+    GroupRaidSpatialIntentProviderCatalog partial;
+    partial.RegisterProvider(1u, EmitPartialSpatialIntent);
+    auto completeRelations = MakeGroup();
+    AddMember(completeRelations, 101u, 20.0f);
+    auto completeEncounter = MakeEncounter(completeRelations);
+    auto completeGeometry = MakeGeometryFrame(completeRelations, completeEncounter);
+    EncounterSpatialPositionRelationFrame completeRelationFrame;
+    BuildEncounterSpatialPositionRelationFrame(
+        completeRelations, completeEncounter, completeGeometry,
+        1200u, completeRelationFrame);
+    Check(partial.BuildFrame(
+              completeRelations, completeEncounter, completeGeometry,
+              completeRelationFrame, 1200u, frame) ==
+              EncounterSpatialIntentCatalogResult::IncompleteObservation &&
+          frame.coverage == EncounterSpatialIntentCoverage::Partial &&
+          frame.intents.size() == 1u &&
+          frame.incompleteActorGuids.size() == 1u &&
+          frame.incompleteActorGuids[0] == 101u,
+          "known actor-scoped Partial Provider output retains independent positive intents");
+
+    GroupRaidSpatialIntentProviderCatalog globalPartial;
+    globalPartial.RegisterProvider(1u, EmitGlobalPartialSpatialIntent);
+    Check(globalPartial.BuildFrame(
+              completeRelations, completeEncounter, completeGeometry,
+              completeRelationFrame, 1200u, frame) ==
+              EncounterSpatialIntentCatalogResult::IncompleteObservation &&
+          frame.coverage == EncounterSpatialIntentCoverage::Partial &&
+          frame.incompleteActorGuids.empty(),
+          "unscoped Provider uncertainty remains globally Partial");
+}
+
+void TestSpatialIntentFrameStoreExactSourceFencesAndRetirement()
+{
+    auto group = MakeGroup();
+    auto encounter = MakeEncounter(group);
+    auto geometry = MakeGeometryFrame(group, encounter);
+    EncounterSpatialPositionRelationFrame relations;
+    BuildEncounterSpatialPositionRelationFrame(
+        group, encounter, geometry, 1200u, relations);
+
+    GroupRaidSpatialIntentProviderCatalog catalog;
+    catalog.RegisterProvider(1u, EmitSpatialIntent);
+    EncounterSpatialIntentFrame frame;
+    Check(catalog.BuildFrame(
+              group, encounter, geometry, relations, 1200u, frame) ==
+              EncounterSpatialIntentCatalogResult::Produced,
+          "Store test obtains a positive intent frame");
+
+    EncounterSpatialIntentFrameStore& store =
+        EncounterSpatialIntentFrameStore::Instance();
+    store.ClearForTests();
+    Check(store.Publish(frame, group, encounter, geometry, relations, 1200u),
+          "Store publishes a validated positive frame");
+
+    EncounterSpatialIntentFrame copy;
+    Check(store.CopyCurrent(
+              group.group, group.membership, encounter.encounter,
+              group.epoch, encounter.epoch, geometry.sampledAtMs,
+              relations.sampledAtMs, 1200u, 1000u, copy) &&
+          copy.intents.size() == 1u,
+          "Store returns the exact current intent frame");
+
+    Check(!store.CopyCurrent(
+              group.group, group.membership, encounter.encounter,
+              group.epoch, encounter.epoch, geometry.sampledAtMs + 1u,
+              relations.sampledAtMs, 1200u, 1000u, copy),
+          "Store rejects a different geometry-frame timestamp");
+    Check(!store.CopyCurrent(
+              group.group, group.membership, encounter.encounter,
+              group.epoch, encounter.epoch, geometry.sampledAtMs,
+              relations.sampledAtMs + 1u, 1200u, 1000u, copy),
+          "Store rejects a different position-relation-frame timestamp");
+    MembershipGeneration replacedMembership = group.membership;
+    ++replacedMembership.value;
+    Check(!store.CopyCurrent(
+              group.group, replacedMembership, encounter.encounter,
+              group.epoch, encounter.epoch, geometry.sampledAtMs,
+              relations.sampledAtMs, 1200u, 1000u, copy),
+          "Store rejects stale Group membership generation");
+    Check(!store.CopyCurrent(
+              group.group, group.membership, encounter.encounter,
+              group.epoch, encounter.epoch, geometry.sampledAtMs,
+              relations.sampledAtMs, 7000u, 1000u, copy),
+          "Store rejects an expired intent frame");
+    store.RetireGroup(group.group);
+    Check(!store.CopyCurrent(
+              group.group, group.membership, encounter.encounter,
+              group.epoch, encounter.epoch, geometry.sampledAtMs,
+              relations.sampledAtMs, 1200u, 1000u, copy),
+          "Store retires the exact Group frame");
+    store.ClearForTests();
+}
+
 }
 int main()
 {
@@ -395,6 +651,9 @@ int main()
     TestSpatialIntentCompilerAvoidAndStayWithin();
     TestSpatialIntentConflictsAndMultipleRegions();
     TestSpatialIntentPartialMapScopeAndUnsupportedShape();
+    TestSpatialIntentProviderCatalogCoverageAndValidation();
+    TestSpatialIntentProviderPartialCoverageIsPreserved();
+    TestSpatialIntentFrameStoreExactSourceFences();
     if(failures){std::cerr<<"Spatial position relation/intent failures: "<<failures<<std::endl;return EXIT_FAILURE;}
     std::cout<<"PASS: Encounter spatial position relation/intent frame tests"<<std::endl;
     return EXIT_SUCCESS;

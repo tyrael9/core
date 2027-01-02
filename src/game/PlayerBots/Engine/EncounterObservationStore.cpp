@@ -371,10 +371,12 @@ public:
     }
 
     bool Observe(MapPartitionIdentity const& partition, Guid guid,
-        std::uint32_t entry, EncounterSubjectKind kind, bool added)
+        std::uint32_t entry, EncounterSubjectKind kind, bool added,
+        EncounterMapObjectRemovalKind removalKind)
     {
-        if (!partition.IsValid() ||
-            (added && (!guid || !entry || !IsValidEncounterSubjectKind(kind))))
+        if (!partition.IsValid() || !guid || !entry ||
+            !IsValidEncounterSubjectKind(kind) ||
+            !IsValidEncounterMapObjectRemovalKind(removalKind))
             return false;
 
         std::lock_guard<std::mutex> lock(m_mutex);
@@ -402,16 +404,34 @@ public:
             return false;
 
         PartitionState& state = itr->second;
-        if (!added)
-        {
-            state.objects.erase(guid);
-            return true;
-        }
-
         EncounterMapObjectIdentity identity;
         identity.guid = guid;
         identity.entry = entry;
         identity.kind = kind;
+        if (!added)
+        {
+            state.objects.erase(guid);
+            if (removalKind == EncounterMapObjectRemovalKind::GridUnload)
+                return true;
+
+            auto existingRemoval = state.removals.find(guid);
+            if (existingRemoval != state.removals.end())
+            {
+                existingRemoval->second = identity;
+                return true;
+            }
+            if (state.removals.size() >= MaxTrackedObjectsPerMap)
+            {
+                state.removalsTruncated = true;
+                return false;
+            }
+            state.removals.emplace(guid, identity);
+            return true;
+        }
+
+        // A fresh Add/respawn is positive evidence that this stable GUID is
+        // present again. It clears only its own earlier terminal tombstone.
+        state.removals.erase(guid);
         auto existing = state.objects.find(guid);
         if (existing != state.objects.end())
         {
@@ -457,6 +477,36 @@ public:
         return true;
     }
 
+    bool CopyRemovals(MapPartitionIdentity const& partition,
+        std::vector<EncounterMapObjectIdentity>& removals,
+        bool& truncated) const
+    {
+        removals.clear();
+        truncated = false;
+        if (!partition.IsValid())
+            return false;
+
+        std::lock_guard<std::mutex> lock(m_mutex);
+        auto itr = m_partitions.find(
+            MapPartitionKey(partition.mapId, partition.instanceId));
+        if (itr == m_partitions.end() ||
+            itr->second.identity != partition || itr->second.retired)
+            return false;
+
+        PartitionState const& state = itr->second;
+        truncated = state.removalsTruncated ||
+            state.removals.size() > MaxEncounterObservationSubjects;
+        removals.reserve(std::min(
+            state.removals.size(), MaxEncounterObservationSubjects));
+        for (auto const& removal : state.removals)
+        {
+            if (removals.size() >= MaxEncounterObservationSubjects)
+                break;
+            removals.push_back(removal.second);
+        }
+        return true;
+    }
+
     bool Retire(MapPartitionIdentity const& partition)
     {
         if (!partition.IsValid())
@@ -487,7 +537,9 @@ public:
         if (itr->second.identity != partition || itr->second.retired)
             return false;
         itr->second.objects.clear();
+        itr->second.removals.clear();
         itr->second.truncated = false;
+        itr->second.removalsTruncated = false;
         itr->second.retired = true;
         return true;
     }
@@ -504,7 +556,9 @@ private:
     {
         MapPartitionIdentity identity;
         std::map<Guid, EncounterMapObjectIdentity> objects;
+        std::map<Guid, EncounterMapObjectIdentity> removals;
         bool truncated = false;
+        bool removalsTruncated = false;
         bool retired = false;
     };
 
@@ -835,10 +889,11 @@ EncounterMapPartitionPublishResult PublishEncounterMapPartitionObservationFrame(
 
 bool ObserveEncounterMapObjectLifecycle(
     MapPartitionIdentity const& partition, Guid guid, std::uint32_t entry,
-    EncounterSubjectKind kind, bool added)
+    EncounterSubjectKind kind, bool added,
+    EncounterMapObjectRemovalKind removalKind)
 {
     return EncounterMapObjectRegistry::Instance().Observe(
-        partition, guid, entry, kind, added);
+        partition, guid, entry, kind, added, removalKind);
 }
 
 bool CopyEncounterMapObjectRoster(
@@ -847,6 +902,15 @@ bool CopyEncounterMapObjectRoster(
 {
     return EncounterMapObjectRegistry::Instance().Copy(
         partition, objects, truncated);
+}
+
+bool CopyEncounterMapObjectRemovalRoster(
+    MapPartitionIdentity const& partition,
+    std::vector<EncounterMapObjectIdentity>& removals,
+    bool& truncated)
+{
+    return EncounterMapObjectRegistry::Instance().CopyRemovals(
+        partition, removals, truncated);
 }
 
 bool RetireEncounterMapObjectRoster(MapPartitionIdentity const& partition)

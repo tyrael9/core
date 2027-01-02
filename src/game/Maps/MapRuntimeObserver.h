@@ -83,7 +83,7 @@ enum class MapRuntimeObjectKind : std::uint8_t
 // imply that a Map's streamed grids or full instance encounter roster is known.
 enum class MapRuntimeObjectRemovalKind : std::uint8_t
 {
-    Permanent = 0,
+    Terminal = 0,
     GridUnload = 1
 };
 

@@ -443,16 +443,26 @@ void ObservePartyBotMapObjectLifecycle(
     MapPartitionIdentity const partition = {
         observation.mapId, observation.instanceId,
         observation.mapLifetimeGeneration };
-    EncounterSubjectKind const kind =
-        observation.kind == MapRuntimeObjectKind::Creature
-            ? EncounterSubjectKind::Creature
-            : EncounterSubjectKind::GameObject;
-    // Both removal kinds leave the current Map roster. Only Permanent is
-    // a terminal object-lifecycle fact; GridUnload merely means the streamed
-    // grid stopped owning the live object and must never imply Despawn/Death.
+    EncounterSubjectKind kind = EncounterSubjectKind::Unknown;
+    if (observation.kind == MapRuntimeObjectKind::Creature)
+        kind = EncounterSubjectKind::Creature;
+    else if (observation.kind == MapRuntimeObjectKind::GameObject)
+        kind = EncounterSubjectKind::GameObject;
+    else
+        return;
+
+    EncounterMapObjectRemovalKind removalKind =
+        EncounterMapObjectRemovalKind::Terminal;
+    if (observation.removalKind == MapRuntimeObjectRemovalKind::GridUnload)
+        removalKind = EncounterMapObjectRemovalKind::GridUnload;
+    else if (observation.removalKind != MapRuntimeObjectRemovalKind::Terminal)
+        return;
+
+    // Both removal kinds leave the current Map roster. Only Terminal is
+    // retained as positive removal evidence; GridUnload is a residency change.
     ObserveEncounterMapObjectLifecycle(
         partition, observation.objectGuid, observation.entry,
-        kind, observation.added);
+        kind, observation.added, removalKind);
     MarkEncounterMapPartitionIncomplete(
         partition, WorldTimer::getMSTime());
 }

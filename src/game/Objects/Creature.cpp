@@ -312,7 +312,7 @@ void Creature::AddToWorld()
                 map->GetLifetimeGeneration(),
                 GetObjectGuid().GetRawValue(), GetEntry(),
                 MapRuntimeObjectKind::Creature, true,
-                MapRuntimeObjectRemovalKind::Permanent };
+                MapRuntimeObjectRemovalKind::Terminal };
             NotifyMapObjectLifecycle(observation);
         }
     }
@@ -340,7 +340,7 @@ void Creature::RemoveFromWorld()
                 MapRuntimeObjectKind::Creature, false,
                 map->IsGridObjectUnloading()
                     ? MapRuntimeObjectRemovalKind::GridUnload
-                    : MapRuntimeObjectRemovalKind::Permanent };
+                    : MapRuntimeObjectRemovalKind::Terminal };
             NotifyMapObjectLifecycle(observation);
         }
         if (GetObjectGuid().GetHigh() == HIGHGUID_UNIT && map)

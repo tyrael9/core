@@ -42,10 +42,18 @@ EncounterMapPartitionPublishResult PublishEncounterMapPartitionObservationFrame(
 // missing lifecycle event never implies that an object is absent.
 bool ObserveEncounterMapObjectLifecycle(
     MapPartitionIdentity const& partition, Guid guid, std::uint32_t entry,
-    EncounterSubjectKind kind, bool added);
+    EncounterSubjectKind kind, bool added,
+    EncounterMapObjectRemovalKind removalKind =
+        EncounterMapObjectRemovalKind::Terminal);
 bool CopyEncounterMapObjectRoster(
     MapPartitionIdentity const& partition,
     std::vector<EncounterMapObjectIdentity>& objects,
+    bool& truncated);
+// Copies bounded, positive terminal-removal facts. Grid unloads never enter
+// this ledger; a later Add for the same GUID clears its old terminal fence.
+bool CopyEncounterMapObjectRemovalRoster(
+    MapPartitionIdentity const& partition,
+    std::vector<EncounterMapObjectIdentity>& removals,
     bool& truncated);
 bool RetireEncounterMapObjectRoster(MapPartitionIdentity const& partition);
 

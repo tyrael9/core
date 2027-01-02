@@ -1160,14 +1160,50 @@ void TestEncounterMapObjectRosterLifecycleAndLifetime()
           objects[1].guid == 7002 &&
           objects[1].kind == EncounterSubjectKind::GameObject,
           "Map object roster is deterministic and type-preserving");
+    std::vector<EncounterMapObjectIdentity> removals;
+    bool removalTruncated = false;
+    Check(ObserveEncounterMapObjectLifecycle(
+              first, 7001, 14507, EncounterSubjectKind::Creature, false,
+              EncounterMapObjectRemovalKind::GridUnload) &&
+          CopyEncounterMapObjectRoster(first, objects, truncated) &&
+          objects.size() == 1 && objects.front().guid == 7002 &&
+          CopyEncounterMapObjectRemovalRoster(first, removals, removalTruncated) &&
+          removals.empty() && !removalTruncated,
+          "Grid unload removes live roster membership without a terminal tombstone");
+    Check(ObserveEncounterMapObjectLifecycle(
+              first, 7001, 14507, EncounterSubjectKind::Creature, true) &&
+          CopyEncounterMapObjectRoster(first, objects, truncated) &&
+          objects.size() == 2 && objects.front().guid == 7001,
+          "reloaded Map object is positively re-added after grid eviction");
+    Check(ObserveEncounterMapObjectLifecycle(
+              first, 7001, 14507, EncounterSubjectKind::Creature, false,
+              EncounterMapObjectRemovalKind::Terminal) &&
+          CopyEncounterMapObjectRoster(first, objects, truncated) &&
+          objects.size() == 1 && objects.front().guid == 7002 &&
+          CopyEncounterMapObjectRemovalRoster(first, removals, removalTruncated) &&
+          removals.size() == 1 && !removalTruncated &&
+          removals.front().guid == 7001 &&
+          removals.front().kind == EncounterSubjectKind::Creature,
+          "terminal removal retires live membership and records the exact GUID");
+    Check(ObserveEncounterMapObjectLifecycle(
+              first, 7001, 14507, EncounterSubjectKind::Creature, true) &&
+          CopyEncounterMapObjectRemovalRoster(first, removals, removalTruncated) &&
+          removals.empty() &&
+          CopyEncounterMapObjectRoster(first, objects, truncated) &&
+          objects.size() == 2,
+          "a positive reappearance clears only that GUID's terminal tombstone");
     Check(ObserveEncounterMapObjectLifecycle(
               first, 7001, 14507, EncounterSubjectKind::Creature, false) &&
-          CopyEncounterMapObjectRoster(first, objects, truncated) &&
-          objects.size() == 1 && objects.front().guid == 7002,
-          "remove retires only the exact observed GUID");
+          CopyEncounterMapObjectRemovalRoster(first, removals, removalTruncated) &&
+          removals.size() == 1 && removals.front().guid == 7001,
+          "the default removal kind remains terminal for existing callers");
     Check(ObserveEncounterMapObjectLifecycle(
               replacement, 8001, 14507, EncounterSubjectKind::Creature, true),
           "new Map lifetime replaces prior roster");
+    Check(CopyEncounterMapObjectRemovalRoster(
+              replacement, removals, removalTruncated) &&
+          removals.empty() && !removalTruncated,
+          "replacement Map lifetime inherits no terminal removal tombstones");
     Check(!ObserveEncounterMapObjectLifecycle(
               first, 7003, 14507, EncounterSubjectKind::Creature, true),
           "late old-lifetime object create is rejected");
@@ -1176,9 +1212,17 @@ void TestEncounterMapObjectRosterLifecycleAndLifetime()
           "replacement roster contains no prior-lifetime objects");
     Check(!RetireEncounterMapObjectRoster(first),
           "old Map destruction cannot retire replacement roster");
+    Check(ObserveEncounterMapObjectLifecycle(
+              replacement, 8001, 14507, EncounterSubjectKind::Creature, false) &&
+          CopyEncounterMapObjectRemovalRoster(
+              replacement, removals, removalTruncated) &&
+          removals.size() == 1 && removals.front().guid == 8001,
+          "replacement lifetime can record its own terminal removal");
     Check(RetireEncounterMapObjectRoster(replacement) &&
-          !CopyEncounterMapObjectRoster(replacement, objects, truncated),
-          "exact Map destruction retires object roster");
+          !CopyEncounterMapObjectRoster(replacement, objects, truncated) &&
+          !CopyEncounterMapObjectRemovalRoster(
+              replacement, removals, removalTruncated),
+          "exact Map destruction retires live roster and removal tombstones");
     Check(!ObserveEncounterMapObjectLifecycle(
               replacement, 8002, 14507, EncounterSubjectKind::Creature, true),
           "retired Map lifetime rejects late object creates");

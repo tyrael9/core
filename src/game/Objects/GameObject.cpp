@@ -131,7 +131,7 @@ void GameObject::AddToWorld()
             map->GetId(), map->GetInstanceId(), map->GetLifetimeGeneration(),
             GetObjectGuid().GetRawValue(), GetEntry(),
             MapRuntimeObjectKind::GameObject, true,
-            MapRuntimeObjectRemovalKind::Permanent };
+            MapRuntimeObjectRemovalKind::Terminal };
         NotifyMapObjectLifecycle(observation);
 
         if (m_model)
@@ -190,7 +190,7 @@ void GameObject::RemoveFromWorld()
                 MapRuntimeObjectKind::GameObject, false,
                 map->IsGridObjectUnloading()
                     ? MapRuntimeObjectRemovalKind::GridUnload
-                    : MapRuntimeObjectRemovalKind::Permanent };
+                    : MapRuntimeObjectRemovalKind::Terminal };
             NotifyMapObjectLifecycle(observation);
         }
 

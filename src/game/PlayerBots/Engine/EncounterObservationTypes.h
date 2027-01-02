@@ -91,6 +91,19 @@ struct EncounterMapObjectIdentity
     }
 };
 
+enum class EncounterMapObjectRemovalKind : std::uint8_t
+{
+    Terminal,
+    GridUnload
+};
+
+inline bool IsValidEncounterMapObjectRemovalKind(
+    EncounterMapObjectRemovalKind kind)
+{
+    return kind == EncounterMapObjectRemovalKind::Terminal ||
+        kind == EncounterMapObjectRemovalKind::GridUnload;
+}
+
 enum EncounterSubjectField : std::uint32_t
 {
     EncounterSubjectHasPosition = 1u << 0,

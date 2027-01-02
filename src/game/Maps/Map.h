@@ -578,6 +578,8 @@ class Map : public GridRefManager<NGridType>
         float GetDynamicTreeHeight(float x, float y, float z, float maxSearchDist) const;
         bool CheckDynamicTreeLoS(float x1, float y1, float z1, float x2, float y2, float z2, bool ignoreM2Model) const;
         bool IsUnloading() const { return m_unloading; }
+        bool IsGridObjectUnloading() const { return m_gridObjectUnloading; }
+        void SetGridObjectUnloading(bool unloading) { m_gridObjectUnloading = unloading; }
         void MarkAsCrashed() { m_crashed = true; }
         bool IsCrashed() const { return m_crashed; }
         void CrashUnload();
@@ -707,6 +709,9 @@ class Map : public GridRefManager<NGridType>
         TransportsContainer m_transports;
         TransportsContainer::iterator m_transportsUpdateIter;
         bool m_unloading = false;
+        // Scoped only around ObjectGridUnloader::UnloadN; unlike m_unloading,
+        // this distinguishes streamed grid eviction from permanent removal.
+        bool m_gridObjectUnloading = false;
         bool m_crashed = false;
         bool m_updateFinished = false;
         uint32 m_updateDiffMod;

@@ -75,6 +75,28 @@
 #include <vector>
 
 
+namespace
+{
+class MapGridObjectUnloadScope
+{
+public:
+    explicit MapGridObjectUnloadScope(Map& map)
+        : m_map(map), m_previous(map.IsGridObjectUnloading())
+    {
+        m_map.SetGridObjectUnloading(true);
+    }
+
+    ~MapGridObjectUnloadScope()
+    {
+        m_map.SetGridObjectUnloading(m_previous);
+    }
+
+private:
+    Map& m_map;
+    bool m_previous;
+};
+}
+
 Map::~Map()
 {
     UnloadAll(true);
@@ -1638,7 +1660,13 @@ bool Map::UnloadGrid(uint32 const& x, uint32 const& y, bool pForce)
         // Finish remove and delete all creatures with delayed remove before unload
         RemoveAllObjectsInRemoveList();
 
-        unloader.UnloadN();
+        {
+            // ObjectGridUnloader removes objects from the active World but keeps
+            // their spawn records available for a later grid load. Keep this
+            // scope narrow so delayed removals before/after it remain terminal.
+            MapGridObjectUnloadScope lifecycleScope(*this);
+            unloader.UnloadN();
+        }
 
         // Unloading a grid can also add creatures to the list of objects to be
         // removed, for example guardian pets. Remove these now to avoid they

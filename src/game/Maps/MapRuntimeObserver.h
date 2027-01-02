@@ -81,6 +81,12 @@ enum class MapRuntimeObjectKind : std::uint8_t
 
 // Object lifecycle notifications are detached scalar identities. They do not
 // imply that a Map's streamed grids or full instance encounter roster is known.
+enum class MapRuntimeObjectRemovalKind : std::uint8_t
+{
+    Permanent = 0,
+    GridUnload = 1
+};
+
 struct MapObjectLifecycleObservation
 {
     std::uint32_t mapId = 0;
@@ -90,6 +96,9 @@ struct MapObjectLifecycleObservation
     std::uint32_t entry = 0;
     MapRuntimeObjectKind kind = MapRuntimeObjectKind::Creature;
     bool added = false;
+    // RemoveFromWorld is also used while a streamed grid is unloaded. That is
+    // a residency transition, not evidence that the encounter object despawned.
+    MapRuntimeObjectRemovalKind removalKind = MapRuntimeObjectRemovalKind::Permanent;
 };
 
 struct PlayerRemovingFromMapObservation

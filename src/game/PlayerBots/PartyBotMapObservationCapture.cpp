@@ -447,6 +447,9 @@ void ObservePartyBotMapObjectLifecycle(
         observation.kind == MapRuntimeObjectKind::Creature
             ? EncounterSubjectKind::Creature
             : EncounterSubjectKind::GameObject;
+    // Both removal kinds leave the current Map roster. Only Permanent is
+    // a terminal object-lifecycle fact; GridUnload merely means the streamed
+    // grid stopped owning the live object and must never imply Despawn/Death.
     ObserveEncounterMapObjectLifecycle(
         partition, observation.objectGuid, observation.entry,
         kind, observation.added);

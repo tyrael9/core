@@ -130,7 +130,8 @@ void GameObject::AddToWorld()
         MapObjectLifecycleObservation const observation = {
             map->GetId(), map->GetInstanceId(), map->GetLifetimeGeneration(),
             GetObjectGuid().GetRawValue(), GetEntry(),
-            MapRuntimeObjectKind::GameObject, true };
+            MapRuntimeObjectKind::GameObject, true,
+            MapRuntimeObjectRemovalKind::Permanent };
         NotifyMapObjectLifecycle(observation);
 
         if (m_model)
@@ -186,7 +187,10 @@ void GameObject::RemoveFromWorld()
                 map->GetId(), map->GetInstanceId(),
                 map->GetLifetimeGeneration(),
                 GetObjectGuid().GetRawValue(), GetEntry(),
-                MapRuntimeObjectKind::GameObject, false };
+                MapRuntimeObjectKind::GameObject, false,
+                map->IsGridObjectUnloading()
+                    ? MapRuntimeObjectRemovalKind::GridUnload
+                    : MapRuntimeObjectRemovalKind::Permanent };
             NotifyMapObjectLifecycle(observation);
         }
 

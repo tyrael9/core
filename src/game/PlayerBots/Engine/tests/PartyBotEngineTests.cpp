@@ -1322,6 +1322,66 @@ void TestHardActionConstraintsScopeMovementAndThreatAndRevalidateDispatch()
 // A queued auto-attack is not grandfathered by the snapshot that enqueued it.
 // On the next owning decision frame the exact current hard constraint must
 // veto Mandokir/unknown targets while preserving attacks on unrelated adds.
+void TestSpatialPartialCoverageOnlyBlocksMovementChannel()
+{
+    Fixture fixture;
+    StartHardConstraintTestEncounter(fixture);
+    std::uint64_t const encounterId = fixture.coordinator.GetEncounterId();
+
+    HardActionConstraintSet spatialPartial;
+    spatialPartial.snapshotEpoch = fixture.snapshot.epoch;
+    spatialPartial.coverage = HardActionConstraintCoverage::Partial;
+    spatialPartial.incompleteActionChannels =
+        1u << static_cast<std::uint8_t>(ActionChannel::Movement);
+    assert(spatialPartial.IsValidForSnapshot(fixture.snapshot.epoch));
+
+    ThreatImpactEstimate noThreat;
+    noThreat.completeness = ThreatImpactCompleteness::NoThreat;
+    noThreat.snapshotEpoch = fixture.snapshot.epoch;
+
+    ActionCandidate movement = Candidate(
+        "spatial_partial_move", 10.0f, ActionChannel::Movement);
+    assert(EvaluateHardActionConstraints(
+        spatialPartial, fixture.snapshot.epoch, encounterId,
+        fixture.bot.guid, movement, noThreat, 1000u) ==
+        HardActionConstraintResult::IncompleteCoverage);
+
+    ActionCandidate cast = Candidate(
+        "spatial_partial_cast", 20.0f, ActionChannel::GlobalCooldown);
+    cast.capabilities = ActionCapabilitySpellCast;
+    assert(EvaluateHardActionConstraints(
+        spatialPartial, fixture.snapshot.epoch, encounterId,
+        fixture.bot.guid, cast, noThreat, 1000u) ==
+        HardActionConstraintResult::Allowed);
+
+    ActionCandidate target = Candidate(
+        "spatial_partial_target", 15.0f, ActionChannel::Targeting);
+    assert(EvaluateHardActionConstraints(
+        spatialPartial, fixture.snapshot.epoch, encounterId,
+        fixture.bot.guid, target, noThreat, 1000u) ==
+        HardActionConstraintResult::Allowed);
+
+    ActionCandidate utility = Candidate(
+        "spatial_partial_utility", 15.0f, ActionChannel::Utility);
+    utility.capabilities = ActionCapabilityItemUse;
+    assert(EvaluateHardActionConstraints(
+        spatialPartial, fixture.snapshot.epoch, encounterId,
+        fixture.bot.guid, utility, noThreat, 1000u) ==
+        HardActionConstraintResult::Allowed);
+
+    HardActionConstraintSet globalPartial;
+    globalPartial.snapshotEpoch = fixture.snapshot.epoch;
+    globalPartial.coverage = HardActionConstraintCoverage::Partial;
+    assert(globalPartial.IsValidForSnapshot(fixture.snapshot.epoch));
+    assert(EvaluateHardActionConstraints(
+        globalPartial, fixture.snapshot.epoch, encounterId,
+        fixture.bot.guid, cast, noThreat, 1000u) ==
+        HardActionConstraintResult::IncompleteCoverage);
+
+    spatialPartial.incompleteActionChannels |= 1u << 12u;
+    assert(!spatialPartial.IsValidForSnapshot(fixture.snapshot.epoch));
+}
+
 void TestPendingAutoAttackConstraintRevalidatesAgainstCurrentSnapshot()
 {
     auto exercise = [](Guid targetGuid, bool shouldExecute)
@@ -19590,6 +19650,7 @@ int main() {
     TestHardConstraintMovementRecoveryStopsOnlyOwnedPointMovement();
     TestMandokirWatchBuildsScopedConstraintsAndTracksFearReanchor();
     TestHardActionConstraintsScopeMovementAndThreatAndRevalidateDispatch();
+    TestSpatialPartialCoverageOnlyBlocksMovementChannel();
     TestPendingAutoAttackConstraintRevalidatesAgainstCurrentSnapshot();
     TestMapMemberPartitionCursorFencesIdentityMembershipAndFreshness();
     TestMapMemberPartitionRejectsMalformedDuplicateAndStaleBindings();

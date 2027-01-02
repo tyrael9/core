@@ -126,7 +126,10 @@ namespace
 
         auto failClosed = [&snapshot, &output]() -> bool
         {
-            SetGlobalPartialHardActionConstraintSet(snapshot.epoch, output);
+            // Missing/stale geometry or intent evidence is incomplete only
+            // for spatial movement, not unrelated action channels.
+            SetMovementScopedPartialHardActionConstraintSet(
+                snapshot.epoch, output);
             return false;
         };
 
@@ -6271,13 +6274,14 @@ void PartyBotAI::UpdatePartyBotEngine()
             m_partyCoordinatorIncarnationId,
             m_partyCoordinatorGroupId, m_partyCoordinatorMapId,
             m_partyCoordinatorInstanceId, *snapshot, hardActionConstraints);
-    if (!constraintsPublished || !contentBuilt || !spatialBuilt ||
-        !constraintsMerged)
+    if (!constraintsPublished || !contentBuilt || !constraintsMerged)
     {
         setSimulatorStage(12u);
         traceStatus("encounter_mechanic_provider_unavailable", group->GetId());
         return;
     }
+    if (!spatialBuilt)
+        traceStatus("spatial_constraint_coverage_partial", group->GetId());
 
     if (hasActiveEncounterView && m_decisionTrace.IsEnabled())
     {

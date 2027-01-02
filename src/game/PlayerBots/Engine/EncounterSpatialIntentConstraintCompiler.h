@@ -448,6 +448,9 @@ inline EncounterSpatialConstraintBuildResult BuildMapLocalSpatialHardActionConst
     output.coverage = globalPartial || !output.incompleteActorGuids.empty()
         ? HardActionConstraintCoverage::Partial
         : HardActionConstraintCoverage::Complete;
+    if (output.coverage == HardActionConstraintCoverage::Partial)
+        output.incompleteActionChannels =
+            1u << static_cast<std::uint8_t>(ActionChannel::Movement);
     if (!output.IsValidForSnapshot(snapshot.epoch))
         return EncounterSpatialConstraintBuildResult::InvalidEvidence;
     return output.coverage == HardActionConstraintCoverage::Partial

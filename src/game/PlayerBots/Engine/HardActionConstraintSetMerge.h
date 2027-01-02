@@ -12,9 +12,8 @@
 namespace PartyBotEngine
 {
 
-// Invalid composition always degrades to a current-epoch global Partial set.
-// Callers can publish that set to replace stale constraints before suppressing
-// the current decision cycle.
+// Invalid composition degrades to a current-epoch all-channel Partial set.
+// Callers can publish it so malformed or contradictory sources fail closed.
 inline void SetGlobalPartialHardActionConstraintSet(
     std::uint32_t snapshotEpoch, HardActionConstraintSet& output)
 {
@@ -23,6 +22,15 @@ inline void SetGlobalPartialHardActionConstraintSet(
         return;
     output.snapshotEpoch = snapshotEpoch;
     output.coverage = HardActionConstraintCoverage::Partial;
+}
+
+inline void SetMovementScopedPartialHardActionConstraintSet(
+    std::uint32_t snapshotEpoch, HardActionConstraintSet& output)
+{
+    SetGlobalPartialHardActionConstraintSet(snapshotEpoch, output);
+    if (output.coverage == HardActionConstraintCoverage::Partial)
+        output.incompleteActionChannels =
+            1u << static_cast<std::uint8_t>(ActionChannel::Movement);
 }
 
 inline bool IsStayWithinConstraint(HardActionConstraint const& value)
@@ -105,9 +113,9 @@ inline bool HardActionConstraintLess(
 }
 
 // NotConfigured is neutral, while Partial is preserved. Actor-scoped Partial
-// rows are unioned; any unscoped Partial source makes the merged set global.
-// Positive constraints from Partial sources remain useful evidence, but the
-// normal evaluator still applies the fail-closed coverage rule.
+// rows are unioned. Actor scope and action-channel scope are independent: a
+// spatial source can be incomplete for Movement without suppressing unrelated
+// spell, target or utility decisions.
 inline bool MergeHardActionConstraintSets(
     HardActionConstraintSet const& left,
     HardActionConstraintSet const& right,
@@ -143,6 +151,20 @@ inline bool MergeHardActionConstraintSets(
         right.coverage == HardActionConstraintCoverage::Partial
         ? HardActionConstraintCoverage::Partial
         : HardActionConstraintCoverage::Complete;
+    if (output.coverage == HardActionConstraintCoverage::Partial)
+    {
+        // A zero source mask means the provider could not bound its uncertainty
+        // and therefore covers every action channel. Otherwise union scopes.
+        bool const leftGlobal =
+            left.coverage == HardActionConstraintCoverage::Partial &&
+            left.incompleteActionChannels == 0;
+        bool const rightGlobal =
+            right.coverage == HardActionConstraintCoverage::Partial &&
+            right.incompleteActionChannels == 0;
+        output.incompleteActionChannels =
+            leftGlobal || rightGlobal ? 0u :
+            left.incompleteActionChannels | right.incompleteActionChannels;
+    }
 
     if (!globalPartial)
     {

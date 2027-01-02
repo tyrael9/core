@@ -375,6 +375,9 @@ void TestSpatialIntentPartialMapScopeAndUnsupportedShape()
     Check(BuildMapLocalSpatialHardActionConstraints(ps,pe,pgeo,prel,known,1200u,set)==
           EncounterSpatialConstraintBuildResult::BuiltPartial &&
           set.incompleteActorGuids.size()==1u && set.incompleteActorGuids[0]==101u &&
+          set.incompleteActionChannels ==
+              (1u << static_cast<std::uint8_t>(
+                  PartyBotEngine::ActionChannel::Movement)) &&
           set.constraints.size()==1u,
           "unaffected actor keeps its local constraint while another actor is Partial");
     auto unresolved=MakeIntent(pg,pe,pgeo,prel,EncounterSpatialIntentKind::AvoidCircle,
@@ -751,11 +754,15 @@ void TestHardActionConstraintSetMergeCoverageAndConflicts()
     actorPartial.snapshotEpoch = 15u;
     actorPartial.coverage = HardActionConstraintCoverage::Partial;
     actorPartial.incompleteActorGuids.push_back(102u);
+    actorPartial.incompleteActionChannels =
+        1u << static_cast<std::uint8_t>(ActionChannel::Movement);
     Check(MergeHardActionConstraintSets(
               complete, actorPartial, 15u, merged) &&
           merged.coverage == HardActionConstraintCoverage::Partial &&
           merged.incompleteActorGuids.size() == 1u &&
           merged.incompleteActorGuids[0] == 102u &&
+          merged.incompleteActionChannels ==
+              (1u << static_cast<std::uint8_t>(ActionChannel::Movement)) &&
           merged.constraints.size() == 1u,
           "actor-scoped Partial survives composition with positive Complete evidence");
 
@@ -765,7 +772,8 @@ void TestHardActionConstraintSetMergeCoverageAndConflicts()
     Check(MergeHardActionConstraintSets(
               actorPartial, globalPartial, 15u, merged) &&
           merged.coverage == HardActionConstraintCoverage::Partial &&
-          merged.incompleteActorGuids.empty(),
+          merged.incompleteActorGuids.empty() &&
+          merged.incompleteActionChannels == 0u,
           "any unscoped Partial source makes the merged result globally Partial");
 
     HardActionConstraint laterActor = within;
@@ -780,6 +788,18 @@ void TestHardActionConstraintSetMergeCoverageAndConflicts()
           merged.constraints[0].actorGuid == 101u &&
           merged.constraints[1].actorGuid == 103u,
           "merged constraints have deterministic actor ordering independent of source order");
+
+    HardActionConstraintSet movementPartial;
+    movementPartial.snapshotEpoch = 15u;
+    movementPartial.coverage = HardActionConstraintCoverage::Partial;
+    movementPartial.incompleteActionChannels =
+        1u << static_cast<std::uint8_t>(ActionChannel::Movement);
+    Check(MergeHardActionConstraintSets(
+              complete, movementPartial, 15u, merged) &&
+          merged.coverage == HardActionConstraintCoverage::Partial &&
+          merged.incompleteActionChannels ==
+              (1u << static_cast<std::uint8_t>(ActionChannel::Movement)),
+          "spatial Partial composes with Complete content evidence without widening to unrelated channels");
 
     HardActionConstraintSet stale = complete;
     stale.snapshotEpoch = 14u;

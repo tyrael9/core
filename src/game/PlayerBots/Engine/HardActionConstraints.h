@@ -12,7 +12,8 @@ namespace PartyBotEngine
 {
 // NotConfigured is distinct from Complete-empty: the former means no
 // constraint provider is wired; the latter is an authoritative no-constraint
-// sample. Partial coverage fails closed for every candidate in this snapshot.
+// sample. Partial coverage fails closed for each candidate in its incomplete
+// ActionChannel scope; a zero mask preserves the conservative all-channel rule.
 enum class HardActionConstraintCoverage : std::uint8_t
 {
     NotConfigured = 0,
@@ -98,22 +99,30 @@ struct HardActionConstraintSet
     // Partial coverage may be isolated to known affected actors. An empty list
     // with Partial means the provider could not identify the incomplete scope.
     std::vector<Guid> incompleteActorGuids;
+    // Zero means every ActionChannel is incomplete. A nonzero mask scopes
+    // uncertainty to only those channels; spatial evidence uses Movement only.
+    std::uint32_t incompleteActionChannels = 0;
 
     bool IsValidForSnapshot(std::uint32_t expectedSnapshotEpoch) const
     {
         if (constraints.size() > MaxHardActionConstraints)
             return false;
 
+        std::uint32_t const knownChannelMask =
+            (1u << (static_cast<std::uint8_t>(ActionChannel::Utility) + 1u)) - 1u;
+        if (incompleteActionChannels & ~knownChannelMask)
+            return false;
+
         if (coverage == HardActionConstraintCoverage::NotConfigured)
             return snapshotEpoch == 0 && constraints.empty() &&
-                incompleteActorGuids.empty();
+                incompleteActorGuids.empty() && incompleteActionChannels == 0;
 
         if ((coverage != HardActionConstraintCoverage::Complete &&
              coverage != HardActionConstraintCoverage::Partial) ||
             !snapshotEpoch || snapshotEpoch != expectedSnapshotEpoch ||
             incompleteActorGuids.size() > MaxIncompleteConstraintActors ||
             (coverage == HardActionConstraintCoverage::Complete &&
-             !incompleteActorGuids.empty()))
+             (!incompleteActorGuids.empty() || incompleteActionChannels != 0)))
             return false;
 
         for (std::size_t i = 0; i < incompleteActorGuids.size(); ++i)
@@ -244,7 +253,15 @@ inline HardActionConstraintResult EvaluateHardActionConstraints(
 
     if (set.coverage == HardActionConstraintCoverage::Partial)
     {
-        if (!movementCancellation &&
+        std::uint8_t const channelValue =
+            static_cast<std::uint8_t>(candidate.channel);
+        std::uint32_t const candidateChannelBit =
+            channelValue <= static_cast<std::uint8_t>(ActionChannel::Utility)
+            ? (1u << channelValue) : 0u;
+        bool const channelIsIncomplete =
+            set.incompleteActionChannels == 0 || !candidateChannelBit ||
+            (set.incompleteActionChannels & candidateChannelBit) != 0;
+        if (!movementCancellation && channelIsIncomplete &&
             (set.incompleteActorGuids.empty() ||
              std::find(set.incompleteActorGuids.begin(),
                        set.incompleteActorGuids.end(), actorGuid) !=

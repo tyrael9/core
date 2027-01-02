@@ -23,6 +23,10 @@
 #include "GroupRaidObservationRegistry.h"
 #include "GroupRaidWorldCoordinator.h"
 #include "GroupRaidObservationStore.h"
+#include "EncounterObservationStore.h"
+#include "GroupRaidSpatialGeometryProviderCatalog.h"
+#include "GroupRaidSpatialIntentProviderCatalog.h"
+#include "MapLocalSpatialIntentConstraintConsumer.h"
 #include "ObservedDamageNotification.h"
 #include "HostileOwnership.h"
 #include "ItemUseAggregate.h"
@@ -18673,6 +18677,309 @@ GroupRaid::GroupRosterObservation MakeGroupRosterObservation(
     return observation;
 }
 
+
+EncounterSpatialGeometryProviderResult EmitWorldFixtureSpatialGeometry(
+    GroupRaidObservation const& group,
+    EncounterObservationFrame const& encounter,
+    std::uint32_t nowMs,
+    std::vector<EncounterSpatialGeometry>& output)
+{
+    output.clear();
+    if (group.partitions.size() != 1u || encounter.partitions.size() != 1u ||
+        group.partitions.front().partition != encounter.partitions.front().identity)
+        return EncounterSpatialGeometryProviderResult::InvalidObservation;
+
+    EncounterSpatialGeometry geometry;
+    geometry.encounter = encounter.encounter;
+    geometry.sourcePartition = encounter.partitions.front().identity;
+    geometry.sourceEpoch = encounter.partitions.front().epoch;
+    geometry.sourceEpochDomain = EncounterSpatialEpochDomain::EncounterMapPartition;
+    geometry.geometryId = 0x5101u;
+    geometry.generation = 1u;
+    geometry.observedAtMs = encounter.partitions.front().sampledAtMs;
+    geometry.validFromMs = nowMs - 100u;
+    geometry.validUntilMs = nowMs + 5000u;
+    geometry.kind = EncounterSpatialGeometryKind::Circle;
+    geometry.origin.x = 20.0f;
+    geometry.origin.y = 30.0f;
+    geometry.origin.z = 0.0f;
+    geometry.radiusYards = 5.0f;
+    geometry.verticalToleranceYards = 2.0f;
+    output.push_back(geometry);
+    return EncounterSpatialGeometryProviderResult::Produced;
+}
+
+EncounterSpatialIntentProviderResult EmitWorldFixtureSpatialIntent(
+    GroupRaidObservation const& group,
+    EncounterObservationFrame const& encounter,
+    EncounterSpatialGeometryFrame const& geometry,
+    EncounterSpatialPositionRelationFrame const& relations,
+    std::uint32_t nowMs,
+    std::vector<EncounterSpatialIntent>& output,
+    std::vector<std::uint64_t>& incompleteActors)
+{
+    output.clear();
+    incompleteActors.clear();
+    if (geometry.geometries.size() != 1u)
+        return EncounterSpatialIntentProviderResult::InvalidObservation;
+
+    GroupRaidObservationMember const* actor = nullptr;
+    for (GroupRaidObservationMember const& member : group.members)
+        if (member.partition == geometry.geometries.front().sourcePartition)
+        {
+            actor = &member;
+            break;
+        }
+    if (!actor || !actor->hasMapObservation ||
+        !actor->mapObservation.bindingGeneration.IsValid())
+        return EncounterSpatialIntentProviderResult::IncompleteObservation;
+
+    EncounterSpatialGeometry const& shape = geometry.geometries.front();
+    EncounterSpatialPositionRelation const* relation =
+        FindEncounterSpatialRelation(
+            relations, actor->rosterMember.guid, shape.geometryId,
+            shape.generation, actor->partition);
+    if (!relation || !IsResolvedEncounterSpatialPointRelation(relation->relation))
+        return EncounterSpatialIntentProviderResult::IncompleteObservation;
+
+    EncounterSpatialIntent intent;
+    intent.encounter = encounter.encounter;
+    intent.intentId = 0x5102u;
+    intent.generation = 1u;
+    intent.actorGuid = actor->rosterMember.guid;
+    intent.actorBinding = actor->mapObservation.bindingGeneration;
+    intent.sourcePartition = actor->partition;
+    intent.geometryId = shape.geometryId;
+    intent.geometryGeneration = shape.generation;
+    intent.kind = EncounterSpatialIntentKind::AvoidCircle;
+    intent.observedAtMs = nowMs;
+    intent.validFromMs = shape.validFromMs;
+    intent.validUntilMs = shape.validUntilMs;
+    output.push_back(intent);
+    return EncounterSpatialIntentProviderResult::Produced;
+}
+
+void TestWorldSpatialProvidersPublishMapConsumptionAndCoordinatorConstraint()
+{
+    using namespace PartyBotEngine;
+    using namespace PartyBotEngine::GroupRaid;
+
+    std::uint32_t const nowMs = 50000u;
+    GroupIdentity const group = {0xf1005101u, 0x5101u};
+    MapPartitionIdentity const partition = {33u, 0x5101u, 0x51010001u};
+
+    // The fixture registers providers only for this test. Production catalogs
+    // remain empty; all provider inputs are detached observation values.
+    GroupRosterRegistry::Instance().ClearForTests();
+    MapMemberPartitionRegistry::Instance().ClearForTests();
+    GroupRaidObservationRegistry::Instance().ClearForTests();
+    ClearEncounterObservationStoresForTests();
+    EncounterSpatialGeometryFrameStore::Instance().ClearForTests();
+    EncounterSpatialPositionRelationFrameStore::Instance().ClearForTests();
+    EncounterSpatialIntentFrameStore::Instance().ClearForTests();
+    GroupRaidSpatialGeometryProviderCatalog::Instance().ResetForTests();
+    GroupRaidSpatialIntentProviderCatalog::Instance().ResetForTests();
+
+    GroupRosterObservation roster = MakeGroupRosterObservation(
+        group, 1u, nowMs, GroupRosterType::Party, 1u);
+    assert(roster.members.size() == 1u);
+    Guid const actorGuid = roster.members.front().guid;
+    roster.members.front().participantKind = GroupParticipantKind::Bot;
+    roster.members.front().participantProvenance =
+        GroupParticipantProvenance::PlayerBotRegistry;
+    assert(PublishGroupRosterObservationFrame({roster}) == 1u);
+
+    GroupRosterCursor currentRoster;
+    assert(CopyCurrentCompleteGroupRoster(group, currentRoster));
+    assert(currentRoster.membership.IsValid());
+
+    MapMemberPartitionObservation memberFrame;
+    memberFrame.group = group;
+    memberFrame.membership = currentRoster.membership;
+    memberFrame.partition = partition;
+    memberFrame.sampledAtMs = nowMs;
+    memberFrame.completeness = ObservationCompleteness::Complete;
+    MapMemberObservation member;
+    member.memberGuid = actorGuid;
+    member.bindingGeneration.value = 9u;
+    member.validFields = MemberFieldPosition | MemberFieldCombat;
+    member.x = 20.0f;
+    member.y = 30.0f;
+    member.z = 0.0f;
+    member.orientation = 0.0f;
+    member.alive = true;
+    member.inCombat = true;
+    memberFrame.members.push_back(member);
+    assert(PublishMapMemberPartitionObservationFrame(
+        partition, nowMs, {memberFrame}));
+
+    EncounterMapPartitionObservation encounterMapFrame;
+    encounterMapFrame.group = group;
+    encounterMapFrame.membership = currentRoster.membership;
+    encounterMapFrame.partition = partition;
+    encounterMapFrame.sampledAtMs = nowMs;
+    encounterMapFrame.completeness = ObservationCompleteness::Complete;
+    encounterMapFrame.activity = EncounterMapActivityState::Active;
+    encounterMapFrame.activityAuthoritative = true;
+    assert(PublishEncounterMapPartitionObservationFrame(
+        partition, nowMs, {encounterMapFrame}));
+
+    GroupRaidSpatialGeometryProviderCatalog& geometryCatalog =
+        GroupRaidSpatialGeometryProviderCatalog::Instance();
+    GroupRaidSpatialIntentProviderCatalog& intentCatalog =
+        GroupRaidSpatialIntentProviderCatalog::Instance();
+    std::uint32_t const geometryProviderId = 0xf151u;
+    std::uint32_t const intentProviderId = 0xf152u;
+    assert(geometryCatalog.RegisterProvider(
+        geometryProviderId, EmitWorldFixtureSpatialGeometry));
+    assert(intentCatalog.RegisterProvider(
+        intentProviderId, EmitWorldFixtureSpatialIntent));
+
+    // This is the real World barrier: it reduces current roster/Map values,
+    // creates the Group-wide Encounter, then builds and publishes geometry,
+    // position-relation and intent frames in production order.
+    ProcessGroupRaidWorldFrame(nowMs, nowMs);
+
+    GroupRaidObservation groupObservation;
+    assert(CopyCurrentGroupRaidObservation(
+        group, currentRoster.membership, nowMs,
+        GroupRaidObservationDefaultMaxSourceAgeMs(), groupObservation));
+    assert(groupObservation.completeness == ObservationCompleteness::Complete);
+    assert(groupObservation.members.size() == 1u);
+    EncounterObservationFrame encounter;
+    assert(CopyCurrentEncounterObservation(
+        group, currentRoster.membership, nowMs,
+        EncounterObservationDefaultMaxSourceAgeMs(), encounter));
+    assert(encounter.lifecycle == EncounterLifecycleState::Active);
+    assert(encounter.completeness == ObservationCompleteness::Complete);
+
+    EncounterSpatialGeometryFrame geometry;
+    assert(EncounterSpatialGeometryFrameStore::Instance().CopyCurrent(
+        group, currentRoster.membership, encounter.encounter,
+        groupObservation.epoch, encounter.epoch, nowMs,
+        MaxEncounterSpatialFrameAgeMs, geometry));
+    assert(geometry.coverage == EncounterSpatialGeometryFrameCoverage::Complete);
+    assert(geometry.geometries.size() == 1u);
+
+    EncounterSpatialPositionRelationFrame relations;
+    assert(EncounterSpatialPositionRelationFrameStore::Instance().CopyCurrent(
+        group, currentRoster.membership, encounter.encounter,
+        groupObservation.epoch, encounter.epoch, geometry.sampledAtMs,
+        nowMs, MaxEncounterSpatialFrameAgeMs, relations));
+    assert(relations.coverage == EncounterSpatialPositionRelationCoverage::Complete);
+    assert(relations.relations.size() == 1u);
+    assert(relations.relations.front().relation == EncounterSpatialPointRelation::Inside);
+
+    EncounterSpatialIntentFrame intents;
+    assert(EncounterSpatialIntentFrameStore::Instance().CopyCurrent(
+        group, currentRoster.membership, encounter.encounter,
+        groupObservation.epoch, encounter.epoch, geometry.sampledAtMs,
+        relations.sampledAtMs, nowMs, MaxEncounterSpatialFrameAgeMs, intents));
+    assert(intents.coverage == EncounterSpatialIntentCoverage::Complete);
+    assert(intents.intents.size() == 1u);
+    assert(intents.intents.front().kind == EncounterSpatialIntentKind::AvoidCircle);
+
+    PartySnapshot snapshot;
+    snapshot.groupId = group.coreGroupId;
+    snapshot.mapId = partition.mapId;
+    snapshot.instanceId = partition.instanceId;
+    snapshot.epoch = 77u;
+    snapshot.capturedAtMs = nowMs;
+    snapshot.groupIdentity = group;
+    snapshot.groupRoster = currentRoster;
+    snapshot.hasCompleteGroupRoster = true;
+    snapshot.groupRaidObservation = groupObservation;
+    snapshot.hasGroupRaidObservation = true;
+
+    PartyCoordinatorEncounterView localEncounter;
+    localEncounter.encounterId = 0xfeed5101u; // Deliberately not the Group-wide ID.
+    localEncounter.groupId = snapshot.groupId;
+    localEncounter.mapId = snapshot.mapId;
+    localEncounter.instanceId = snapshot.instanceId;
+    localEncounter.active = true;
+
+    HardActionConstraintSet spatialConstraints;
+    assert(BuildCurrentMapLocalSpatialConstraintSet(
+        snapshot, partition, actorGuid, localEncounter, nowMs,
+        spatialConstraints));
+    assert(spatialConstraints.coverage == HardActionConstraintCoverage::Complete);
+    assert(spatialConstraints.constraints.size() == 1u);
+    assert(spatialConstraints.constraints.front().kind ==
+        HardActionConstraintKind::StayOutsideRadius2D);
+    assert(spatialConstraints.constraints.front().encounterId ==
+        localEncounter.encounterId);
+
+    HardActionConstraintSet contentConstraints;
+    HardActionConstraintSet merged;
+    assert(MergeHardActionConstraintSets(
+        contentConstraints, spatialConstraints, snapshot.epoch, merged));
+
+    std::shared_ptr<PartyCoordinator> coordinator = GetOrCreatePartyCoordinator(
+        snapshot.groupId, snapshot.mapId, snapshot.instanceId);
+    assert(coordinator);
+    coordinator->SetSnapshot(snapshot);
+    std::uint64_t const incarnation = GetPartyCoordinatorIncarnationId(
+        snapshot.groupId, snapshot.mapId, snapshot.instanceId);
+    assert(incarnation);
+    assert(PublishPartyCoordinatorHardActionConstraints(
+        incarnation, snapshot.groupId, snapshot.mapId, snapshot.instanceId,
+        snapshot, merged));
+    PartySnapshot const* published = coordinator->GetSnapshotIfFresh(nowMs, 1000u);
+    assert(published && published->hardActionConstraints.coverage ==
+        HardActionConstraintCoverage::Complete);
+
+    ThreatImpactEstimate noThreat;
+    noThreat.completeness = ThreatImpactCompleteness::NoThreat;
+    noThreat.snapshotEpoch = snapshot.epoch;
+    ActionCandidate movement = Candidate(
+        "spatial_test_move_inside_hazard", 10.0f, ActionChannel::Movement);
+    movement.hasDestination = true;
+    movement.destinationX = 20.0f;
+    movement.destinationY = 30.0f;
+    assert(EvaluateHardActionConstraints(
+        published->hardActionConstraints, snapshot.epoch,
+        localEncounter.encounterId, actorGuid, movement, noThreat, nowMs) ==
+        HardActionConstraintResult::MovementInsideForbiddenRadius);
+
+    ActionCandidate spell = Candidate(
+        "spatial_test_non_movement_action", 20.0f, ActionChannel::GlobalCooldown);
+    spell.capabilities = ActionCapabilitySpellCast;
+    assert(EvaluateHardActionConstraints(
+        published->hardActionConstraints, snapshot.epoch,
+        localEncounter.encounterId, actorGuid, spell, noThreat, nowMs) ==
+        HardActionConstraintResult::Allowed);
+
+    // A stale snapshot/source chain cannot leak the old positive rule. Missing
+    // current intent coverage becomes Movement-only Partial; other channels
+    // remain usable by their own independent providers.
+    HardActionConstraintSet stale;
+    assert(!BuildCurrentMapLocalSpatialConstraintSet(
+        snapshot, partition, actorGuid, localEncounter,
+        nowMs + MaxEncounterSpatialFrameAgeMs + 1u, stale));
+    assert(stale.coverage == HardActionConstraintCoverage::Partial);
+    assert(stale.incompleteActionChannels ==
+        (1u << static_cast<std::uint8_t>(ActionChannel::Movement)));
+    assert(EvaluateHardActionConstraints(
+        stale, snapshot.epoch, localEncounter.encounterId,
+        actorGuid, movement, noThreat, nowMs) ==
+        HardActionConstraintResult::IncompleteCoverage);
+    assert(EvaluateHardActionConstraints(
+        stale, snapshot.epoch, localEncounter.encounterId,
+        actorGuid, spell, noThreat, nowMs) ==
+        HardActionConstraintResult::Allowed);
+
+    assert(intentCatalog.UnregisterProvider(intentProviderId));
+    assert(geometryCatalog.UnregisterProvider(geometryProviderId));
+    coordinator.reset();
+    EncounterSpatialIntentFrameStore::Instance().ClearForTests();
+    EncounterSpatialPositionRelationFrameStore::Instance().ClearForTests();
+    EncounterSpatialGeometryFrameStore::Instance().ClearForTests();
+    ClearEncounterObservationStoresForTests();
+    GroupRaidObservationRegistry::Instance().ClearForTests();
+    MapMemberPartitionRegistry::Instance().ClearForTests();
+    GroupRosterRegistry::Instance().ClearForTests();
+}
+
 void TestGroupRosterAcceptsFiveTwentyFortyMembersAndPreservesUnknown()
 {
     using namespace PartyBotEngine::GroupRaid;
@@ -19881,6 +20188,7 @@ int main() {
     TestThreatBudgetUnknownAndCurrentVictimStates();
     TestThreatBudgetRejectsStaleSnapshotsAndHandlesClockWrap();
     TestGroupRaidWorldFrameCoordinatorRetiresAbsentAuthorities();
+    TestWorldSpatialProvidersPublishMapConsumptionAndCoordinatorConstraint();
     std::cout << "PartyBotEngine tests passed\n";
     return 0;
 }

@@ -44,6 +44,10 @@ EncounterObservationFrame MakeEncounter(GroupRaidObservation const& g)
     p.identity=g.partitions[0].partition; p.epoch.value=12u; p.sampledAtMs=1000u;
     p.subjectCount=1u; p.completeness=ObservationCompleteness::Complete;
     p.fresh=true; p.usable=true; e.partitions.push_back(p);
+    EncounterObservationInstanceSourcePartition source;
+    source.partition=p.identity;
+    source.snapshot.completeness=EncounterInstanceSourceCompleteness::Unknown;
+    e.instanceSourcePartitions.push_back(source);
     EncounterSubjectObservation s;
     s.guid=900u; s.entry=11382u; s.kind=EncounterSubjectKind::Creature;
     s.sourcePartition=p.identity; e.subjects.push_back(s);
@@ -56,8 +60,9 @@ EncounterSpatialGeometry MakeGeometry(
     EncounterSpatialGeometry g;
     g.encounter=e.encounter; g.sourcePartition=e.partitions[0].identity;
     g.sourceEpochDomain=domain;
-    g.sourceEpoch=domain==EncounterSpatialEpochDomain::EncounterMapPartition
-        ? e.partitions[0].epoch : ObservationEpoch{7u};
+    g.sourceEpoch=e.partitions[0].epoch;
+    if (domain==EncounterSpatialEpochDomain::GroupRaidMapMemberPartition)
+        g.sourceEpoch.value=7u;
     g.geometryId=id; g.generation=1u; g.observedAtMs=1000u;
     g.validFromMs=900u; g.validUntilMs=3000u;
     g.kind=EncounterSpatialGeometryKind::Circle;
@@ -181,15 +186,21 @@ void TestPartialCoverageAndStoreRetirement()
     Check(store.Publish(f,g,e,1200u)==EncounterSpatialGeometryFrameValidationResult::AcceptedPartial,
           "store accepts current Partial frame for diagnostics");
     EncounterSpatialGeometryFrame copy;
-    Check(store.CopyCurrent(g.group,g.membership,e.encounter,1200u,1000u,copy) &&
+    Check(store.CopyCurrent(g.group,g.membership,e.encounter,g.epoch,e.epoch,1200u,1000u,copy) &&
           copy.coverage==EncounterSpatialGeometryFrameCoverage::Partial,
           "copy does not upgrade Partial coverage");
     EncounterIdentity replacedEncounter=e.encounter;
     ++replacedEncounter.generation;
-    Check(!store.CopyCurrent(g.group,g.membership,replacedEncounter,1200u,1000u,copy),
+    Check(!store.CopyCurrent(g.group,g.membership,replacedEncounter,g.epoch,e.epoch,1200u,1000u,copy),
           "a prior Encounter generation cannot be read as current geometry");
+    ObservationEpoch oldGroupEpoch=g.epoch; ++oldGroupEpoch.value;
+    Check(!store.CopyCurrent(g.group,g.membership,e.encounter,oldGroupEpoch,e.epoch,1200u,1000u,copy),
+          "a prior Group/Raid observation frame cannot be read");
+    ObservationEpoch oldEncounterEpoch=e.epoch; ++oldEncounterEpoch.value;
+    Check(!store.CopyCurrent(g.group,g.membership,e.encounter,g.epoch,oldEncounterEpoch,1200u,1000u,copy),
+          "a prior Encounter observation frame cannot be read");
     store.RetireGroup(g.group);
-    Check(!store.CopyCurrent(g.group,g.membership,e.encounter,1200u,1000u,copy),
+    Check(!store.CopyCurrent(g.group,g.membership,e.encounter,g.epoch,e.epoch,1200u,1000u,copy),
           "retired Group cannot keep old geometry frame");
     store.ClearForTests();
 }

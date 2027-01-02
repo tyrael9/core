@@ -10261,18 +10261,23 @@ fi
 echo "[CoreBoundary] PASS: DecisionTrace public header is independent of the complete DecisionContext."
 
 
-# F62b's disposable Core Taunt hostile must not inherit a randomized template
-# level: Taunt is resistible, while this fixture is intended to verify Engine
-# dispatch, Core effect and threat cleanup rather than random hit chance.
+# F62b is a melee-class Taunt fixture. Pin the target level and the
+# disposable Player's actual Unarmed skill so its real Core melee hit table
+# cannot introduce random miss/dodge/parry outcomes unrelated to Engine logic.
 core_combat_simulator="$ROOT/src/game/PlayerBots/Engine/CoreCombatSimulator.cpp"
 if ! grep -Fq 'hostile.creature->SetLevel(1u);' "$core_combat_simulator" ||
-   ! grep -Fq 'hostileLevelPinned = hostile.creature->GetLevel() == 1u;' "$core_combat_simulator" ||
-   ! grep -Fq 'hostileLevelPinned=%u hostileLevel=%u' "$core_combat_simulator" ||
-   ! grep -Fq 'permanentThreatRetained && hostileLevelPinned && cleaned' "$core_combat_simulator"; then
-    echo "::error::F62b must pin the disposable hostile level and assert/log that deterministic test fixture state."
+   ! grep -Fq 'tank->SetSkill(SKILL_UNARMED,' "$core_combat_simulator" ||
+   ! grep -Fq 'tankUnarmedSkillMax = tank->GetSkillMaxForLevel();' "$core_combat_simulator" ||
+   ! grep -Fq 'tankUnarmedSkillAfter = tank->GetBaseWeaponSkillValue(BASE_ATTACK);' "$core_combat_simulator" ||
+   ! grep -Fq 'hostileLevelPinnedAtDispatch = hostileLevelAtDispatch == 1u;' "$core_combat_simulator" ||
+   ! grep -Fq 'tankUnarmedSkillPinnedAtDispatch' "$core_combat_simulator" ||
+   ! grep -Fq 'tankUnarmedSkillPinned=%u' "$core_combat_simulator" ||
+   ! grep -Fq 'hostileLevelPinnedAtDispatch=%u hostileLevelAtDispatch=%u' "$core_combat_simulator" ||
+   ! grep -Fq 'permanentThreatRetained && hostileLevelPinned &&' "$core_combat_simulator"; then
+    echo "::error::F62b must pin and report the target level and actual Player melee skill through Core dispatch."
     exit 1
 fi
-echo "[CoreBoundary] PASS: F62b simulator Taunt fixture pins its hostile level to remove random level-based resist variance."
+echo "[CoreBoundary] PASS: F62b pins both the hostile level and level-capped Unarmed skill for deterministic real Core Taunt hit outcomes."
 
 # PartyBotAI publicly implements EngineActionObserver and exposes
 # EngineActionTraceEvent in its override. Keep both direct interface and

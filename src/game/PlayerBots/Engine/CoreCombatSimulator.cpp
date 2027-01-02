@@ -41253,6 +41253,14 @@ bool RunEngineCoreWarriorTauntEngineActionSmokeTest(
     bool permanentThreatRetained = false;
     bool cleaned = false;
     bool hostileLevelPinned = false;
+    uint32 tankUnarmedSkillBefore = 0u;
+    uint32 tankUnarmedSkillAfter = 0u;
+    uint32 tankUnarmedSkillMax = 0u;
+    bool tankUnarmedSkillPinned = false;
+    uint32 tankUnarmedSkillAtDispatch = 0u;
+    bool tankUnarmedSkillPinnedAtDispatch = false;
+    uint32 hostileLevelAtDispatch = 0u;
+    bool hostileLevelPinnedAtDispatch = false;
     uint32 tauntCastResult = static_cast<uint32>(SPELL_FAILED_SPELL_UNAVAILABLE);
     float tankThreatBefore = 0.0f;
     float victimThreatBefore = 0.0f;
@@ -41326,13 +41334,24 @@ bool RunEngineCoreWarriorTauntEngineActionSmokeTest(
     if (playersCreated && tank && victim && hostile.creature &&
         stanceSpell && tauntSpell)
     {
-        // Creature::SelectLevel randomly chooses from template level_min/max.
-        // Taunt is resistible, but this fixture validates Engine dispatch and
-        // Core effect/terminal behavior, not level-based spell hit chance.
-        // Pin only this disposable test hostile below the Tank level so the
-        // real Core Taunt effect is deterministic across simulator runs.
+        // This is a disposable test Creature; pin its level below the Player.
         hostile.creature->SetLevel(1u);
         hostileLevelPinned = hostile.creature->GetLevel() == 1u;
+
+        // Taunt (355) is a melee-class spell and Core rolls it through the
+        // melee hit table. This fixture Player is unarmed, so its default
+        // Unarmed skill may be below the target's level-derived defense and
+        // leave a random miss/dodge/parry chance even after the target is
+        // level-pinned. Give this disposable Warrior its level-capped Unarmed
+        // skill; do not patch SpellMgr/DBC or bypass Core's hit calculation.
+        tankUnarmedSkillBefore = tank->GetBaseWeaponSkillValue(BASE_ATTACK);
+        tankUnarmedSkillMax = tank->GetSkillMaxForLevel();
+        tank->SetSkill(SKILL_UNARMED,
+                       static_cast<uint16>(tankUnarmedSkillMax),
+                       static_cast<uint16>(tankUnarmedSkillMax));
+        tankUnarmedSkillAfter = tank->GetBaseWeaponSkillValue(BASE_ATTACK);
+        tankUnarmedSkillPinned = tankUnarmedSkillMax != 0u &&
+            tankUnarmedSkillAfter >= tankUnarmedSkillMax;
 
         tank->LearnSpell(WARRIOR_DEFENSIVE_STANCE_SPELL_ID, false);
         tank->LearnSpell(WARRIOR_TAUNT_SPELL_ID, false);
@@ -42213,6 +42232,12 @@ bool RunEngineCoreWarriorTauntEngineActionSmokeTest(
                 // separate FaceTarget action. Establish the ordinary Core cast
                 // facing precondition so it tests Taunt effect/terminal behavior,
                 // not an omitted orientation command.
+                hostileLevelAtDispatch = hostile.creature->GetLevel();
+                hostileLevelPinnedAtDispatch = hostileLevelAtDispatch == 1u;
+                tankUnarmedSkillAtDispatch =
+                    tank->GetBaseWeaponSkillValue(BASE_ATTACK);
+                tankUnarmedSkillPinnedAtDispatch = tankUnarmedSkillMax != 0u &&
+                    tankUnarmedSkillAtDispatch >= tankUnarmedSkillMax;
                 tank->SetFacingToObject(hostile.creature);
                 f62bTargetGuidBeforeEngineCast = tank->GetTargetGuid();
                 DecisionContext context(
@@ -42422,7 +42447,9 @@ bool RunEngineCoreWarriorTauntEngineActionSmokeTest(
         initialVictimSelected && candidateSelected && liveGcdRejected &&
         rejectionNoSideEffect && refreshedCandidateSelected && castAccepted &&
         targetSwitched && threatNormalized && auraApplied && auraRemoved &&
-        permanentThreatRetained && hostileLevelPinned && cleaned;
+        permanentThreatRetained && hostileLevelPinned &&
+        tankUnarmedSkillPinned && hostileLevelPinnedAtDispatch &&
+        tankUnarmedSkillPinnedAtDispatch && cleaned;
     bool const shadowDiagnosticPassed = groupReady && defensiveStanceApplied &&
         snapshotValid && spellProfileValid && initialVictimSelected &&
         shadowDiagnosticCandidateFound && shadowDiagnosticCandidateSelected &&
@@ -42447,9 +42474,12 @@ bool RunEngineCoreWarriorTauntEngineActionSmokeTest(
     tankShieldBlockProfileAuditPassed = shieldBlockProfileAuditPassed;
 
     sLog.Out(LOG_BASIC, passed ? LOG_LVL_MINIMAL : LOG_LVL_ERROR,
-        "[PartyBotSimulator] F62b Warrior Taunt Engine action: hostileCreated=%u hostileLevelPinned=%u hostileLevel=%u tankPlayerCreated=%u victimPlayerCreated=%u groupCreateAttempted=%u groupCreated=%u tankMemberAddAttempted=%u tankMemberAdded=%u groupMembers=%u groupReady=%u defensiveStanceAccepted=%u defensiveStanceApplied=%u snapshotValid=%u spellProfileValid=%u initialVictimSelected=%u candidateSelected=%u tauntGcdCategory=%u tauntDbcGcdMs=%u gcdInjected=%u liveGcdRejected=%u rejectedStatus=%u rejectedResult=%u rejectedReason=%s rejectionNoSideEffect=%u refreshedCandidateSelected=%u castAccepted=%u castResult=%u observationTicks=%u castStillPending=%u targetSwitched=%u threatNormalized=%u auraApplied=%u auraRemoved=%u permanentThreatRetained=%u tankThreatBefore=%.1f victimThreatBefore=%.1f tankThreatAfterCast=%.1f tankThreatAfterAuraRemoval=%.1f tempThreatAfterRemoval=%.1f cleanup=%u.",
+        "[PartyBotSimulator] F62b Warrior Taunt Engine action: hostileCreated=%u hostileLevelPinned=%u hostileLevel=%u hostileLevelPinnedAtDispatch=%u hostileLevelAtDispatch=%u tankUnarmedSkillBefore=%u tankUnarmedSkill=%u tankUnarmedSkillMax=%u tankUnarmedSkillPinned=%u tankUnarmedSkillPinnedAtDispatch=%u tankUnarmedSkillAtDispatch=%u tankPlayerCreated=%u victimPlayerCreated=%u groupCreateAttempted=%u groupCreated=%u tankMemberAddAttempted=%u tankMemberAdded=%u groupMembers=%u groupReady=%u defensiveStanceAccepted=%u defensiveStanceApplied=%u snapshotValid=%u spellProfileValid=%u initialVictimSelected=%u candidateSelected=%u tauntGcdCategory=%u tauntDbcGcdMs=%u gcdInjected=%u liveGcdRejected=%u rejectedStatus=%u rejectedResult=%u rejectedReason=%s rejectionNoSideEffect=%u refreshedCandidateSelected=%u castAccepted=%u castResult=%u observationTicks=%u castStillPending=%u targetSwitched=%u threatNormalized=%u auraApplied=%u auraRemoved=%u permanentThreatRetained=%u tankThreatBefore=%.1f victimThreatBefore=%.1f tankThreatAfterCast=%.1f tankThreatAfterAuraRemoval=%.1f tempThreatAfterRemoval=%.1f cleanup=%u.",
         hostileCreated ? 1u : 0u, hostileLevelPinned ? 1u : 0u,
-        hostile.creature ? hostile.creature->GetLevel() : 0u,
+        hostileLevelPinnedAtDispatch ? 1u : 0u, hostileLevelAtDispatch,
+        tankUnarmedSkillBefore, tankUnarmedSkillAfter, tankUnarmedSkillMax,
+        tankUnarmedSkillPinned ? 1u : 0u,
+        tankUnarmedSkillPinnedAtDispatch ? 1u : 0u, tankUnarmedSkillAtDispatch,
         tankPlayerCreated ? 1u : 0u, victimPlayerCreated ? 1u : 0u,
         groupCreateAttempted ? 1u : 0u,
         groupCreated ? 1u : 0u, tankMemberAddAttempted ? 1u : 0u,

@@ -2,6 +2,7 @@
 #include "EncounterSpatialIntentConstraintCompiler.h"
 #include "GroupRaidSpatialIntentProviderCatalog.h"
 #include "EncounterSpatialIntentFrameStore.h"
+#include "HardActionConstraintSetMerge.h"
 #include <cstdlib>
 #include <iostream>
 using namespace PartyBotEngine::GroupRaid;
@@ -685,6 +686,115 @@ void TestSpatialIntentFrameStoreExactSourceFencesAndRetirement()
     store.ClearForTests();
 }
 
+
+void TestHardActionConstraintSetMergeCoverageAndConflicts()
+{
+    using namespace PartyBotEngine;
+
+    HardActionConstraintSet notConfiguredA;
+    HardActionConstraintSet notConfiguredB;
+    HardActionConstraintSet merged;
+    Check(MergeHardActionConstraintSets(
+              notConfiguredA, notConfiguredB, 15u, merged) &&
+          merged.coverage == HardActionConstraintCoverage::NotConfigured &&
+          merged.snapshotEpoch == 0u,
+          "two NotConfigured sources remain neutral");
+
+    HardActionConstraint within;
+    within.actorGuid = 101u;
+    within.encounterId = 501u;
+    within.observedAtMs = 1200u;
+    within.lifetimeMs = 2000u;
+    within.kind = HardActionConstraintKind::StayWithinRadius2D;
+    within.anchorX = 10.0f;
+    within.anchorY = 20.0f;
+    within.radiusYards = 5.0f;
+    HardActionConstraintSet complete;
+    complete.snapshotEpoch = 15u;
+    complete.coverage = HardActionConstraintCoverage::Complete;
+    complete.constraints.push_back(within);
+
+    Check(MergeHardActionConstraintSets(
+              notConfiguredA, complete, 15u, merged) &&
+          merged.coverage == HardActionConstraintCoverage::Complete &&
+          merged.snapshotEpoch == 15u && merged.constraints.size() == 1u,
+          "NotConfigured is neutral when paired with Complete");
+
+    HardActionConstraintSet actorPartial;
+    actorPartial.snapshotEpoch = 15u;
+    actorPartial.coverage = HardActionConstraintCoverage::Partial;
+    actorPartial.incompleteActorGuids.push_back(102u);
+    Check(MergeHardActionConstraintSets(
+              complete, actorPartial, 15u, merged) &&
+          merged.coverage == HardActionConstraintCoverage::Partial &&
+          merged.incompleteActorGuids.size() == 1u &&
+          merged.incompleteActorGuids[0] == 102u &&
+          merged.constraints.size() == 1u,
+          "actor-scoped Partial survives composition with positive Complete evidence");
+
+    HardActionConstraintSet globalPartial;
+    globalPartial.snapshotEpoch = 15u;
+    globalPartial.coverage = HardActionConstraintCoverage::Partial;
+    Check(MergeHardActionConstraintSets(
+              actorPartial, globalPartial, 15u, merged) &&
+          merged.coverage == HardActionConstraintCoverage::Partial &&
+          merged.incompleteActorGuids.empty(),
+          "any unscoped Partial source makes the merged result globally Partial");
+
+    HardActionConstraint laterActor = within;
+    laterActor.actorGuid = 103u;
+    HardActionConstraintSet secondComplete;
+    secondComplete.snapshotEpoch = 15u;
+    secondComplete.coverage = HardActionConstraintCoverage::Complete;
+    secondComplete.constraints.push_back(laterActor);
+    Check(MergeHardActionConstraintSets(
+              secondComplete, complete, 15u, merged) &&
+          merged.constraints.size() == 2u &&
+          merged.constraints[0].actorGuid == 101u &&
+          merged.constraints[1].actorGuid == 103u,
+          "merged constraints have deterministic actor ordering independent of source order");
+
+    HardActionConstraintSet stale = complete;
+    stale.snapshotEpoch = 14u;
+    Check(!MergeHardActionConstraintSets(
+              stale, notConfiguredA, 15u, merged) &&
+          merged.coverage == HardActionConstraintCoverage::Partial &&
+          merged.snapshotEpoch == 15u && merged.constraints.empty() &&
+          merged.IsValidForSnapshot(15u),
+          "stale source epochs fail closed to a publishable global Partial set");
+
+    HardActionConstraintSet duplicate = complete;
+    Check(!MergeHardActionConstraintSets(
+              complete, duplicate, 15u, merged) &&
+          merged.coverage == HardActionConstraintCoverage::Partial &&
+          merged.constraints.empty(),
+          "duplicate constraints across sources reject composition");
+
+    HardActionConstraint disjoint = within;
+    disjoint.anchorX = 30.0f;
+    HardActionConstraintSet disjointSet;
+    disjointSet.snapshotEpoch = 15u;
+    disjointSet.coverage = HardActionConstraintCoverage::Complete;
+    disjointSet.constraints.push_back(disjoint);
+    Check(!MergeHardActionConstraintSets(
+              complete, disjointSet, 15u, merged) &&
+          merged.coverage == HardActionConstraintCoverage::Partial &&
+          merged.constraints.empty(),
+          "disjoint StayWithin regions for one actor reject contradictory composition");
+
+    HardActionConstraint outside = within;
+    outside.kind = HardActionConstraintKind::StayOutsideRadius2D;
+    HardActionConstraintSet outsideSet;
+    outsideSet.snapshotEpoch = 15u;
+    outsideSet.coverage = HardActionConstraintCoverage::Complete;
+    outsideSet.constraints.push_back(outside);
+    Check(!MergeHardActionConstraintSets(
+              complete, outsideSet, 15u, merged) &&
+          merged.coverage == HardActionConstraintCoverage::Partial &&
+          merged.constraints.empty(),
+          "StayWithin wholly inside the same StayOutside region is rejected");
+}
+
 }
 int main()
 {
@@ -701,6 +811,7 @@ int main()
     TestSpatialIntentProviderCatalogCoverageAndValidation();
     TestSpatialIntentProviderPartialCoverageIsPreserved();
     TestSpatialIntentFrameStoreExactSourceFencesAndRetirement();
+    TestHardActionConstraintSetMergeCoverageAndConflicts();
     if(failures){std::cerr<<"Spatial position relation/intent failures: "<<failures<<std::endl;return EXIT_FAILURE;}
     std::cout<<"PASS: Encounter spatial position relation/intent frame tests"<<std::endl;
     return EXIT_SUCCESS;

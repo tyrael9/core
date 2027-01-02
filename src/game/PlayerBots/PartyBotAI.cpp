@@ -23,6 +23,12 @@
 #include "Engine/ControlReservationTerminalListener.h"
 #include "Engine/PartyCoordinatorEncounterView.h"
 #include "Engine/EncounterContent/EncounterProviderCatalog.h"
+#include "Engine/EncounterObservationStore.h"
+#include "Engine/EncounterSpatialGeometryFrameStore.h"
+#include "Engine/EncounterSpatialPositionRelationFrameStore.h"
+#include "Engine/EncounterSpatialIntentFrameStore.h"
+#include "Engine/EncounterSpatialIntentConstraintCompiler.h"
+#include "Engine/HardActionConstraintSetMerge.h"
 #include "Engine/PartyCoordinatorEncounterEvents.h"
 #include "Engine/PartyCoordinatorLease.h"
 #include "Engine/PartyCoordinatorTraceLimits.h"
@@ -98,6 +104,96 @@ namespace
     {
         if (line)
             sLog.Out(LOG_BASIC, LOG_LVL_MINIMAL, "%s", line);
+    }
+
+    // Resolve spatial constraints only on the owning Map. Group-wide frames
+    // are shared, but the local Map lifetime and this Bot's partition binding
+    // must still match the exact live Core Map object.
+    bool BuildMapLocalSpatialConstraintSet(
+        PartyBotEngine::PartySnapshot const& snapshot,
+        Map const* map,
+        PartyBotEngine::Guid actorGuid,
+        std::uint64_t expectedEncounterId,
+        std::uint32_t nowMs,
+        PartyBotEngine::HardActionConstraintSet& output)
+    {
+        using namespace PartyBotEngine;
+        using namespace PartyBotEngine::GroupRaid;
+
+        output = HardActionConstraintSet();
+        if (!expectedEncounterId)
+            return true;
+
+        auto failClosed = [&snapshot, &output]() -> bool
+        {
+            SetGlobalPartialHardActionConstraintSet(snapshot.epoch, output);
+            return false;
+        };
+
+        if (!snapshot.epoch || !map || !actorGuid ||
+            !snapshot.hasGroupRaidObservation ||
+            !snapshot.groupIdentity.IsValid() ||
+            snapshot.groupId != snapshot.groupIdentity.coreGroupId ||
+            snapshot.mapId != map->GetId() ||
+            snapshot.instanceId != map->GetInstanceId())
+            return failClosed();
+
+        GroupRaidObservation const& group = snapshot.groupRaidObservation;
+        if (group.group != snapshot.groupIdentity ||
+            !group.membership.IsValid() || !group.epoch.IsValid())
+            return failClosed();
+
+        MapPartitionIdentity const localPartition = {
+            map->GetId(), map->GetInstanceId(), map->GetLifetimeGeneration() };
+        GroupRaidObservationPartition const* partition =
+            FindSpatialGroupPartition(group, localPartition);
+        GroupRaidObservationMember const* actor =
+            FindSpatialRosterMember(group, actorGuid);
+        if (!partition || !actor || actor->partition != localPartition)
+            return failClosed();
+
+        EncounterObservationFrame encounter;
+        if (!CopyCurrentEncounterObservation(
+                snapshot.groupIdentity, group.membership, nowMs,
+                MaxEncounterSpatialFrameAgeMs, encounter) ||
+            encounter.lifecycle != EncounterLifecycleState::Active ||
+            encounter.encounter.group != snapshot.groupIdentity ||
+            encounter.encounter.encounterId != expectedEncounterId ||
+            encounter.membership != group.membership ||
+            !encounter.epoch.IsValid())
+            return failClosed();
+
+        EncounterSpatialGeometryFrame geometry;
+        if (!EncounterSpatialGeometryFrameStore::Instance().CopyCurrent(
+                snapshot.groupIdentity, group.membership, encounter.encounter,
+                group.epoch, encounter.epoch, nowMs,
+                MaxEncounterSpatialFrameAgeMs, geometry))
+            return failClosed();
+
+        EncounterSpatialPositionRelationFrame relations;
+        if (!EncounterSpatialPositionRelationFrameStore::Instance().CopyCurrent(
+                snapshot.groupIdentity, group.membership, encounter.encounter,
+                group.epoch, encounter.epoch, geometry.sampledAtMs, nowMs,
+                MaxEncounterSpatialFrameAgeMs, relations))
+            return failClosed();
+
+        EncounterSpatialIntentFrame intents;
+        if (!EncounterSpatialIntentFrameStore::Instance().CopyCurrent(
+                snapshot.groupIdentity, group.membership, encounter.encounter,
+                group.epoch, encounter.epoch, geometry.sampledAtMs,
+                relations.sampledAtMs, nowMs,
+                MaxEncounterSpatialFrameAgeMs, intents))
+            return failClosed();
+
+        EncounterSpatialConstraintBuildResult const built =
+            BuildMapLocalSpatialHardActionConstraints(
+                snapshot, encounter, geometry, relations, intents, nowMs, output);
+        if ((built != EncounterSpatialConstraintBuildResult::BuiltNotConfigured &&
+             built != EncounterSpatialConstraintBuildResult::BuiltPartial &&
+             built != EncounterSpatialConstraintBuildResult::BuiltComplete) ||
+            !output.IsValidForSnapshot(snapshot.epoch))
+            return failClosed();
+        return true;
     }
 
     FollowMovementGenerator<Player> const* GetCurrentPartyBotFollow(Player* actor)
@@ -6137,19 +6233,43 @@ void PartyBotAI::UpdatePartyBotEngine()
             m_partyCoordinatorIncarnationId, m_partyCoordinatorGroupId, mapId, instanceId,
             nowMs, encounterView);
 
-    // All Bots in this shard share one content Provider session and aggregate
-    // Group/Raid observations. Coordinator receives only generic value constraints.
-    PartyBotEngine::HardActionConstraintSet hardActionConstraints;
-    if (!PartyBotEngine::EncounterContent::EncounterProviderCatalog::Instance()
+    // Content and spatial sources are independent. The owning-Map Host
+    // consumes the exact current Group/Encounter/geometry/relation/intent
+    // chain, then publishes only generic merged value constraints.
+    PartyBotEngine::HardActionConstraintSet contentConstraints;
+    bool const contentBuilt =
+        PartyBotEngine::EncounterContent::EncounterProviderCatalog::Instance()
             .BuildHardActionConstraints(
                 m_partyCoordinatorGroupId, m_partyCoordinatorMapId,
                 m_partyCoordinatorInstanceId, *snapshot,
                 hasActiveEncounterView ? encounterView.encounterId : 0,
-                nowMs, hardActionConstraints) ||
-        !PartyBotEngine::PublishPartyCoordinatorHardActionConstraints(
+                nowMs, contentConstraints);
+    if (!contentBuilt)
+        PartyBotEngine::SetGlobalPartialHardActionConstraintSet(
+            snapshot->epoch, contentConstraints);
+
+    PartyBotEngine::HardActionConstraintSet spatialConstraints;
+    bool const spatialBuilt = BuildMapLocalSpatialConstraintSet(
+        *snapshot, me->GetMap(), me->GetObjectGuid().GetRawValue(),
+        hasActiveEncounterView ? encounterView.encounterId : 0,
+        nowMs, spatialConstraints);
+
+    PartyBotEngine::HardActionConstraintSet hardActionConstraints;
+    bool const constraintsMerged =
+        PartyBotEngine::MergeHardActionConstraintSets(
+            contentConstraints, spatialConstraints,
+            snapshot->epoch, hardActionConstraints);
+    if (!constraintsMerged)
+        PartyBotEngine::SetGlobalPartialHardActionConstraintSet(
+            snapshot->epoch, hardActionConstraints);
+
+    bool const constraintsPublished =
+        PartyBotEngine::PublishPartyCoordinatorHardActionConstraints(
             m_partyCoordinatorIncarnationId,
             m_partyCoordinatorGroupId, m_partyCoordinatorMapId,
-            m_partyCoordinatorInstanceId, *snapshot, hardActionConstraints))
+            m_partyCoordinatorInstanceId, *snapshot, hardActionConstraints);
+    if (!constraintsPublished || !contentBuilt || !spatialBuilt ||
+        !constraintsMerged)
     {
         setSimulatorStage(12u);
         traceStatus("encounter_mechanic_provider_unavailable", group->GetId());

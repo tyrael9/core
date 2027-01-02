@@ -124,7 +124,7 @@ namespace
         }
         MapPartitionIdentity const localPartition = {
             map->GetId(), map->GetInstanceId(), map->GetLifetimeGeneration() };
-        return PartyBotEngine::BuildCurrentMapLocalSpatialConstraintSet(
+        return PartyBotEngine::GroupRaid::BuildCurrentMapLocalSpatialConstraintSet(
             snapshot, localPartition, actorGuid, expectedEncounter, nowMs, output);
     }
 

@@ -389,6 +389,9 @@ int main()
     TestInsideOutsideBoundaryRelations(); TestCoverageNotPromoted();
     TestMissingPositionIsPartial(); TestMissingBindingIsPartialWithoutInventingBinding();
     TestCrossDomainSkewIsPartial(); TestExactFrameStoreFences();
+
+    // The intent compiler consumes these same detached Group/Encounter/Map
+    // relations; keep its regressions in this executable, not the geometry DTO runner.
     TestSpatialIntentCompilerAvoidAndStayWithin();
     TestSpatialIntentConflictsAndMultipleRegions();
     TestSpatialIntentPartialMapScopeAndUnsupportedShape();

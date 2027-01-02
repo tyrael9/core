@@ -196,10 +196,10 @@ void TestExactFrameStoreFences()
                              geo.sampledAtMs+1u,1200u,1000u,copy),
           "Store rejects a relation frame tied to another geometry frame");
     ObservationEpoch oldGroup=g.epoch; ++oldGroup.value;
-    Check(!store.CopyCurrent(g.group,g.membership,e.encounter,oldGroup,e.epoch,1200u,1000u,copy),
+    Check(!store.CopyCurrent(g.group,g.membership,e.encounter,oldGroup,e.epoch,geo.sampledAtMs,1200u,1000u,copy),
           "Group/Raid epoch fences stale read");
     ObservationEpoch oldEncounter=e.epoch; ++oldEncounter.value;
-    Check(!store.CopyCurrent(g.group,g.membership,e.encounter,g.epoch,oldEncounter,1200u,1000u,copy),
+    Check(!store.CopyCurrent(g.group,g.membership,e.encounter,g.epoch,oldEncounter,geo.sampledAtMs,1200u,1000u,copy),
           "Encounter epoch fences stale read");
     store.RetireGroup(g.group);
     Check(!store.CopyCurrent(g.group,g.membership,e.encounter,g.epoch,e.epoch,geo.sampledAtMs,1200u,1000u,copy),

@@ -165,6 +165,177 @@ void TestLineAndAreaGeometry()
     Check(!area.IsValid(), "unused polygon slots must remain empty");
 }
 
+
+EncounterSpatialPositionSample MakePositionSample(
+    EncounterSpatialGeometry const& geometry,
+    float x, float y, float z,
+    std::uint32_t sampledAtMs = 1050u,
+    std::uint64_t epoch = 13u)
+{
+    EncounterSpatialPositionSample sample;
+    sample.encounter = geometry.encounter;
+    sample.sourcePartition = geometry.sourcePartition;
+    sample.sourceEpoch.value = epoch;
+    sample.sampledAtMs = sampledAtMs;
+    sample.position = {x, y, z};
+    return sample;
+}
+
+void TestSpatialPointRelationForPointRadiusAndCircle()
+{
+    EncounterSpatialGeometry geometry = MakeGeometry();
+    EncounterSpatialPositionSample sample =
+        MakePositionSample(geometry, 10.0f, 20.0f, 3.0f);
+    Check(EvaluateEncounterSpatialGeometry(geometry, sample, 1100u, 500u) ==
+              EncounterSpatialPointRelation::Inside,
+          "point-radius classifies its center as inside");
+    sample.position.x = 13.0f;
+    Check(EvaluateEncounterSpatialGeometry(geometry, sample, 1100u, 500u) ==
+              EncounterSpatialPointRelation::Boundary,
+          "point-radius classifies its radius edge as boundary");
+    sample.position.x = 13.1f;
+    Check(EvaluateEncounterSpatialGeometry(geometry, sample, 1100u, 500u) ==
+              EncounterSpatialPointRelation::Outside,
+          "point-radius classifies beyond its radius as outside");
+
+    geometry.kind = EncounterSpatialGeometryKind::Circle;
+    sample.position.x = 10.0f;
+    Check(EvaluateEncounterSpatialGeometry(geometry, sample, 1100u, 500u) ==
+              EncounterSpatialPointRelation::Inside,
+          "circle classifies its center as inside");
+
+    geometry.verticalToleranceYards = 2.0f;
+    sample.position.z = 5.0f;
+    Check(EvaluateEncounterSpatialGeometry(geometry, sample, 1100u, 500u) ==
+              EncounterSpatialPointRelation::Boundary,
+          "circle vertical tolerance edge is boundary");
+    sample.position.z = 5.1f;
+    Check(EvaluateEncounterSpatialGeometry(geometry, sample, 1100u, 500u) ==
+              EncounterSpatialPointRelation::Outside,
+          "circle beyond its vertical tolerance is outside");
+}
+
+void TestSpatialPointRelationForConeAndLine()
+{
+    EncounterSpatialGeometry cone = MakeGeometry();
+    cone.kind = EncounterSpatialGeometryKind::Cone;
+    cone.radiusYards = 8.0f;
+    cone.origin.orientation = 0.0f;
+    cone.halfAngleRadians = 0.5f;
+    EncounterSpatialPositionSample sample =
+        MakePositionSample(cone, 14.0f, 23.0f, 3.0f);
+    Check(EvaluateEncounterSpatialGeometry(cone, sample, 1100u, 500u) ==
+              EncounterSpatialPointRelation::Inside,
+          "cone accepts a point within radius and angle");
+    sample.position.y = 24.0f;
+    Check(EvaluateEncounterSpatialGeometry(cone, sample, 1100u, 500u) ==
+              EncounterSpatialPointRelation::Outside,
+          "cone rejects a point outside its half-angle");
+    cone.halfAngleRadians = 0.7853982f;
+    sample.position.x = 14.0f;
+    sample.position.y = 24.0f;
+    Check(EvaluateEncounterSpatialGeometry(cone, sample, 1100u, 500u) ==
+              EncounterSpatialPointRelation::Boundary,
+          "cone half-angle edge is boundary");
+
+    EncounterSpatialGeometry line = MakeGeometry();
+    line.kind = EncounterSpatialGeometryKind::Line;
+    line.radiusYards = 0.0f;
+    line.end.x = 20.0f;
+    line.end.y = 20.0f;
+    line.end.z = 3.0f;
+    line.halfWidthYards = 2.0f;
+    sample = MakePositionSample(line, 15.0f, 21.0f, 3.0f);
+    Check(EvaluateEncounterSpatialGeometry(line, sample, 1100u, 500u) ==
+              EncounterSpatialPointRelation::Inside,
+          "line corridor accepts a point within its half-width");
+    sample.position.y = 22.0f;
+    Check(EvaluateEncounterSpatialGeometry(line, sample, 1100u, 500u) ==
+              EncounterSpatialPointRelation::Boundary,
+          "line corridor edge is boundary");
+    sample.position.y = 22.1f;
+    Check(EvaluateEncounterSpatialGeometry(line, sample, 1100u, 500u) ==
+              EncounterSpatialPointRelation::Outside,
+          "line corridor rejects a point beyond its half-width");
+}
+
+void TestSpatialPointRelationForArea()
+{
+    EncounterSpatialGeometry area = MakeGeometry();
+    area.kind = EncounterSpatialGeometryKind::Area;
+    area.origin = EncounterPositionObservation{};
+    area.radiusYards = 0.0f;
+    area.vertexCount = 4u;
+    area.vertices[0] = {0.0f, 0.0f, 0.0f};
+    area.vertices[1] = {10.0f, 0.0f, 0.0f};
+    area.vertices[2] = {10.0f, 10.0f, 0.0f};
+    area.vertices[3] = {0.0f, 10.0f, 0.0f};
+    EncounterSpatialPositionSample sample =
+        MakePositionSample(area, 5.0f, 5.0f, 0.0f);
+    Check(EvaluateEncounterSpatialGeometry(area, sample, 1100u, 500u) ==
+              EncounterSpatialPointRelation::Inside,
+          "simple Area polygon classifies interior points");
+    sample.position.x = 10.0f;
+    Check(EvaluateEncounterSpatialGeometry(area, sample, 1100u, 500u) ==
+              EncounterSpatialPointRelation::Boundary,
+          "simple Area polygon classifies edge points as boundary");
+    sample.position.x = 11.0f;
+    Check(EvaluateEncounterSpatialGeometry(area, sample, 1100u, 500u) ==
+              EncounterSpatialPointRelation::Outside,
+          "simple Area polygon classifies exterior points");
+}
+
+void TestSpatialPointRelationRejectsStaleOrForeignInputs()
+{
+    EncounterSpatialGeometry geometry = MakeGeometry();
+    EncounterSpatialPositionSample sample =
+        MakePositionSample(geometry, 10.0f, 20.0f, 3.0f);
+    Check(EvaluateEncounterSpatialGeometry(geometry, sample, 1100u, 500u) ==
+              EncounterSpatialPointRelation::Inside,
+          "matching encounter and source epoch permit evaluation");
+
+    sample.encounter.generation++;
+    Check(EvaluateEncounterSpatialGeometry(geometry, sample, 1100u, 500u) ==
+              EncounterSpatialPointRelation::WrongEncounter,
+          "different encounter generation is rejected");
+    sample = MakePositionSample(geometry, 10.0f, 20.0f, 3.0f);
+    sample.sourcePartition.lifetimeGeneration++;
+    Check(EvaluateEncounterSpatialGeometry(geometry, sample, 1100u, 500u) ==
+              EncounterSpatialPointRelation::DifferentMapLifetime,
+          "same Map ID with a different lifetime is rejected");
+    sample = MakePositionSample(geometry, 10.0f, 20.0f, 3.0f, 1050u,
+                                geometry.sourceEpoch.value - 1u);
+    Check(EvaluateEncounterSpatialGeometry(geometry, sample, 1100u, 500u) ==
+              EncounterSpatialPointRelation::PositionEpochBeforeGeometry,
+          "position from an older source epoch cannot evaluate newer geometry");
+    sample = MakePositionSample(geometry, 10.0f, 20.0f, 3.0f, 500u);
+    Check(EvaluateEncounterSpatialGeometry(geometry, sample, 1100u, 500u) ==
+              EncounterSpatialPointRelation::StalePosition,
+          "stale position sample is rejected");
+    sample = MakePositionSample(geometry, 10.0f, 20.0f, 3.0f);
+    geometry.observedAtMs = 500u;
+    Check(EvaluateEncounterSpatialGeometry(geometry, sample, 1100u, 500u) ==
+              EncounterSpatialPointRelation::StaleGeometry,
+          "stale geometry evidence is rejected");
+    geometry = MakeGeometry();
+    Check(EvaluateEncounterSpatialGeometry(geometry, sample, 2100u, 500u) ==
+              EncounterSpatialPointRelation::InactiveGeometry,
+          "expired geometry interval is rejected");
+    sample = MakePositionSample(geometry, 10.0f, 20.0f, 3.0f, 1150u);
+    Check(EvaluateEncounterSpatialGeometry(geometry, sample, 1100u, 500u) ==
+              EncounterSpatialPointRelation::StalePosition,
+          "future-dated position sample is rejected");
+    sample = MakePositionSample(geometry, 10.0f, 20.0f, 3.0f);
+    sample.position.x = std::numeric_limits<float>::quiet_NaN();
+    Check(EvaluateEncounterSpatialGeometry(geometry, sample, 1100u, 500u) ==
+              EncounterSpatialPointRelation::InvalidPosition,
+          "non-finite position sample is rejected");
+    geometry.verticalToleranceYards =
+        MaxEncounterSpatialVerticalToleranceYards + 1.0f;
+    Check(!geometry.IsValid(),
+          "vertical tolerance is bounded like other spatial extents");
+}
+
 void TestMalformedCoordinatesAndShapeFields()
 {
     EncounterSpatialGeometry geometry = MakeGeometry();
@@ -192,6 +363,10 @@ int main()
     TestCircleAndConeGeometry();
     TestLineAndAreaGeometry();
     TestMalformedCoordinatesAndShapeFields();
+    TestSpatialPointRelationForPointRadiusAndCircle();
+    TestSpatialPointRelationForConeAndLine();
+    TestSpatialPointRelationForArea();
+    TestSpatialPointRelationRejectsStaleOrForeignInputs();
 
     if (failures)
     {

@@ -17,6 +17,7 @@ static std::uint32_t const MaxEncounterSpatialValidityWindowMs = 600000u;
 static std::uint32_t const MaxEncounterSpatialObservationAgeMs = 60000u;
 static float const MaxEncounterSpatialCoordinate = 100000.0f;
 static float const MaxEncounterSpatialExtentYards = 500.0f;
+static float const MaxEncounterSpatialVerticalToleranceYards = 100.0f;
 static float const MaxEncounterSpatialAngleRadians = 6.28318530717958647692f;
 static float const MaxEncounterSpatialHalfAngleRadians = 3.1415927f;
 static double const EncounterSpatialGeometryEpsilon = 0.00001;
@@ -209,6 +210,7 @@ struct EncounterSpatialGeometry
     EncounterPositionObservation origin;
     EncounterPositionObservation end;
     float radiusYards = 0.0f;
+    float verticalToleranceYards = 0.0f;
     float halfWidthYards = 0.0f;
     float halfAngleRadians = 0.0f;
     std::array<EncounterSpatialPoint, MaxEncounterSpatialAreaVertices> vertices = {};
@@ -258,10 +260,13 @@ struct EncounterSpatialGeometry
             !IsEncounterSpatialPointFinite(origin) ||
             !std::isfinite(origin.orientation) ||
             !std::isfinite(radiusYards) ||
+            !std::isfinite(verticalToleranceYards) ||
             !std::isfinite(halfWidthYards) ||
             !std::isfinite(halfAngleRadians) ||
             radiusYards < 0.0f ||
             radiusYards > MaxEncounterSpatialExtentYards ||
+            verticalToleranceYards < 0.0f ||
+            verticalToleranceYards > MaxEncounterSpatialVerticalToleranceYards ||
             halfWidthYards < 0.0f ||
             halfWidthYards > MaxEncounterSpatialExtentYards ||
             halfAngleRadians < 0.0f ||
@@ -345,6 +350,221 @@ struct EncounterSpatialGeometry
             IsActiveAt(nowMs);
     }
 };
+
+// A position sample is bound to the exact Encounter, Map lifetime and source
+// epoch. Map-local coordinates from another instance/lifetime are never
+// compared, even when their numeric XYZ values happen to match.
+struct EncounterSpatialPositionSample
+{
+    EncounterIdentity encounter;
+    MapPartitionIdentity sourcePartition;
+    ObservationEpoch sourceEpoch;
+    std::uint32_t sampledAtMs = 0;
+    EncounterSpatialPoint position;
+
+    bool IsValid() const
+    {
+        return encounter.IsValid() && sourcePartition.IsValid() &&
+            sourceEpoch.IsValid() && position.IsValid();
+    }
+
+    bool IsFreshAt(std::uint32_t nowMs, std::uint32_t maxAgeMs) const
+    {
+        if (maxAgeMs == 0u ||
+            maxAgeMs > MaxEncounterSpatialObservationAgeMs ||
+            !ObservationSampleIsNotOlder(nowMs, sampledAtMs))
+            return false;
+        return static_cast<std::uint32_t>(nowMs - sampledAtMs) < maxAgeMs;
+    }
+};
+
+enum class EncounterSpatialPointRelation : std::uint8_t
+{
+    Inside = 0,
+    Outside,
+    Boundary,
+    InvalidGeometry,
+    InvalidPosition,
+    WrongEncounter,
+    DifferentMapLifetime,
+    PositionEpochBeforeGeometry,
+    InactiveGeometry,
+    StaleGeometry,
+    StalePosition
+};
+
+inline EncounterSpatialPointRelation EvaluateEncounterSpatialGeometry(
+    EncounterSpatialGeometry const& geometry,
+    EncounterSpatialPositionSample const& sample,
+    std::uint32_t nowMs,
+    std::uint32_t maxAgeMs)
+{
+    if (!geometry.IsValid())
+        return EncounterSpatialPointRelation::InvalidGeometry;
+    if (!sample.IsValid())
+        return EncounterSpatialPointRelation::InvalidPosition;
+    if (sample.encounter != geometry.encounter)
+        return EncounterSpatialPointRelation::WrongEncounter;
+    if (sample.sourcePartition != geometry.sourcePartition)
+        return EncounterSpatialPointRelation::DifferentMapLifetime;
+    if (sample.sourceEpoch.value < geometry.sourceEpoch.value)
+        return EncounterSpatialPointRelation::PositionEpochBeforeGeometry;
+    if (!geometry.IsActiveAt(nowMs))
+        return EncounterSpatialPointRelation::InactiveGeometry;
+    if (!geometry.IsFreshAt(nowMs, maxAgeMs))
+        return EncounterSpatialPointRelation::StaleGeometry;
+    if (!sample.IsFreshAt(nowMs, maxAgeMs))
+        return EncounterSpatialPointRelation::StalePosition;
+
+    double const x = sample.position.x;
+    double const y = sample.position.y;
+    double const dx = x - geometry.origin.x;
+    double const dy = y - geometry.origin.y;
+    double referenceZ = geometry.origin.z;
+    if (geometry.kind == EncounterSpatialGeometryKind::Area)
+        referenceZ = geometry.vertices[0].z;
+    double const verticalDistance =
+        std::fabs(static_cast<double>(sample.position.z) - referenceZ);
+    if (verticalDistance >
+        static_cast<double>(geometry.verticalToleranceYards) +
+            EncounterSpatialGeometryEpsilon)
+        return EncounterSpatialPointRelation::Outside;
+    bool const verticalBoundary =
+        geometry.verticalToleranceYards > 0.0f &&
+        std::fabs(verticalDistance - geometry.verticalToleranceYards) <=
+            EncounterSpatialGeometryEpsilon;
+
+    EncounterSpatialPointRelation relation =
+        EncounterSpatialPointRelation::Outside;
+    switch (geometry.kind)
+    {
+        case EncounterSpatialGeometryKind::PointRadius:
+        case EncounterSpatialGeometryKind::Circle:
+        {
+            double const distanceSquared = dx * dx + dy * dy;
+            double const radiusSquared =
+                static_cast<double>(geometry.radiusYards) *
+                geometry.radiusYards;
+            double const delta = distanceSquared - radiusSquared;
+            if (delta > EncounterSpatialGeometryEpsilon)
+                relation = EncounterSpatialPointRelation::Outside;
+            else if (std::fabs(delta) <= EncounterSpatialGeometryEpsilon)
+                relation = EncounterSpatialPointRelation::Boundary;
+            else
+                relation = EncounterSpatialPointRelation::Inside;
+            break;
+        }
+
+        case EncounterSpatialGeometryKind::Cone:
+        {
+            double const distanceSquared = dx * dx + dy * dy;
+            double const radiusSquared =
+                static_cast<double>(geometry.radiusYards) *
+                geometry.radiusYards;
+            if (distanceSquared - radiusSquared >
+                EncounterSpatialGeometryEpsilon)
+            {
+                relation = EncounterSpatialPointRelation::Outside;
+                break;
+            }
+            bool radialBoundary =
+                std::fabs(distanceSquared - radiusSquared) <=
+                    EncounterSpatialGeometryEpsilon;
+            bool angularBoundary = false;
+            if (distanceSquared > EncounterSpatialGeometryEpsilon *
+                                      EncounterSpatialGeometryEpsilon)
+            {
+                double const direction = std::atan2(dy, dx);
+                double const heading = geometry.origin.orientation;
+                double const angleDifference = std::fabs(std::atan2(
+                    std::sin(direction - heading),
+                    std::cos(direction - heading)));
+                if (angleDifference - geometry.halfAngleRadians >
+                    EncounterSpatialGeometryEpsilon)
+                {
+                    relation = EncounterSpatialPointRelation::Outside;
+                    break;
+                }
+                angularBoundary =
+                    std::fabs(angleDifference - geometry.halfAngleRadians) <=
+                    EncounterSpatialGeometryEpsilon;
+            }
+            relation = (radialBoundary || angularBoundary)
+                ? EncounterSpatialPointRelation::Boundary
+                : EncounterSpatialPointRelation::Inside;
+            break;
+        }
+
+        case EncounterSpatialGeometryKind::Line:
+        {
+            double const x1 = geometry.origin.x;
+            double const y1 = geometry.origin.y;
+            double const x2 = geometry.end.x;
+            double const y2 = geometry.end.y;
+            double const vx = x2 - x1;
+            double const vy = y2 - y1;
+            double const lengthSquared = vx * vx + vy * vy;
+            double projection = ((x - x1) * vx + (y - y1) * vy) /
+                lengthSquared;
+            if (projection < 0.0)
+                projection = 0.0;
+            else if (projection > 1.0)
+                projection = 1.0;
+            double const nearestX = x1 + projection * vx;
+            double const nearestY = y1 + projection * vy;
+            double const distanceX = x - nearestX;
+            double const distanceY = y - nearestY;
+            double const distanceSquared =
+                distanceX * distanceX + distanceY * distanceY;
+            double const widthSquared =
+                static_cast<double>(geometry.halfWidthYards) *
+                geometry.halfWidthYards;
+            double const delta = distanceSquared - widthSquared;
+            if (delta > EncounterSpatialGeometryEpsilon)
+                relation = EncounterSpatialPointRelation::Outside;
+            else if (std::fabs(delta) <= EncounterSpatialGeometryEpsilon)
+                relation = EncounterSpatialPointRelation::Boundary;
+            else
+                relation = EncounterSpatialPointRelation::Inside;
+            break;
+        }
+
+        case EncounterSpatialGeometryKind::Area:
+        {
+            bool inside = false;
+            for (std::size_t i = 0, j = geometry.vertexCount - 1u;
+                 i < geometry.vertexCount; j = i++)
+            {
+                EncounterSpatialPoint const& a = geometry.vertices[j];
+                EncounterSpatialPoint const& b = geometry.vertices[i];
+                if (EncounterSpatialPointOnSegment(a, b, sample.position))
+                {
+                    relation = EncounterSpatialPointRelation::Boundary;
+                    inside = false;
+                    break;
+                }
+                bool const crosses = (a.y > y) != (b.y > y);
+                if (crosses)
+                {
+                    double const crossingX =
+                        static_cast<double>(b.x - a.x) *
+                        (y - a.y) / static_cast<double>(b.y - a.y) + a.x;
+                    if (x < crossingX)
+                        inside = !inside;
+                }
+            }
+            if (relation != EncounterSpatialPointRelation::Boundary)
+                relation = inside ? EncounterSpatialPointRelation::Inside
+                                  : EncounterSpatialPointRelation::Outside;
+            break;
+        }
+    }
+
+    if (verticalBoundary &&
+        relation == EncounterSpatialPointRelation::Inside)
+        return EncounterSpatialPointRelation::Boundary;
+    return relation;
+}
 
 } // namespace GroupRaid
 } // namespace PartyBotEngine

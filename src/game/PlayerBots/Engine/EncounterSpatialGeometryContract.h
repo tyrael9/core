@@ -440,6 +440,13 @@ inline EncounterSpatialPointRelation EvaluateEncounterSpatialGeometry(
         return EncounterSpatialPointRelation::WrongEncounter;
     if (sample.sourcePartition != geometry.sourcePartition)
         return EncounterSpatialPointRelation::DifferentMapLifetime;
+    if (!geometry.IsActiveAt(nowMs))
+        return EncounterSpatialPointRelation::InactiveGeometry;
+    if (!geometry.IsFreshAt(nowMs, maxAgeMs))
+        return EncounterSpatialPointRelation::StaleGeometry;
+    if (!sample.IsFreshAt(nowMs, maxAgeMs))
+        return EncounterSpatialPointRelation::StalePosition;
+
     if (sample.sourceEpochDomain == geometry.sourceEpochDomain)
     {
         if (sample.sourceEpoch.value < geometry.sourceEpoch.value)
@@ -461,12 +468,6 @@ inline EncounterSpatialPointRelation EvaluateEncounterSpatialGeometry(
         if (sourceSkewMs > maxCrossDomainSkewMs)
             return EncounterSpatialPointRelation::SourceObservationSkewExceeded;
     }
-    if (!geometry.IsActiveAt(nowMs))
-        return EncounterSpatialPointRelation::InactiveGeometry;
-    if (!geometry.IsFreshAt(nowMs, maxAgeMs))
-        return EncounterSpatialPointRelation::StaleGeometry;
-    if (!sample.IsFreshAt(nowMs, maxAgeMs))
-        return EncounterSpatialPointRelation::StalePosition;
 
     double const x = sample.position.x;
     double const y = sample.position.y;

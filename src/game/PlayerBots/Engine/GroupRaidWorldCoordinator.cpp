@@ -6,6 +6,8 @@
 #include "GroupRaidCandidateProducer.h"
 #include "GroupRaidEncounterObjectiveProviderCatalog.h"
 #include "GroupRaidObservedSpellActionStore.h"
+#include "GroupRaidSpatialGeometryProviderCatalog.h"
+#include "EncounterSpatialGeometryFrameStore.h"
 
 #include <memory>
 #include <vector>
@@ -65,6 +67,46 @@ void ProcessGroupRaidWorldFrame(
             EncounterObservationDefaultSettleMs());
     }
     EndEncounterObservationWorldFrame(activeEncounterGroups);
+
+    // Publish detached spatial Provider output beside the shared Encounter
+    // frame. The Provider path consumes only current Group/Encounter values.
+    std::vector<GroupIdentity> liveSpatialGroups;
+    liveSpatialGroups.reserve(currentGroupRosters.size());
+    for (GroupRosterCursor const& roster : currentGroupRosters)
+    {
+        liveSpatialGroups.push_back(roster.group);
+        GroupRaidObservation groupObservation;
+        EncounterObservationFrame encounterObservation;
+        if (!CopyCurrentGroupRaidObservation(
+                roster.group, roster.membership, arbitrationNowMs,
+                GroupRaidObservationDefaultMaxSourceAgeMs(), groupObservation) ||
+            !CopyCurrentEncounterObservation(
+                roster.group, roster.membership, arbitrationNowMs,
+                EncounterObservationDefaultMaxSourceAgeMs(), encounterObservation) ||
+            encounterObservation.lifecycle != EncounterLifecycleState::Active)
+        {
+            EncounterSpatialGeometryFrameStore::Instance().RetireGroup(roster.group);
+            continue;
+        }
+
+        EncounterSpatialGeometryFrame spatialFrame;
+        EncounterSpatialGeometryCatalogResult const spatialResult =
+            GroupRaidSpatialGeometryProviderCatalog::Instance().BuildFrame(
+                groupObservation, encounterObservation, arbitrationNowMs, spatialFrame);
+        if (spatialResult == EncounterSpatialGeometryCatalogResult::Produced ||
+            spatialResult == EncounterSpatialGeometryCatalogResult::NoGeometry ||
+            spatialResult == EncounterSpatialGeometryCatalogResult::NotConfigured ||
+            spatialResult == EncounterSpatialGeometryCatalogResult::IncompleteObservation)
+        {
+            auto const published = EncounterSpatialGeometryFrameStore::Instance().Publish(
+                spatialFrame, groupObservation, encounterObservation, arbitrationNowMs);
+            if (!IsAcceptedEncounterSpatialGeometryFrame(published))
+                EncounterSpatialGeometryFrameStore::Instance().RetireGroup(roster.group);
+        }
+        else
+            EncounterSpatialGeometryFrameStore::Instance().RetireGroup(roster.group);
+    }
+    EncounterSpatialGeometryFrameStore::Instance().RetireAbsentGroups(liveSpatialGroups);
 
     // Positive spell evidence is an observation product, not an arbitration
     // permission. Publish it for a fresh Complete actor partition even when

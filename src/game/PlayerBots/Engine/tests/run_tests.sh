@@ -13,6 +13,7 @@ OUT_ENCOUNTER_OBJECTIVE_PROVIDER_HEADER="$(mktemp /tmp/partybot-encounter-object
 OUT_RAID_CANDIDATES="$(mktemp /tmp/partybot-raid-candidates-tests.XXXXXX)"
 OUT_ENCOUNTER_OBSERVATION="$(mktemp /tmp/partybot-encounter-observation-tests.XXXXXX)"
 OUT_SPATIAL_GEOMETRY="$(mktemp /tmp/partybot-spatial-geometry-tests.XXXXXX)"
+OUT_SPATIAL_FRAME="$(mktemp /tmp/partybot-spatial-frame-tests.XXXXXX)"
 OUT_ENCOUNTER_PIPELINE="$(mktemp /tmp/partybot-encounter-pipeline-tests.XXXXXX)"
 OUT_INSTANCE_ENCOUNTER="$(mktemp /tmp/instance-encounter-observation-tests.XXXXXX)"
 OUT_DAMAGE_OBSERVER="$(mktemp /tmp/player-damage-observer-tests.XXXXXX)"
@@ -28,7 +29,7 @@ OUT_VALUE_HEADER="$(mktemp /tmp/partybot-value-header-tests.XXXXXX)"
 OUT_DECISION_TRACE_HEADER="$(mktemp /tmp/partybot-decision-trace-header-tests.XXXXXX)"
 OUT_GROUP_RAID_SPELL_ACTION="$(mktemp /tmp/group-raid-spell-action-tests.XXXXXX)"
 OUT_GROUP_RAID_SPELL_ACTION_HEADER="$(mktemp /tmp/group-raid-spell-action-header-tests.XXXXXX)"
-trap 'rm -f "$OUT" "$OUT_SOURCE_SET" "$OUT_SPELL_RATE" "$OUT_RAID_REDUCER" "$OUT_RAID_AUTHORITY" "$OUT_ENCOUNTER_OBJECTIVES" "$OUT_ENCOUNTER_OBJECTIVE_PROVIDERS" "$OUT_ENCOUNTER_OBJECTIVE_HEADER" "$OUT_ENCOUNTER_OBJECTIVE_PROVIDER_HEADER" "${OUT_RAID_CANDIDATES}" "$OUT_ENCOUNTER_OBSERVATION" "$OUT_SPATIAL_GEOMETRY" "$OUT_ENCOUNTER_PIPELINE" "$OUT_INSTANCE_ENCOUNTER" "$OUT_DAMAGE_OBSERVER" "$OUT_DAMAGE_ADAPTER" "$OUT_GROUP_LIFETIME" "$OUT_RANDOM_REFRESH" "$OUT_SPELL_CORRELATION" "$OUT_ITEM_USE_CORRELATION" "$OUT_ACTION_HEADER" "$OUT_COMMAND_RUNTIME_HEADER" "$OUT_TRIGGER_MULTIPLIER_HEADER" "$OUT_VALUE_HEADER" "$OUT_DECISION_TRACE_HEADER" "$OUT_GROUP_RAID_SPELL_ACTION" "$OUT_GROUP_RAID_SPELL_ACTION_HEADER"' EXIT
+trap 'rm -f "$OUT" "$OUT_SOURCE_SET" "$OUT_SPELL_RATE" "$OUT_RAID_REDUCER" "$OUT_RAID_AUTHORITY" "$OUT_ENCOUNTER_OBJECTIVES" "$OUT_ENCOUNTER_OBJECTIVE_PROVIDERS" "$OUT_ENCOUNTER_OBJECTIVE_HEADER" "$OUT_ENCOUNTER_OBJECTIVE_PROVIDER_HEADER" "${OUT_RAID_CANDIDATES}" "$OUT_ENCOUNTER_OBSERVATION" "$OUT_SPATIAL_GEOMETRY" "$OUT_SPATIAL_FRAME" "$OUT_ENCOUNTER_PIPELINE" "$OUT_INSTANCE_ENCOUNTER" "$OUT_DAMAGE_OBSERVER" "$OUT_DAMAGE_ADAPTER" "$OUT_GROUP_LIFETIME" "$OUT_RANDOM_REFRESH" "$OUT_SPELL_CORRELATION" "$OUT_ITEM_USE_CORRELATION" "$OUT_ACTION_HEADER" "$OUT_COMMAND_RUNTIME_HEADER" "$OUT_TRIGGER_MULTIPLIER_HEADER" "$OUT_VALUE_HEADER" "$OUT_DECISION_TRACE_HEADER" "$OUT_GROUP_RAID_SPELL_ACTION" "$OUT_GROUP_RAID_SPELL_ACTION_HEADER"' EXIT
 c++ -std=c++14 -Wall -Wextra -pedantic -pthread \
     -I "$ROOT/src/game" \
     -I "$ROOT/src/game/PlayerBots/Engine" \
@@ -74,6 +75,12 @@ c++ -std=c++14 -Wall -Wextra -pedantic \
     -I "$ROOT/src/game/PlayerBots/Engine" \
     "$ROOT/src/game/PlayerBots/Engine/tests/EncounterSpatialGeometryContractTests.cpp" \
     -o "$OUT_SPATIAL_GEOMETRY"
+
+c++ -std=c++14 -Wall -Wextra -pedantic -pthread \
+    -I "$ROOT/src/game/PlayerBots/Engine" \
+    "$ROOT/src/game/PlayerBots/Engine/tests/EncounterSpatialGeometryFrameTests.cpp" \
+    -o "$OUT_SPATIAL_FRAME"
+"$OUT_SPATIAL_FRAME"
 "$OUT_SPATIAL_GEOMETRY"
 
 c++ -std=c++14 -Wall -Wextra -pedantic -pthread \

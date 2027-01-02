@@ -165,9 +165,9 @@ ValidateEncounterSpatialGeometryFrame(
         EncounterSpatialGeometry const& geometry = frame.geometries[i];
         if (!geometry.IsValid()) return Result::InvalidGeometry;
         if (geometry.encounter != frame.encounter) return Result::GeometryWrongEncounter;
-        if (!geometry.IsFreshAt(nowMs, maxGeometryAgeMs)) return Result::StaleGeometry;
         if (!ObservationSampleIsNotOlder(frame.sampledAtMs, geometry.observedAtMs))
             return Result::GeometryAfterFrame;
+        if (!geometry.IsFreshAt(nowMs, maxGeometryAgeMs)) return Result::StaleGeometry;
 
         GroupRaidObservationPartition const* groupPart =
             FindSpatialGroupPartition(groupObservation, geometry.sourcePartition);

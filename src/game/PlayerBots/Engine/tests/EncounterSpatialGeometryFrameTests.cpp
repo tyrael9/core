@@ -44,10 +44,6 @@ EncounterObservationFrame MakeEncounter(GroupRaidObservation const& g)
     p.identity=g.partitions[0].partition; p.epoch.value=12u; p.sampledAtMs=1000u;
     p.subjectCount=1u; p.completeness=ObservationCompleteness::Complete;
     p.fresh=true; p.usable=true; e.partitions.push_back(p);
-    EncounterObservationInstanceSourcePartition source;
-    source.partition=p.identity;
-    source.snapshot.completeness=EncounterInstanceSourceCompleteness::Unknown;
-    e.instanceSourcePartitions.push_back(source);
     EncounterSubjectObservation s;
     s.guid=900u; s.entry=11382u; s.kind=EncounterSubjectKind::Creature;
     s.sourcePartition=p.identity; e.subjects.push_back(s);
@@ -60,9 +56,8 @@ EncounterSpatialGeometry MakeGeometry(
     EncounterSpatialGeometry g;
     g.encounter=e.encounter; g.sourcePartition=e.partitions[0].identity;
     g.sourceEpochDomain=domain;
-    g.sourceEpoch=e.partitions[0].epoch;
-    if (domain==EncounterSpatialEpochDomain::GroupRaidMapMemberPartition)
-        g.sourceEpoch.value=7u;
+    g.sourceEpoch=domain==EncounterSpatialEpochDomain::EncounterMapPartition
+        ? e.partitions[0].epoch : ObservationEpoch{7u};
     g.geometryId=id; g.generation=1u; g.observedAtMs=1000u;
     g.validFromMs=900u; g.validUntilMs=3000u;
     g.kind=EncounterSpatialGeometryKind::Circle;
@@ -204,7 +199,7 @@ void TestPartialSourceCannotPublishCompleteGeometry()
     f.coverage=EncounterSpatialGeometryFrameCoverage::Complete;
     f.geometries.push_back(MakeGeometry(e,11u,EncounterSpatialEpochDomain::EncounterMapPartition));
     Check(ValidateEncounterSpatialGeometryFrame(f,g,e,1200u)==
-          EncounterSpatialGeometryFrameValidationResult::InvalidSourcePartition,
+          EncounterSpatialGeometryFrameValidationResult::IncompleteObservation,
           "Partial source cannot support Complete geometry frame");
 }
 }

@@ -529,7 +529,9 @@ public:
                  m_observation.partitions)
                 if (groupPartition.partition == partition.identity &&
                     groupPartition.fresh && groupPartition.usable &&
-                    groupPartition.completeness == ObservationCompleteness::Complete)
+                    groupPartition.completeness == ObservationCompleteness::Complete &&
+                    GroupRaidObservedSpellActionSampleIsFresh(
+                        nowMs, groupPartition.sampledAtMs, maxAgeMs))
                 {
                     groupPartitionFound = true;
                     break;
@@ -580,7 +582,7 @@ public:
         for (auto const& entry : m_objectiveEvidence)
             if (SameLogicalObjective(entry.first, objective.identity) &&
                 entry.first.generation > objective.identity.generation)
-                return AuthorityResult::StaleEncounter;
+                return AuthorityResult::StaleObservation;
         RetireSupersededObjectiveEvidenceLocked(objective.identity);
 
         auto progressIt = m_objectiveEvidence.find(objective.identity);

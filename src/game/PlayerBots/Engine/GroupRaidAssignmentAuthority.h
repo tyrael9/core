@@ -887,7 +887,9 @@ public:
             return AuthorityResult::InvalidCandidate;
         if (ObjectiveSubjectIsKnownDeadLocked(
                 objective.identity, objective.subjectPartition,
-                objective.subjectGuid))
+                objective.subjectGuid) ||
+            !ObjectiveSubjectPartitionIsCurrentLocked(
+                objective.subjectPartition))
             return AuthorityResult::LifecycleRejected;
         if (objective.sourceObservationEpoch != m_observation.epoch ||
             frame.groupObservationEpoch != m_observation.epoch)

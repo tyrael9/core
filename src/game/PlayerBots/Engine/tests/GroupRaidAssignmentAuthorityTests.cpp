@@ -1714,6 +1714,20 @@ void TestObjectiveSubjectIdentityIncludesMapLifetime()
               afterOverflowAssignments.front().objective.subjectPartition ==
                   firstPartition,
           "truncated removal history fences new objectives only on its Map lifetime");
+
+    EncounterObservationFrame truncatedEvidence =
+        MakeObjectiveEncounterObservation(
+            afterOverflow, nextSecondMap, 4u, 280u);
+    GroupRaidObservedSpellActionFrame lateMapEvidence =
+        MakeObjectiveSpellFrame(
+            afterOverflow, nextSecondMap, truncatedEvidence, {100u}, 280u);
+    std::uint8_t truncatedContributors = 0u;
+    bool truncatedSatisfied = false;
+    Check(authority.SettleObservedSpellActionEvidence(
+              nextSecondMap, truncatedEvidence, lateMapEvidence,
+              280u, 5000u, truncatedContributors,
+              truncatedSatisfied) == AuthorityResult::LifecycleRejected,
+          "terminal evidence cannot settle objectives on a Map with truncated removal history");
 }
 
 void TestObjectiveTargetTerminalRemovalReleasesAndFencesExactMapSubject()

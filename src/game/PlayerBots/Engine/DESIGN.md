@@ -69,7 +69,7 @@ A CI pass is not an in-game test. A simulator pass proves only its asserted Core
 
 No merge, image publication, deployment or realm-side change is authorised by CI alone.
 
-## 8. Current implementation position (2026-12-31)
+## 8. Current implementation position (2027-01-01)
 
 At §144, PartyBotAI became an Engine-only Core Host: Legacy runtime policy and Shadow authority are retired; `PlayerBot.EngineEnabled` is the sole opt-in and remains off by default. Production registration includes Follow, Stop Following, Self Resurrection and Group Resurrection, plus the two bounded DPS-assist and Tank off-tank target-acquisition policies accepted in §§147–148. Those policies do not provide complete class rotations, full Tank/DPS roles or general encounter mechanics. The Architecture Gate remains open, with P0/P1/P2 gates applied per capability rather than as a blanket freeze. The Phase 5/6 records that follow retain their original, narrow acceptance scopes and are not permission to register additional actions.
 
@@ -81,6 +81,8 @@ Still blocked from production:
 - Positive Bot Core-admitted timed-Heal execution and its complete successful impact/terminal/resource lifecycle remain unaccepted. F56an proves the negative same-Group recipient-context and pre-authorization rejection boundary; F56ao adds a normal-Player same-Group Core impact/threat diagnostic, not a Bot action. Keep the current `m_timer > 0` deferred-cast veto.
 - Full class combat rotations for Druid, Shaman, Paladin, Warrior, Mage, Warlock, Hunter and Rogue remain unimplemented; the two bounded DPS/Tank target-acquisition policies do not amount to class strategies.
 - Group/Raid track 7C.1–7C.5 is accepted at its documented boundaries: complete roster publication, Map-owned live observation partitions, Group-wide reduction, one process-wide Group assignment authority, and addressed Bot execution with exact-owner/Core terminal correlation and lifecycle fencing. 7C.6a–7C.6j are accepted at their documented additive Heal assignment, value-observation, producer, receipt, real Core Heal/terminal and rebind boundaries. Map partitions remain observation/execution boundaries only; all subgroups share one tactical domain and assignment namespace.
+
+Phase 8 progress is tracked in `ENCOUNTER-ARCHITECTURE.md` and `ROADMAP.md`: P8.0 observation/lifecycle/phase evidence and P8.1 Aura/hard-constraint groundwork are integrated at their documented gates; P8.2a–P8.2d provide the generic objective, assignment, Provider-catalog and World-arbitration substrate; P8.2e.1–P8.2e.3 add positive Spell evidence capture and Authority-owned settlement. The §175 stable same-frame contributor-order refinement is source-integrated, with exact-head Trusted runtime validation still pending. The production objective Provider registry remains empty, so no live-content objective settlement or Boss support is claimed. P8.3 spatial tactics and world interaction are next.
 
 ## 9. Near-term implementation order
 

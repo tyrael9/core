@@ -719,8 +719,26 @@ public:
         std::uint32_t nowMs, std::uint32_t maxAgeMs,
         EncounterObservationFrame& observation) const
     {
-        return LookupCurrent(group, membership, nowMs, maxAgeMs, observation) ==
-            EncounterObservationLookupResult::Current;
+        // Preserve the historical copy contract: a fresh Ended frame remains
+        // readable for diagnostics and lifecycle consumers even though the
+        // new tri-state lookup reports that no spatial session is active.
+        if (!group.IsValid() || !membership.IsValid() ||
+            maxAgeMs >= 0x80000000u)
+            return false;
+        std::lock_guard<std::mutex> lock(m_mutex);
+        auto itr = m_entries.find(group.coreGroupId);
+        if (itr == m_entries.end() || !itr->second.hasObservation ||
+            itr->second.observation.group != group ||
+            itr->second.observation.membership != membership)
+            return false;
+
+        std::uint32_t ageMs = 0;
+        if (!EncounterObservationSampleAge(
+                nowMs, itr->second.observation.sampledAtMs,
+                maxAgeMs, ageMs))
+            return false;
+        observation = itr->second.observation;
+        return true;
     }
 
     void ClearForTests()

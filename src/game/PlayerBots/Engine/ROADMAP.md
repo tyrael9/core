@@ -2683,7 +2683,7 @@ Pure regression TestHardActionConstraintsScopeMovementAndThreatAndRevalidateDisp
 
 **Regression:** the independent C++14 spatial test covers interior/exterior/boundary classification for all five geometry kinds, vertical tolerance, and each identity/epoch/freshness/window rejection. The P8.3a contract tests remain in the same runner.
 
-**Scope boundary:** P8.3b is pure geometry evaluation only. It does not yet add geometry vectors to Map partition publication, World/Group reduction, hard-action constraint publication, spatial assignment, movement dispatch or GameObject Core interaction. P8.3c is the next integration seam: transport provider/observation geometry with the exact Map epoch and reduce only current matching geometry into the shared Encounter frame.
+**Scope boundary:** P8.3b is pure geometry evaluation only. It does not yet add geometry vectors to Map partition publication, World/Group reduction, hard-action constraint publication, spatial assignment, movement dispatch or GameObject Core interaction. P8.3d is the next integration seam: transport provider/observation geometry with explicit epoch-domain provenance and reduce only current matching geometry into the shared Encounter frame.
 
 **Validation status:** exact-head Trusted runtime and PR-safe CI are pending for this P8.3b source/test commit.
 

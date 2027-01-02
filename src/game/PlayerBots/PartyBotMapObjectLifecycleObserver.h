@@ -1,0 +1,7 @@
+#ifndef MANGOS_PARTYBOT_MAP_OBJECT_LIFECYCLE_OBSERVER_H
+#define MANGOS_PARTYBOT_MAP_OBJECT_LIFECYCLE_OBSERVER_H
+
+bool RegisterPartyBotMapObjectLifecycleObserver();
+void UnregisterPartyBotMapObjectLifecycleObserver();
+
+#endif

@@ -1,0 +1,7 @@
+#ifndef MANGOS_PARTYBOT_GROUP_RAID_SPELL_ACTION_OBSERVER_H
+#define MANGOS_PARTYBOT_GROUP_RAID_SPELL_ACTION_OBSERVER_H
+
+bool RegisterPartyBotGroupRaidSpellActionObserver();
+void UnregisterPartyBotGroupRaidSpellActionObserver();
+
+#endif

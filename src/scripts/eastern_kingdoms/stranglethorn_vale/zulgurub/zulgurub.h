@@ -52,6 +52,27 @@ enum
     DATA_THEKAL_NEED_REZ    = 19
 };
 
+// Stable IDs published by the Zul'Gurub encounter-source snapshot. Do not
+// reuse an ID for a different encounter; bump the source schema if semantics,
+// roster membership or the optional Creature-entry mapping changes.
+enum ZGEncounterSourceId
+{
+    ZG_ENCOUNTER_SOURCE_ARLOKK = 1,
+    ZG_ENCOUNTER_SOURCE_JEKLIK = 2,
+    ZG_ENCOUNTER_SOURCE_VENOXIS = 3,
+    ZG_ENCOUNTER_SOURCE_MARLI = 4,
+    ZG_ENCOUNTER_SOURCE_THEKAL = 5,
+    ZG_ENCOUNTER_SOURCE_HAKKAR = 6,
+    ZG_ENCOUNTER_SOURCE_JINDO = 7,
+    ZG_ENCOUNTER_SOURCE_GAHZRANKA = 8
+};
+
+enum ZGEncounterProgressGroupId
+{
+    // Hakkar's Power stack count is driven by these five High Priest states.
+    ZG_ENCOUNTER_PROGRESS_HIGH_PRIESTS = 1
+};
+
 class instance_zulgurub : public ScriptedInstance
 {
     public:
@@ -61,6 +82,9 @@ class instance_zulgurub : public ScriptedInstance
         void Create() override;
 
         bool IsEncounterInProgress() const override;
+        bool HasAuthoritativeEncounterActivity() const override { return true; }
+        bool CopyEncounterSourceSnapshot(
+            InstanceEncounterSourceSnapshot& snapshot) const override;
         void OnCreatureCreate(Creature* pCreature) override;
         void OnCreatureDeath(Creature * pCreature) override;
         void SetData(uint32 uiType, uint32 uiData) override;

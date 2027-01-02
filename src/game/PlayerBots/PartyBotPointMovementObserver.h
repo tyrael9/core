@@ -1,0 +1,7 @@
+#ifndef MANGOS_PARTYBOT_POINT_MOVEMENT_OBSERVER_H
+#define MANGOS_PARTYBOT_POINT_MOVEMENT_OBSERVER_H
+
+bool RegisterPartyBotPointMovementObserver();
+void UnregisterPartyBotPointMovementObserver();
+
+#endif

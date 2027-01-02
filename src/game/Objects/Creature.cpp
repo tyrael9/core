@@ -36,6 +36,8 @@
 #include "Log.h"
 #include "LootMgr.h"
 #include "MapManager.h"
+#include "Map.h"
+#include "Maps/MapRuntimeObserver.h"
 #include "CreatureAI.h"
 #include "CreatureAISelector.h"
 #include "MovementGenerator.h"
@@ -298,8 +300,22 @@ void Creature::AddToWorld()
 
     if (!m_AI)
         AIM_Initialize();
-    if (!bWasInWorld && m_zoneScript)
-        m_zoneScript->OnCreatureCreate(this);
+    if (!bWasInWorld)
+    {
+        Map* const map = GetMap();
+        if (m_zoneScript)
+            m_zoneScript->OnCreatureCreate(this);
+        if (map)
+        {
+            MapObjectLifecycleObservation const observation = {
+                map->GetId(), map->GetInstanceId(),
+                map->GetLifetimeGeneration(),
+                GetObjectGuid().GetRawValue(), GetEntry(),
+                MapRuntimeObjectKind::Creature, true,
+                MapRuntimeObjectRemovalKind::Terminal };
+            NotifyMapObjectLifecycle(observation);
+        }
+    }
 }
 
 void Creature::RemoveFromWorld()
@@ -314,8 +330,21 @@ void Creature::RemoveFromWorld()
         }
         if (AI())
             AI()->OnRemoveFromWorld();
-        if (GetObjectGuid().GetHigh() == HIGHGUID_UNIT)
-            GetMap()->EraseObject<Creature>(GetObjectGuid());
+        Map* const map = GetMap();
+        if (map)
+        {
+            MapObjectLifecycleObservation const observation = {
+                map->GetId(), map->GetInstanceId(),
+                map->GetLifetimeGeneration(),
+                GetObjectGuid().GetRawValue(), GetEntry(),
+                MapRuntimeObjectKind::Creature, false,
+                map->IsGridObjectUnloading()
+                    ? MapRuntimeObjectRemovalKind::GridUnload
+                    : MapRuntimeObjectRemovalKind::Terminal };
+            NotifyMapObjectLifecycle(observation);
+        }
+        if (GetObjectGuid().GetHigh() == HIGHGUID_UNIT && map)
+            map->EraseObject<Creature>(GetObjectGuid());
         if (m_zoneScript)
             m_zoneScript->OnCreatureRemove(this);
     }
@@ -3279,6 +3308,8 @@ void Creature::LockOutSpells(SpellSchoolMask schoolMask, uint32 duration)
 
 void Creature::AddCooldown(SpellEntry const* spellEntry, ItemPrototype const* /*itemProto*/, bool /*permanent*/, uint32 forcedDuration)
 {
+    // Creature::Update prunes cooldowns with the owning Map clock.
+    TimePoint const now = GetCooldownClockTime();
     uint32 recTime;
     if (forcedDuration)
         recTime = forcedDuration;
@@ -3296,7 +3327,7 @@ void Creature::AddCooldown(SpellEntry const* spellEntry, ItemPrototype const* /*
                 modOwner->ApplySpellMod(spellEntry->Id, SPELLMOD_COOLDOWN, categoryRecTime);
         }
 
-        m_cooldownMap.AddCooldown(sWorld.GetCurrentClockTime(), spellEntry, recTime, spellEntry->Category, categoryRecTime);
+        m_cooldownMap.AddCooldown(now, spellEntry, recTime, spellEntry->Category, categoryRecTime);
         if (Player const* player = ::ToPlayer(GetCharmer()))
             player->SendSpellCooldown(spellEntry->Id, Milliseconds(recTime ? recTime : categoryRecTime), GetObjectGuid());
     }

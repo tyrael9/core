@@ -140,7 +140,6 @@ class FollowMovementGenerator : public TargetedMovementGeneratorMedium<T, Follow
         ~FollowMovementGenerator() {}
 
         MovementGeneratorType GetMovementGeneratorType() const { return FOLLOW_MOTION_TYPE; }
-
         bool Update(T &, uint32 const&);
         void Initialize(T &);
         void Finalize(T &);

@@ -799,7 +799,7 @@ uint32 BattleGround::GetBattlemasterEntry() const
 
 void BattleGround::RewardMark(Player* pPlayer, bool winner)
 {
-    if (pPlayer->IsBot())
+    if (!pPlayer->GetSession()->CanReceiveBattlegroundReward(pPlayer->GetGUIDLow()))
         return;
 
     if (winner)

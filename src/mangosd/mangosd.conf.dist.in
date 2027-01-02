@@ -3167,7 +3167,8 @@ AHBot.itemcount = 50
 #        Default: 0
 #
 #    RandomBot.Refresh
-#        How often the the server will check if there are enough bots spawned.
+#        How often the server will check if there are enough bots spawned.
+#        Set to 0 or a negative value to disable periodic random-Bot balancing.
 #        Default: 60000 (1 minute)
 #
 #    PlayerBot.AllowSaving
@@ -3179,6 +3180,34 @@ AHBot.itemcount = 50
 #        Enables additional debugging information about bots that is printed in the console.
 #        Default: 0 - off
 #                 1 - on
+#
+#    PlayerBot.DecisionTrace
+#        Logs bounded PartyBot and PartyBotEngine decision/encounter diagnostics.
+#        Default: 0 - off
+#                 1 - on
+#
+#    PlayerBot.EngineEncounterMaxDetailEvents
+#        Party-wide per-encounter limit for snapshots, target changes and Engine decision details.
+#        Values are clamped to 1..4096; zero/negative values become 1.
+#        Default: 1024
+#
+#    PlayerBot.EngineEncounterMaxImportantEvents
+#        Party-wide per-encounter limit for cast lifecycle, reservation and alive-state events.
+#        Values are clamped to 1..1024; zero/negative values become 1.
+#        Default: 256
+#
+#    PlayerBot.EngineEnabled
+#        Enables PartyBotEngine as the only PartyBot decision path.
+#        There is no Legacy policy fallback; missing Engine behavior is a deliberate no-op.
+#        Development opt-in only: strategy coverage is incomplete.
+#        Default: 0 - off
+#                 1 - on
+#
+#    PlayerBot.OwnerOfflineGraceMs
+#        How long PartyBots stay in their owner's group after an unexpected disconnect.
+#        The bots are removed only if the owner does not return before this timeout.
+#        Set to 0 to disable the reconnect grace period.
+#        Default: 600000 (10 minutes)
 #
 #    PlayerBot.UpdateMs
 #        How often the AI of bots will be updated. A bigger delay will make them less responsive.
@@ -3229,6 +3258,11 @@ RandomBot.Refresh = 60000
 
 PlayerBot.AllowSaving = 0
 PlayerBot.Debug = 0
+PlayerBot.DecisionTrace = 0
+PlayerBot.EngineEnabled = 0
+PlayerBot.EngineEncounterMaxDetailEvents = 1024
+PlayerBot.EngineEncounterMaxImportantEvents = 256
+PlayerBot.OwnerOfflineGraceMs = 600000
 PlayerBot.UpdateMs = 1000
 PlayerBot.ShowInWhoList = 0
 
@@ -3335,3 +3369,23 @@ DynamicRespawn.AffectLevelBelow = 0
 DynamicRespawn.PlayersThreshold = 0
 DynamicRespawn.PlayersMaxLevelDiff = 0
 
+
+
+###################################################################################################################
+# PARTYBOT CORE-BACKED SIMULATOR (TEST ONLY)
+#
+# WARNING: This performs normal mangosd startup, including database writes and
+# background worker initialization. Use disposable copies of all four databases.
+# Simulator mode refuses to start unless every DB schema name begins with the
+# configured prefix. It does not open world/RA/SOAP listeners.
+###################################################################################################################
+
+# Run the one-shot Core test-map create/delete smoke test, then shut down.
+PartyBot.Simulator.Enable = 0
+
+# Required prefix for all four DB schema names in simulator mode.
+PartyBot.Simulator.DatabaseNamePrefix = partybot_sim_
+
+# Existing dungeon/raid MapEntry used for the isolated test map.
+# Default: 33 (Shadowfang Keep).
+PartyBot.Simulator.MapId = 33

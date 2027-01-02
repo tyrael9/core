@@ -16,6 +16,8 @@
 
 #include "ObjectMgr.h"
 #include "SpellCaster.h"
+
+#include <algorithm>
 #include "DynamicObject.h"
 #include "GameObject.h"
 #include "Totem.h"
@@ -24,6 +26,7 @@
 #include "Spell.h"
 #include "SpellAuras.h"
 #include "World.h"
+#include "Map.h"
 #include "WorldPacket.h"
 #include "Opcodes.h"
 #include "Utilities/Random.h"
@@ -1144,6 +1147,84 @@ float SpellCaster::CalcArmorReducedDamage(Unit const* pVictim, uint32 const dama
     return (newdamage > 1) ? newdamage : 1;
 }
 
+float SpellCaster::CalculateSpellEffectValueUpperBound(
+    Unit const* target, SpellEntry const* spellProto,
+    SpellEffectIndex effect_index, int32 const* effBasePoints,
+    Spell* spell) const
+{
+    if (!spellProto || effect_index >= MAX_EFFECT_INDEX)
+        return 0.0f;
+
+    Unit const* pUnit = ToUnit();
+    Player const* pPlayer = ToPlayer();
+    uint8 const comboPoints = pPlayer ? pPlayer->GetComboPoints() : 0;
+
+    int32 level = GetLevel();
+    if (level > static_cast<int32>(spellProto->maxLevel) && spellProto->maxLevel > 0)
+        level = static_cast<int32>(spellProto->maxLevel);
+    else if (level < static_cast<int32>(spellProto->baseLevel))
+        level = static_cast<int32>(spellProto->baseLevel);
+    level -= static_cast<int32>(spellProto->spellLevel);
+
+    int32 const baseDice = static_cast<int32>(spellProto->EffectBaseDice[effect_index]);
+    float const basePointsPerLevel = spellProto->EffectRealPointsPerLevel[effect_index];
+    float const randomPointsPerLevel = spellProto->EffectDicePerLevel[effect_index];
+    float value = effBasePoints
+        ? *effBasePoints - baseDice
+        : spellProto->EffectBasePoints[effect_index];
+
+    value += level * basePointsPerLevel;
+    int32 const randomPoints = static_cast<int32>(
+        spellProto->EffectDieSides[effect_index] + level * randomPointsPerLevel);
+    float const comboDamage = spellProto->EffectPointsPerComboPoint[effect_index];
+
+    // CalculateSpellEffectValue() rolls inclusively between baseDice and
+    // randomPoints. Use the larger endpoint instead of consuming RNG.
+    value += (randomPoints == 0 || randomPoints == 1)
+        ? baseDice : std::max(baseDice, randomPoints);
+
+    if (comboDamage != 0.0f && pPlayer && target &&
+        target->GetObjectGuid() == pPlayer->GetComboTargetGuid())
+        value += comboDamage * comboPoints;
+
+    if (pUnit)
+    {
+        if (Player* modOwner = pUnit->GetSpellModOwner())
+        {
+            modOwner->ApplySpellMod(spellProto->Id, SPELLMOD_ALL_EFFECTS, value, spell);
+            switch (spellProto->EffectApplyAuraName[effect_index])
+            {
+                case SPELL_AURA_MOD_INCREASE_SPEED:
+                case SPELL_AURA_MOD_SPEED_ALWAYS:
+                case SPELL_AURA_MOD_SPEED_NOT_STACK:
+                case SPELL_AURA_MOD_DECREASE_SPEED:
+                    modOwner->ApplySpellMod(spellProto->Id, SPELLMOD_SPEED, value, spell);
+                    break;
+                default:
+                    break;
+            }
+        }
+    }
+
+    if (spellProto->HasAttribute(SPELL_ATTR_SCALES_WITH_CREATURE_LEVEL) &&
+        spellProto->spellLevel &&
+        spellProto->Effect[effect_index] != SPELL_EFFECT_WEAPON_PERCENT_DAMAGE &&
+        spellProto->Effect[effect_index] != SPELL_EFFECT_KNOCK_BACK &&
+        (spellProto->Effect[effect_index] != SPELL_EFFECT_APPLY_AURA ||
+         spellProto->EffectApplyAuraName[effect_index] != SPELL_AURA_MOD_DECREASE_SPEED))
+    {
+        CreatureClassLevelStats const* pCLS =
+            sObjectMgr.GetCreatureClassLevelStats(1, GetLevel());
+        CreatureClassLevelStats const* spellCLS =
+            sObjectMgr.GetCreatureClassLevelStats(1, spellProto->spellLevel);
+        if (!pCLS || !spellCLS || spellCLS->melee_damage == 0.0f)
+            return 0.0f;
+        value *= pCLS->melee_damage / spellCLS->melee_damage;
+    }
+
+    return value;
+}
+
 float SpellCaster::CalculateSpellEffectValue(Unit const* target, SpellEntry const* spellProto, SpellEffectIndex effect_index, int32 const* effBasePoints, Spell* spell) const
 {
     Unit const* pUnit = ToUnit();
@@ -2086,6 +2167,8 @@ void SpellCaster::InterruptSpell(CurrentSpellTypes spellType, bool withDelayed)
 
     if (m_currentSpells[spellType] && (withDelayed || m_currentSpells[spellType]->getState() != SPELL_STATE_DELAYED))
     {
+        Spell* const interruptedSpell = m_currentSpells[spellType];
+
         // send autorepeat cancel message for autorepeat spells
         if (spellType == CURRENT_AUTOREPEAT_SPELL)
         {
@@ -2393,13 +2476,35 @@ SpellCastResult SpellCaster::CastSpell(float x, float y, float z, SpellEntry con
     return spell->prepare(std::move(targets), triggeredByAura);
 }
 
+TimePoint SpellCaster::GetCooldownClockTime() const
+{
+    Map const* const map = GetMap();
+    if (map)
+    {
+        TimePoint const mapNow = map->GetCurrentClockTime();
+        if (mapNow != TimePoint())
+            return mapNow;
+    }
+
+    TimePoint const worldNow = sWorld.GetCurrentClockTime();
+    if (worldNow != TimePoint())
+        return worldNow;
+
+    return std::chrono::time_point_cast<std::chrono::milliseconds>(Clock::now());
+}
+
 void SpellCaster::AddGCD(SpellEntry const* spellEntry, uint32 forcedDuration /*= 0*/, bool /*updateClient = false*/)
 {
     uint32 gcdRecTime = forcedDuration ? forcedDuration : spellEntry->StartRecoveryTime;
     if (!gcdRecTime)
         return;
 
-    m_GCDCatMap.emplace(spellEntry->StartRecoveryCategory, std::chrono::milliseconds(gcdRecTime) + sWorld.GetCurrentClockTime());
+    // Unit::Update prunes GCD entries with the owning Map clock. Anchor the
+    // deadline to that same clock when available; isolated Map updates (and
+    // early object updates) need not advance the enclosing World tick.
+    TimePoint const now = GetCooldownClockTime();
+    m_GCDCatMap.emplace(spellEntry->StartRecoveryCategory,
+        std::chrono::milliseconds(gcdRecTime) + now);
 }
 
 bool SpellCaster::HasGCD(SpellEntry const* spellEntry) const
@@ -2417,7 +2522,13 @@ void SpellCaster::AddCooldown(SpellEntry const* spellEntry, ItemPrototype const*
 {
     uint32 recTimeDuration = forcedDuration ? forcedDuration : spellEntry->RecoveryTime;
     if (recTimeDuration || spellEntry->CategoryRecoveryTime)
-        m_cooldownMap.AddCooldown(sWorld.GetCurrentClockTime(), spellEntry, recTimeDuration, spellEntry->Category, spellEntry->CategoryRecoveryTime);
+    {
+        // Unit::Update prunes spell/category cooldowns with the owning Map clock.
+        // Match AddGCD so a Map-local update cannot compare against a stale World tick.
+        TimePoint const now = GetCooldownClockTime();
+        m_cooldownMap.AddCooldown(now, spellEntry, recTimeDuration,
+            spellEntry->Category, spellEntry->CategoryRecoveryTime);
+    }
 }
 
 void SpellCaster::UpdateCooldowns(TimePoint const& now)
@@ -2474,7 +2585,7 @@ bool SpellCaster::GetExpireTime(SpellEntry const* spellEntry, TimePoint& expireT
         TimePoint spellExpireTime = TimePoint();
         TimePoint catExpireTime = TimePoint();
         bool foundSpellCD = cdData->GetSpellCDExpireTime(spellExpireTime);
-        bool foundCatCD = cdData->GetSpellCDExpireTime(catExpireTime);
+        bool foundCatCD = cdData->GetCatCDExpireTime(catExpireTime);
         if (foundCatCD || foundSpellCD)
         {
             expireTime = spellExpireTime > catExpireTime ? spellExpireTime : catExpireTime;
@@ -2515,7 +2626,7 @@ bool SpellCaster::IsSpellReady(SpellEntry const* spellEntry, ItemPrototype const
 
 bool SpellCaster::IsSpellOnPermanentCooldown(SpellEntry const* spellEntry) const
 {
-    TimePoint now = World::GetCurrentClockTime();
+    TimePoint const now = GetCooldownClockTime();
 
     auto itr = m_cooldownMap.FindBySpellId(spellEntry->Id);
     if (itr != m_cooldownMap.end() && !(*itr).second->IsSpellCDExpired(now))
@@ -2526,10 +2637,11 @@ bool SpellCaster::IsSpellOnPermanentCooldown(SpellEntry const* spellEntry) const
 
 void SpellCaster::LockOutSpells(SpellSchoolMask schoolMask, uint32 duration)
 {
+    TimePoint const now = GetCooldownClockTime();
     for (uint32 i = 0; i < MAX_SPELL_SCHOOL; ++i)
     {
         if (schoolMask & (1 << i))
-            m_lockoutMap.emplace(SpellSchools(i), std::chrono::milliseconds(duration) + sWorld.GetCurrentClockTime());
+            m_lockoutMap.emplace(SpellSchools(i), std::chrono::milliseconds(duration) + now);
     }
 }
 

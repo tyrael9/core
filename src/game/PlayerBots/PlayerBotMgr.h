@@ -3,13 +3,14 @@
 
 #include "Common.h"
 #include "Policies/Singleton.h"
-#include "Database/DatabaseEnv.h"
-#include "PlayerBotAI.h"
+#include "SessionOwnedAIContext.h"
+#include "WorldSessionPolicy.h"
+#include "Server/WorldLifecycleService.h"
 #include "BattleGroundDefines.h"
 
-#include <vector>
 #include <memory>
 
+class PlayerAI;
 class PlayerBotAI;
 class WorldSession;
 class Player;
@@ -28,7 +29,7 @@ enum PlayerBotState
     PB_STATE_ONLINE
 };
 
-struct PlayerBotEntry
+struct PlayerBotEntry : public SessionOwnedAIContext
 {
     uint64 playerGUID;
     std::string name;
@@ -41,10 +42,13 @@ struct PlayerBotEntry
     bool requestRemoval;
     std::unique_ptr<PlayerBotAI> ai;
 
-    PlayerBotEntry(uint64 guid, uint32 account, uint32 chance_): playerGUID(guid), accountId(account), chance(chance_), state(PB_STATE_OFFLINE), isChatBot(false), customBot(false), requestRemoval(false), ai(nullptr)
-    {}
-    PlayerBotEntry(): playerGUID(0), accountId(0), chance(100.0f), state(PB_STATE_OFFLINE), isChatBot(false), customBot(false), requestRemoval(false), ai(nullptr)
-    {}
+    PlayerBotEntry(uint64 guid, uint32 account, uint32 chance_);
+    PlayerBotEntry();
+    ~PlayerBotEntry() override;
+
+    PlayerAI* GetPlayerAI() const override;
+    bool IsOffline() const override { return state == PB_STATE_OFFLINE; }
+    void RequestRemoval() override { requestRemoval = true; }
 };
 
 struct PlayerBotStats
@@ -67,17 +71,21 @@ struct PlayerBotStats
 };
 
 
-class PlayerBotMgr
+class PlayerBotMgr : public WorldSessionPolicy, public WorldLifecycleService
 {
     public:
         PlayerBotMgr();
         ~PlayerBotMgr();
 
-        void LoadConfig();
         void Load();
 
-        void Update(uint32 diff);
-        bool AddOrRemoveBot();
+        void OnWorldConfigLoaded() override;
+        void OnWorldDataLoaded() override;
+        void OnWorldUpdate(uint32 diff) override;
+        void OnWorldMapUpdateStarting() override;
+        void OnWorldMapUpdateFinished() override;
+        void OnWorldShutdown() override;
+
 
         bool AddBot(PlayerBotAI* ai);
         bool AddBot(uint32 playerGuid, bool chatBot = false, PlayerBotAI* pAI = nullptr);
@@ -85,7 +93,6 @@ class PlayerBotMgr
         bool DeleteBot(uint32 playerGuid);
 
         bool AddRandomBot();
-        bool DeleteRandomBot();
 
         void AddBattleBot(BattleGroundQueueTypeId queueType, Team botTeam, uint32 botLevel, bool temporary);
         void DeleteBattleBots();
@@ -93,21 +100,50 @@ class PlayerBotMgr
         void DeleteAll();
         void AddAllBots();
 
-        void OnBotLogout(PlayerBotEntry *e);
-        void OnBotLogin(PlayerBotEntry *e);
-        void OnPlayerInWorld(Player* pPlayer);
-        void AddTempBot(uint32 account, uint32 time);
-        void RefreshTempBot(uint32 account);
 
-        bool ForceAccountConnection(WorldSession* sess);
+        bool CanSavePlayerData(bool hasSessionOwnedContext) const override;
+        bool CanLoadCharacterForSession(uint32 playerGuid, uint32 databaseAccountId,
+                                        uint32 sessionAccountId,
+                                        bool hasSessionOwnedContext) const override;
+        bool CanReceiveBattlegroundReward(uint32 playerGuid,
+                                          bool hasSessionOwnedContext) const override;
+        bool ShouldKeepSessionAlive(uint32 accountId, bool hasSessionOwnedContext,
+                                    bool sessionOwnedContextOffline) const override;
+        bool CanProcessPacketsWithoutSocket(uint32 playerGuid) const override;
+        bool ShouldIncludeSessionOwnedPlayersInWhoList() const override { return m_confShowInWhoList; }
         bool IsPermanentBot(uint32 playerGuid);
-        bool IsChatBot(uint32 playerGuid);
-        bool IsSavingAllowed() { return m_confAllowSaving; }
+        bool IsSavingAllowed() const { return m_confAllowSaving; }
+        uint32 GetMaxPartyBots() const { return m_confMaxPartyBots; }
+        bool SkipPartyBotChecks() const { return m_confSkipPartyBotChecks; }
+        uint32 GetPartyBotAutoEquipMode() const { return m_confPartyBotAutoEquip; }
+        uint32 GetBattleBotAutoEquipMode() const { return m_confBattleBotAutoEquip; }
+        uint32 GetRandomGearLevelDifference() const { return m_confRandomGearLevelDifference; }
 
-        uint32 GenBotAccountId() { return ++m_maxAccountId; }
         PlayerBotStats& GetStats(){ return m_stats; }
         void Start() { m_confEnableRandomBots = true; }
+    private:
+        bool ForceAccountConnection(uint32 accountId, bool hasSessionOwnedContext,
+                                    bool sessionOwnedContextOffline) const;
+        bool IsChatBot(uint32 playerGuid) const;
+        uint32 GenBotAccountId() { return ++m_maxAccountId; }
+        void LoadConfig();
+        bool AddOrRemoveBot();
+        bool DeleteRandomBot();
+        // Retire PartyBot-owned observers and actors after world updates stop.
+        // World calls this once before kicking ordinary Player sessions.
+        void Shutdown();
+        // Flush map-owned PartyBot encounter boundaries after world updates stop.
+        void FlushEncounterTracesForShutdown();
     protected:
+        // Testable Host lifecycle hooks stay subclass-only, not public API.
+        void Update(uint32 diff);
+        void OnBotLogout(PlayerBotEntry *e);
+        void OnBotLogin(PlayerBotEntry *e);
+        void AddTempBot(uint32 account, uint32 time);
+        void RefreshTempBot(uint32 account);
+        bool LoadBotRosterFromDatabase();
+        void LoadHostConfig();
+
         // How long since last update?
         uint32 m_elapsedTime;
         uint32 m_lastBotsRefresh;
@@ -128,6 +164,12 @@ class PlayerBotMgr
         bool m_confDebug;
         bool m_confEnableRandomBots;
         bool m_confBattleBotAutoJoin;
+        bool m_confShowInWhoList;
+        uint32 m_confMaxPartyBots;
+        bool m_confSkipPartyBotChecks;
+        uint32 m_confPartyBotAutoEquip;
+        uint32 m_confBattleBotAutoEquip;
+        uint32 m_confRandomGearLevelDifference;
 };
 
 #define sPlayerBotMgr MaNGOS::Singleton<PlayerBotMgr>::Instance()

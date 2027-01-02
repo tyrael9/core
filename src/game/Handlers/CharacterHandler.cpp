@@ -40,7 +40,6 @@
 #include "Anticheat.h"
 #include "MasterPlayer.h"
 #include "PlayerBroadcaster.h"
-#include "PlayerBotMgr.h"
 #include "MapManager.h"
 #include "AccountMgr.h"
 
@@ -385,20 +384,30 @@ void WorldSession::HandlePlayerLoginOpcode(WorldPackets::Character::PlayerLogin 
         return;
     }
     m_playerLoading = true;
-    CharacterDatabase.DelayQueryHolderUnsafe(&chrHandler, &CharacterHandler::HandlePlayerLoginCallback, holder);
+    if (!CharacterDatabase.DelayQueryHolderUnsafe(&chrHandler, &CharacterHandler::HandlePlayerLoginCallback, holder))
+    {
+        m_playerLoading = false;
+        delete holder;
+    }
 }
 
-void WorldSession::LoginPlayer(ObjectGuid loginPlayerGuid)
+bool WorldSession::LoginPlayer(ObjectGuid loginPlayerGuid)
 {
     ASSERT(loginPlayerGuid.IsPlayer());
     LoginQueryHolder* holder = new LoginQueryHolder(GetAccountId(), loginPlayerGuid);
     if (!holder->Initialize())
     {
         delete holder;                                      // delete all unprocessed queries
-        return;
+        return false;
     }
     m_playerLoading = true;
-    CharacterDatabase.DelayQueryHolderUnsafe(&chrHandler, &CharacterHandler::HandlePlayerLoginCallback, holder);
+    if (!CharacterDatabase.DelayQueryHolderUnsafe(&chrHandler, &CharacterHandler::HandlePlayerLoginCallback, holder))
+    {
+        m_playerLoading = false;
+        delete holder;
+        return false;
+    }
+    return true;
 }
 
 void WorldSession::HandlePlayerLogin(LoginQueryHolder *holder)
@@ -444,7 +453,18 @@ void WorldSession::HandlePlayerLogin(LoginQueryHolder *holder)
         }
 
         alreadyOnline = true;
-        pCurrChar->GetSession()->SetPlayer(nullptr);
+        WorldSession* oldSession = pCurrChar->GetSession();
+        if (!oldSession->TransferSessionOwnedContextTo(this))
+        {
+            sLog.Out(LOG_BASIC, LOG_LVL_MINIMAL,
+                     "[CRASH] Unable to transfer Session-owned context during replacement login for character guid %u",
+                     playerGuid.GetCounter());
+            KickPlayer();
+            delete holder;
+            m_playerLoading = false;
+            return;
+        }
+        oldSession->SetPlayer(nullptr);
         pCurrChar->SetSession(this);
 
         // Need to attach packet bcaster to the new socket
@@ -475,7 +495,7 @@ void WorldSession::HandlePlayerLogin(LoginQueryHolder *holder)
         pCurrChar = new Player(this);
         pCurrChar->GetMotionMaster()->Initialize();
 
-        if (GetBot() && !sPlayerBotMgr.IsSavingAllowed())
+        if (!CanSavePlayerData())
             pCurrChar->m_saveDisabled = true;
     }
 

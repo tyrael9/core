@@ -42,6 +42,7 @@
 #include "GameObjectAI.h"
 #include "ScriptMgr.h"
 #include "ZoneScript.h"
+#include "Maps/MapRuntimeObserver.h"
 #include "DynamicTree.h"
 #include "vmap/GameObjectModel.h"
 #include <G3D/Box.h>
@@ -122,9 +123,16 @@ void GameObject::AddToWorld()
     // Register the gameobject for guid lookup
     if (!IsInWorld())
     {
-        GetMap()->InsertObject<GameObject>(GetObjectGuid(), this);
+        Map* const map = GetMap();
+        map->InsertObject<GameObject>(GetObjectGuid(), this);
         if (m_zoneScript)
             m_zoneScript->OnGameObjectCreate(this);
+        MapObjectLifecycleObservation const observation = {
+            map->GetId(), map->GetInstanceId(), map->GetLifetimeGeneration(),
+            GetObjectGuid().GetRawValue(), GetEntry(),
+            MapRuntimeObjectKind::GameObject, true,
+            MapRuntimeObjectRemovalKind::Terminal };
+        NotifyMapObjectLifecycle(observation);
 
         if (m_model)
             GetMap()->InsertGameObjectModel(*m_model);
@@ -172,10 +180,25 @@ void GameObject::RemoveFromWorld()
             }
         }
 
-        if (m_model && GetMap()->ContainsGameObjectModel(*m_model))
-            GetMap()->RemoveGameObjectModel(*m_model);
+        Map* const map = GetMap();
+        if (map)
+        {
+            MapObjectLifecycleObservation const observation = {
+                map->GetId(), map->GetInstanceId(),
+                map->GetLifetimeGeneration(),
+                GetObjectGuid().GetRawValue(), GetEntry(),
+                MapRuntimeObjectKind::GameObject, false,
+                map->IsGridObjectUnloading()
+                    ? MapRuntimeObjectRemovalKind::GridUnload
+                    : MapRuntimeObjectRemovalKind::Terminal };
+            NotifyMapObjectLifecycle(observation);
+        }
 
-        GetMap()->EraseObject<GameObject>(GetObjectGuid());
+        if (m_model && map && map->ContainsGameObjectModel(*m_model))
+            map->RemoveGameObjectModel(*m_model);
+
+        if (map)
+            map->EraseObject<GameObject>(GetObjectGuid());
     }
 
     Object::RemoveFromWorld();

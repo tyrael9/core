@@ -91,6 +91,63 @@ bool instance_zulgurub::IsEncounterInProgress() const
     return false;
 }
 
+static InstanceEncounterSourceState ToEncounterSourceState(uint32 state)
+{
+    switch (state)
+    {
+        case NOT_STARTED:
+            return InstanceEncounterSourceState::NotStarted;
+        case IN_PROGRESS:
+            return InstanceEncounterSourceState::InProgress;
+        case FAIL:
+            return InstanceEncounterSourceState::Failed;
+        case DONE:
+            return InstanceEncounterSourceState::Completed;
+        case SPECIAL:
+            return InstanceEncounterSourceState::Special;
+        default:
+            return InstanceEncounterSourceState::Unknown;
+    }
+}
+
+bool instance_zulgurub::CopyEncounterSourceSnapshot(
+    InstanceEncounterSourceSnapshot& snapshot) const
+{
+    snapshot = InstanceEncounterSourceSnapshot();
+    snapshot.sourceSetId = MAP_ZUL_GURUB;
+    snapshot.schemaVersion = 6;
+    snapshot.completeness = InstanceEncounterSourceCompleteness::Complete;
+    snapshot.sources.push_back({ZG_ENCOUNTER_SOURCE_ARLOKK,
+        ToEncounterSourceState(m_auiEncounter[0]), NPC_ARLOKK, 24190, 2,
+        ZG_ENCOUNTER_PROGRESS_HIGH_PRIESTS});
+    snapshot.sources.push_back({ZG_ENCOUNTER_SOURCE_JEKLIK,
+        ToEncounterSourceState(m_auiEncounter[1]), NPC_JEKLIK, 23966, 1,
+        ZG_ENCOUNTER_PROGRESS_HIGH_PRIESTS});
+    snapshot.sources.push_back({ZG_ENCOUNTER_SOURCE_VENOXIS,
+        ToEncounterSourceState(m_auiEncounter[2]), NPC_VENOXIS, 23849, 2,
+        ZG_ENCOUNTER_PROGRESS_HIGH_PRIESTS});
+    snapshot.sources.push_back({ZG_ENCOUNTER_SOURCE_MARLI,
+        ToEncounterSourceState(m_auiEncounter[3]), NPC_MARLI, 24084, 2,
+        ZG_ENCOUNTER_PROGRESS_HIGH_PRIESTS});
+    snapshot.sources.push_back({ZG_ENCOUNTER_SOURCE_THEKAL,
+        ToEncounterSourceState(m_auiEncounter[4]), NPC_THEKAL, 0, 0,
+        ZG_ENCOUNTER_PROGRESS_HIGH_PRIESTS});
+    snapshot.sources.push_back({ZG_ENCOUNTER_SOURCE_HAKKAR,
+        ToEncounterSourceState(m_auiEncounter[8]), NPC_HAKKAR, 0, 0, 0,
+        ZG_ENCOUNTER_PROGRESS_HIGH_PRIESTS, SPELL_HAKKAR_POWER});
+    snapshot.sources.push_back({ZG_ENCOUNTER_SOURCE_JINDO,
+        ToEncounterSourceState(m_auiEncounter[10]), NPC_JINDO});
+    snapshot.sources.push_back({ZG_ENCOUNTER_SOURCE_GAHZRANKA,
+        ToEncounterSourceState(m_auiEncounter[11]), NPC_GAHZRANKA});
+
+    if (!snapshot.IsValid())
+    {
+        snapshot = InstanceEncounterSourceSnapshot();
+        return false;
+    }
+    return true;
+}
+
 void instance_zulgurub::OnCreatureCreate(Creature* pCreature)
 {
     uint64 nullGuid = 0;

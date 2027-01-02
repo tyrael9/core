@@ -25,7 +25,9 @@ OUT_COMMAND_RUNTIME_HEADER="$(mktemp /tmp/partybot-command-runtime-header-tests.
 OUT_TRIGGER_MULTIPLIER_HEADER="$(mktemp /tmp/partybot-trigger-multiplier-header-tests.XXXXXX)"
 OUT_VALUE_HEADER="$(mktemp /tmp/partybot-value-header-tests.XXXXXX)"
 OUT_DECISION_TRACE_HEADER="$(mktemp /tmp/partybot-decision-trace-header-tests.XXXXXX)"
-trap 'rm -f "$OUT" "$OUT_SOURCE_SET" "$OUT_SPELL_RATE" "$OUT_RAID_REDUCER" "$OUT_RAID_AUTHORITY" "$OUT_ENCOUNTER_OBJECTIVES" "$OUT_ENCOUNTER_OBJECTIVE_PROVIDERS" "$OUT_ENCOUNTER_OBJECTIVE_HEADER" "$OUT_ENCOUNTER_OBJECTIVE_PROVIDER_HEADER" "${OUT_RAID_CANDIDATES}" "$OUT_ENCOUNTER_OBSERVATION" "$OUT_ENCOUNTER_PIPELINE" "$OUT_INSTANCE_ENCOUNTER" "$OUT_DAMAGE_OBSERVER" "$OUT_DAMAGE_ADAPTER" "$OUT_GROUP_LIFETIME" "$OUT_RANDOM_REFRESH" "$OUT_SPELL_CORRELATION" "$OUT_ITEM_USE_CORRELATION" "$OUT_ACTION_HEADER" "$OUT_COMMAND_RUNTIME_HEADER" "$OUT_TRIGGER_MULTIPLIER_HEADER" "$OUT_VALUE_HEADER" "$OUT_DECISION_TRACE_HEADER"' EXIT
+OUT_GROUP_RAID_SPELL_ACTION="$(mktemp /tmp/group-raid-spell-action-tests.XXXXXX)"
+OUT_GROUP_RAID_SPELL_ACTION_HEADER="$(mktemp /tmp/group-raid-spell-action-header-tests.XXXXXX)"
+trap 'rm -f "$OUT" "$OUT_SOURCE_SET" "$OUT_SPELL_RATE" "$OUT_RAID_REDUCER" "$OUT_RAID_AUTHORITY" "$OUT_ENCOUNTER_OBJECTIVES" "$OUT_ENCOUNTER_OBJECTIVE_PROVIDERS" "$OUT_ENCOUNTER_OBJECTIVE_HEADER" "$OUT_ENCOUNTER_OBJECTIVE_PROVIDER_HEADER" "${OUT_RAID_CANDIDATES}" "$OUT_ENCOUNTER_OBSERVATION" "$OUT_ENCOUNTER_PIPELINE" "$OUT_INSTANCE_ENCOUNTER" "$OUT_DAMAGE_OBSERVER" "$OUT_DAMAGE_ADAPTER" "$OUT_GROUP_LIFETIME" "$OUT_RANDOM_REFRESH" "$OUT_SPELL_CORRELATION" "$OUT_ITEM_USE_CORRELATION" "$OUT_ACTION_HEADER" "$OUT_COMMAND_RUNTIME_HEADER" "$OUT_TRIGGER_MULTIPLIER_HEADER" "$OUT_VALUE_HEADER" "$OUT_DECISION_TRACE_HEADER" "$OUT_GROUP_RAID_SPELL_ACTION" "$OUT_GROUP_RAID_SPELL_ACTION_HEADER"' EXIT
 c++ -std=c++14 -Wall -Wextra -pedantic -pthread \
     -I "$ROOT/src/game" \
     -I "$ROOT/src/game/PlayerBots/Engine" \
@@ -85,6 +87,11 @@ c++ -std=c++14 -Wall -Wextra -pedantic -pthread -I "$ROOT/src/game/PlayerBots/En
 
 c++ -std=c++14 -Wall -Wextra -pedantic -I "$ROOT/src/game/PlayerBots/Engine" "$ROOT/src/game/PlayerBots/Engine/tests/GroupRaidEncounterObjectiveContractTests.cpp" -o "$OUT_ENCOUNTER_OBJECTIVES"
 "$OUT_ENCOUNTER_OBJECTIVES"
+
+c++ -std=c++14 -Wall -Wextra -pedantic -I "$ROOT/src/game/PlayerBots/Engine" \
+    "$ROOT/src/game/PlayerBots/Engine/tests/GroupRaidObservedSpellActionTests.cpp" \
+    -o "$OUT_GROUP_RAID_SPELL_ACTION"
+"$OUT_GROUP_RAID_SPELL_ACTION"
 
 c++ -std=c++14 -Wall -Wextra -pedantic -pthread -I "$ROOT/src/game/PlayerBots/Engine" \
     "$ROOT/src/game/PlayerBots/Engine/tests/GroupRaidEncounterObjectiveProviderCatalogTests.cpp" \
@@ -255,6 +262,11 @@ c++ -std=c++14 -Wall -Wextra -pedantic -fsyntax-only \
 c++ -std=c++14 -Wall -Wextra -pedantic -fsyntax-only \
     -I "$ROOT/src/game/PlayerBots/Engine" \
     "$ROOT/src/game/PlayerBots/Engine/tests/GroupRaidEncounterObjectiveContractHeaderBoundaryTests.cpp"
+
+# Positive spell contribution evidence is a detached shared Group/Map value contract.
+c++ -std=c++14 -Wall -Wextra -pedantic -fsyntax-only \
+    -I "$ROOT/src/game/PlayerBots/Engine" \
+    "$ROOT/src/game/PlayerBots/Engine/tests/GroupRaidObservedSpellActionHeaderBoundaryTests.cpp"
 
 # Assignment lifecycle rows/events and transition policy do not require the
 # complete roster/map GroupRaid contract.

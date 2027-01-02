@@ -29,6 +29,7 @@
 #include "Engine/EncounterSpatialIntentFrameStore.h"
 #include "Engine/EncounterSpatialIntentConstraintCompiler.h"
 #include "Engine/HardActionConstraintSetMerge.h"
+#include "Engine/MapLocalSpatialIntentConstraintConsumer.h"
 #include "Engine/PartyCoordinatorEncounterEvents.h"
 #include "Engine/PartyCoordinatorLease.h"
 #include "Engine/PartyCoordinatorTraceLimits.h"
@@ -106,9 +107,6 @@ namespace
             sLog.Out(LOG_BASIC, LOG_LVL_MINIMAL, "%s", line);
     }
 
-    // Resolve spatial constraints only on the owning Map. Group-wide frames
-    // are shared, but the local Map lifetime and this Bot's partition binding
-    // must still match the exact live Core Map object.
     bool BuildMapLocalSpatialConstraintSet(
         PartyBotEngine::PartySnapshot const& snapshot,
         Map const* map,
@@ -117,99 +115,17 @@ namespace
         std::uint32_t nowMs,
         PartyBotEngine::HardActionConstraintSet& output)
     {
-        using namespace PartyBotEngine;
         using namespace PartyBotEngine::GroupRaid;
-
-        output = HardActionConstraintSet();
-        if (!expectedEncounter.active && !expectedEncounter.encounterId)
-            return true;
-
-        auto failClosed = [&snapshot, &output]() -> bool
+        if (!map)
         {
-            // Missing/stale geometry or intent evidence is incomplete only
-            // for spatial movement, not unrelated action channels.
-            SetMovementScopedPartialHardActionConstraintSet(
+            PartyBotEngine::SetMovementScopedPartialHardActionConstraintSet(
                 snapshot.epoch, output);
             return false;
-        };
-
-        if (!snapshot.epoch || !map || !actorGuid ||
-            !snapshot.hasGroupRaidObservation ||
-            !snapshot.groupIdentity.IsValid() ||
-            snapshot.groupId != snapshot.groupIdentity.coreGroupId ||
-            snapshot.mapId != map->GetId() ||
-            snapshot.instanceId != map->GetInstanceId() ||
-            !expectedEncounter.active || !expectedEncounter.encounterId ||
-            expectedEncounter.groupId != snapshot.groupId ||
-            expectedEncounter.mapId != map->GetId() ||
-            expectedEncounter.instanceId != map->GetInstanceId())
-            return failClosed();
-
-        GroupRaidObservation const& group = snapshot.groupRaidObservation;
-        if (group.group != snapshot.groupIdentity ||
-            !group.membership.IsValid() || !group.epoch.IsValid())
-            return failClosed();
-
+        }
         MapPartitionIdentity const localPartition = {
             map->GetId(), map->GetInstanceId(), map->GetLifetimeGeneration() };
-        GroupRaidObservationPartition const* partition =
-            FindSpatialGroupPartition(group, localPartition);
-        GroupRaidObservationMember const* actor =
-            FindSpatialRosterMember(group, actorGuid);
-        if (!partition || !actor || actor->partition != localPartition)
-            return failClosed();
-
-        EncounterObservationFrame encounter;
-        if (!CopyCurrentEncounterObservation(
-                snapshot.groupIdentity, group.membership, nowMs,
-                MaxEncounterSpatialFrameAgeMs, encounter))
-            return failClosed();
-
-        // An exact current Inactive/Ended Group-wide observation is positive
-        // evidence that there is no active spatial Encounter. Do not confuse
-        // it with Unknown/missing evidence, and do not turn it into Movement
-        // Partial merely because this local PartyCoordinator has a combat ID.
-        if (IsAuthoritativelyInactiveSpatialEncounter(encounter.lifecycle))
-            return true;
-
-        if (encounter.lifecycle != EncounterLifecycleState::Active ||
-            encounter.encounter.group != snapshot.groupIdentity ||
-            encounter.membership != group.membership ||
-            !encounter.epoch.IsValid())
-            return failClosed();
-
-        EncounterSpatialGeometryFrame geometry;
-        if (!EncounterSpatialGeometryFrameStore::Instance().CopyCurrent(
-                snapshot.groupIdentity, group.membership, encounter.encounter,
-                group.epoch, encounter.epoch, nowMs,
-                MaxEncounterSpatialFrameAgeMs, geometry))
-            return failClosed();
-
-        EncounterSpatialPositionRelationFrame relations;
-        if (!EncounterSpatialPositionRelationFrameStore::Instance().CopyCurrent(
-                snapshot.groupIdentity, group.membership, encounter.encounter,
-                group.epoch, encounter.epoch, geometry.sampledAtMs, nowMs,
-                MaxEncounterSpatialFrameAgeMs, relations))
-            return failClosed();
-
-        EncounterSpatialIntentFrame intents;
-        if (!EncounterSpatialIntentFrameStore::Instance().CopyCurrent(
-                snapshot.groupIdentity, group.membership, encounter.encounter,
-                group.epoch, encounter.epoch, geometry.sampledAtMs,
-                relations.sampledAtMs, nowMs,
-                MaxEncounterSpatialFrameAgeMs, intents))
-            return failClosed();
-
-        EncounterSpatialConstraintBuildResult const built =
-            BuildMapLocalSpatialHardActionConstraints(
-                snapshot, encounter, geometry, relations, intents, nowMs,
-                output, expectedEncounter.encounterId);
-        if ((built != EncounterSpatialConstraintBuildResult::BuiltNotConfigured &&
-             built != EncounterSpatialConstraintBuildResult::BuiltPartial &&
-             built != EncounterSpatialConstraintBuildResult::BuiltComplete) ||
-            !output.IsValidForSnapshot(snapshot.epoch))
-            return failClosed();
-        return true;
+        return PartyBotEngine::BuildCurrentMapLocalSpatialConstraintSet(
+            snapshot, localPartition, actorGuid, expectedEncounter, nowMs, output);
     }
 
     FollowMovementGenerator<Player> const* GetCurrentPartyBotFollow(Player* actor)

@@ -108,6 +108,7 @@
 #include <type_traits>
 #include <vector>
 using namespace PartyBotEngine;
+using namespace PartyBotEngine::GroupRaid;
 
 static_assert(!std::is_convertible<std::uint64_t, ItemUseId>::value,
               "Raw integers must not implicitly become Engine item-use root IDs.");

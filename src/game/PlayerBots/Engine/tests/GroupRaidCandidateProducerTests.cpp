@@ -272,7 +272,9 @@ EncounterObjectiveCandidate MakeObjective(GroupRaidObservation const& o)
     x.identity.encounter.group = o.group; x.identity.encounter.encounterId = 55u;
     x.identity.encounter.generation = 2u; x.identity.objectiveId = 0x4d570010u; x.identity.generation = 1u;
     x.sourceObservationEpoch = o.epoch; x.assignmentKind = EncounterObjectiveAssignmentKind::WorldInteraction;
-    x.subjectGuid = 0xF000000000000055ULL; x.requiredActorCount = 2u; x.maximumActorCount = 3u;
+    x.subjectGuid = 0xF000000000000055ULL;
+    x.subjectPartition = o.partitions.front().partition;
+    x.requiredActorCount = 2u; x.maximumActorCount = 3u;
     x.eligibleRoleMask = GroupRaidRoleTank; x.eligibleClassMask = 1u; x.requiredSpellIds = {7001u,7002u};
     x.priority = 900u; x.successEvidence.kind = EncounterObjectiveEvidenceKind::ObservedSpellAction;
     x.successEvidence.spellId = 7001u; return x;

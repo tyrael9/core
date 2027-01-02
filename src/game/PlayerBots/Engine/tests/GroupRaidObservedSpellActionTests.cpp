@@ -117,6 +117,7 @@ EncounterObjectiveCandidate MakeObjective(GroupRaidObservation const& group,
     objective.identity.generation = 1u;
     objective.sourceObservationEpoch = group.epoch;
     objective.subjectGuid = 900u;
+    objective.subjectPartition = encounter.subjects.front().sourcePartition;
     objective.requiredActorCount = 1u;
     objective.maximumActorCount = 1u;
     objective.assignmentKind = EncounterObjectiveAssignmentKind::EncounterMechanic;

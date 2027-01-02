@@ -18970,6 +18970,26 @@ void TestWorldSpatialProvidersPublishMapConsumptionAndCoordinatorConstraint()
         actorGuid, spell, noThreat, nowMs) ==
         HardActionConstraintResult::Allowed);
 
+    // An active Group-wide session whose current World frame disappears is
+    // not treated as absent: spatial Movement remains fail-closed.
+    BeginEncounterObservationWorldFrame();
+    EndEncounterObservationWorldFrame({group});
+    HardActionConstraintSet activeUnavailable;
+    assert(!BuildCurrentMapLocalSpatialConstraintSet(
+        snapshot, partition, actorGuid, localEncounter, nowMs,
+        activeUnavailable));
+    assert(activeUnavailable.coverage == HardActionConstraintCoverage::Partial);
+    assert(activeUnavailable.incompleteActionChannels ==
+        (1u << static_cast<std::uint8_t>(ActionChannel::Movement)));
+    assert(EvaluateHardActionConstraints(
+        activeUnavailable, snapshot.epoch, localEncounter.encounterId,
+        actorGuid, movement, noThreat, nowMs) ==
+        HardActionConstraintResult::IncompleteCoverage);
+    assert(EvaluateHardActionConstraints(
+        activeUnavailable, snapshot.epoch, localEncounter.encounterId,
+        actorGuid, spell, noThreat, nowMs) ==
+        HardActionConstraintResult::Allowed);
+
     assert(intentCatalog.UnregisterProvider(intentProviderId));
     assert(geometryCatalog.UnregisterProvider(geometryProviderId));
     coordinator.reset();
@@ -18977,6 +18997,19 @@ void TestWorldSpatialProvidersPublishMapConsumptionAndCoordinatorConstraint()
     EncounterSpatialPositionRelationFrameStore::Instance().ClearForTests();
     EncounterSpatialGeometryFrameStore::Instance().ClearForTests();
     ClearEncounterObservationStoresForTests();
+
+    // No active Group-wide spatial session is neutral even though the local
+    // PartyCoordinator view remains active for ordinary non-instance combat.
+    HardActionConstraintSet noSpatialEncounter;
+    assert(BuildCurrentMapLocalSpatialConstraintSet(
+        snapshot, partition, actorGuid, localEncounter, nowMs,
+        noSpatialEncounter));
+    assert(noSpatialEncounter.coverage == HardActionConstraintCoverage::NotConfigured);
+    assert(EvaluateHardActionConstraints(
+        noSpatialEncounter, snapshot.epoch, localEncounter.encounterId,
+        actorGuid, movement, noThreat, nowMs) ==
+        HardActionConstraintResult::Allowed);
+
     GroupRaidObservationRegistry::Instance().ClearForTests();
     MapMemberPartitionRegistry::Instance().ClearForTests();
     GroupRosterRegistry::Instance().ClearForTests();

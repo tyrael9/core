@@ -23,6 +23,13 @@ enum class EncounterMapPartitionPublishResult : std::uint8_t
     EpochExhausted
 };
 
+enum class EncounterObservationLookupResult : std::uint8_t
+{
+    Current,
+    NoActiveEncounter,
+    ActiveButUnavailable
+};
+
 // Called by the owning-Map Host after it has converted live Core objects into
 // detached values. One publication atomically replaces only that Map lifetime.
 EncounterMapPartitionPublishResult PublishEncounterMapPartitionObservationFrame(
@@ -62,6 +69,14 @@ void ProcessEncounterObservationGroupFrame(
     std::uint32_t settleMs = 2000u);
 void EndEncounterObservationWorldFrame(
     std::vector<GroupIdentity> const& activeGroups);
+
+// Unlike CopyCurrentEncounterObservation(), this lookup preserves the
+// distinction between no Group-wide spatial Encounter and a known active
+// session whose current observation is missing, stale or invalid.
+EncounterObservationLookupResult LookupCurrentEncounterObservation(
+    GroupIdentity const& group, MembershipGeneration membership,
+    std::uint32_t nowMs, std::uint32_t maxAgeMs,
+    EncounterObservationFrame& observation);
 
 bool CopyCurrentEncounterObservation(
     GroupIdentity const& group, MembershipGeneration membership,

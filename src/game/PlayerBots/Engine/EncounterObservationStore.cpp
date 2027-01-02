@@ -681,28 +681,46 @@ public:
         }
     }
 
-    bool CopyCurrent(
+    EncounterObservationLookupResult LookupCurrent(
         GroupIdentity const& group, MembershipGeneration membership,
         std::uint32_t nowMs, std::uint32_t maxAgeMs,
         EncounterObservationFrame& observation) const
     {
         if (!group.IsValid() || !membership.IsValid() ||
             maxAgeMs >= 0x80000000u)
-            return false;
+            return EncounterObservationLookupResult::ActiveButUnavailable;
+
         std::lock_guard<std::mutex> lock(m_mutex);
         auto itr = m_entries.find(group.coreGroupId);
-        if (itr == m_entries.end() || !itr->second.hasObservation ||
-            itr->second.observation.group != group ||
-            itr->second.observation.membership != membership)
-            return false;
+        if (itr == m_entries.end() ||
+            itr->second.session.group != group ||
+            !itr->second.session.active)
+            return EncounterObservationLookupResult::NoActiveEncounter;
+
+        Entry const& entry = itr->second;
+        EncounterSessionState const& session = entry.session;
+        if (!session.hasIdentity || session.identity.group != group ||
+            session.membership != membership || !entry.hasObservation ||
+            entry.observation.group != group ||
+            entry.observation.membership != membership)
+            return EncounterObservationLookupResult::ActiveButUnavailable;
 
         std::uint32_t ageMs = 0;
         if (!EncounterObservationSampleAge(
-                nowMs, itr->second.observation.sampledAtMs,
-                maxAgeMs, ageMs))
-            return false;
-        observation = itr->second.observation;
-        return true;
+                nowMs, entry.observation.sampledAtMs, maxAgeMs, ageMs))
+            return EncounterObservationLookupResult::ActiveButUnavailable;
+
+        observation = entry.observation;
+        return EncounterObservationLookupResult::Current;
+    }
+
+    bool CopyCurrent(
+        GroupIdentity const& group, MembershipGeneration membership,
+        std::uint32_t nowMs, std::uint32_t maxAgeMs,
+        EncounterObservationFrame& observation) const
+    {
+        return LookupCurrent(group, membership, nowMs, maxAgeMs, observation) ==
+            EncounterObservationLookupResult::Current;
     }
 
     void ClearForTests()
@@ -832,6 +850,15 @@ void EndEncounterObservationWorldFrame(
     std::vector<GroupIdentity> const& activeGroups)
 {
     EncounterObservationRegistry::Instance().EndFrame(activeGroups);
+}
+
+EncounterObservationLookupResult LookupCurrentEncounterObservation(
+    GroupIdentity const& group, MembershipGeneration membership,
+    std::uint32_t nowMs, std::uint32_t maxAgeMs,
+    EncounterObservationFrame& observation)
+{
+    return EncounterObservationRegistry::Instance().LookupCurrent(
+        group, membership, nowMs, maxAgeMs, observation);
 }
 
 bool CopyCurrentEncounterObservation(

@@ -63,14 +63,25 @@ inline bool BuildCurrentMapLocalSpatialConstraintSet(
         return failClosed();
 
     EncounterObservationFrame encounter;
-    if (!CopyCurrentEncounterObservation(
+    EncounterObservationLookupResult const encounterLookup =
+        LookupCurrentEncounterObservation(
             snapshot.groupIdentity, group.membership, nowMs,
-            MaxEncounterSpatialFrameAgeMs, encounter))
+            MaxEncounterSpatialFrameAgeMs, encounter);
+
+    // The Group-wide registry is the authority for whether a spatial
+    // Encounter exists at all. Ordinary local PartyCoordinator combat may
+    // have no corresponding Group-wide instance encounter; do not freeze its
+    // movement just because there is no spatial session to consume.
+    if (encounterLookup ==
+        EncounterObservationLookupResult::NoActiveEncounter)
+        return true;
+
+    // Once a Group-wide spatial session is known Active, missing, expired,
+    // membership-mismatched or otherwise unavailable observation is not
+    // equivalent to absence and must fail closed for Movement.
+    if (encounterLookup != EncounterObservationLookupResult::Current)
         return failClosed();
 
-    // A fresh Inactive/Ended Group-wide frame is positive evidence that
-    // spatial Encounter semantics are not active. Unknown/missing/stale
-    // observations remain fail-closed for movement.
     if (IsAuthoritativelyInactiveSpatialEncounter(encounter.lifecycle))
         return true;
 

@@ -946,6 +946,11 @@ void TestWorldStoreEncounterLifecycleAndMapLifetime()
     ClearEncounterObservationStoresForTests();
     GroupIdentity const group = MakeGroup();
     MembershipGeneration const membership = MakeMembership();
+    EncounterObservationFrame lookupFrame;
+    Check(LookupCurrentEncounterObservation(
+              group, membership, 1000, 500, lookupFrame) ==
+              EncounterObservationLookupResult::NoActiveEncounter,
+          "no Group-wide encounter session is distinct from an unavailable active session");
     MapPartitionIdentity const mapA = MakePartition(309, 41, 8);
     MapPartitionIdentity const mapB = MakePartition(309, 42, 9);
     std::vector<GroupIdentity> const activeGroups(1, group);
@@ -978,6 +983,34 @@ void TestWorldStoreEncounterLifecycleAndMapLifetime()
     Check(CopyCurrentEncounterObservation(
               group, membership, 1000, 500, frame),
           "World reducer publishes one current Group encounter frame");
+    Check(LookupCurrentEncounterObservation(
+              group, membership, 1000, 500, lookupFrame) ==
+              EncounterObservationLookupResult::Current &&
+          lookupFrame.lifecycle == EncounterLifecycleState::Active,
+          "a current active Group-wide session has a Current lookup result");
+    Check(LookupCurrentEncounterObservation(
+              group, membership, 1501, 500, lookupFrame) ==
+              EncounterObservationLookupResult::ActiveButUnavailable,
+          "an expired observation for a still-active session is not mistaken for no encounter");
+
+    // A missed World frame clears the copied observation but preserves the
+    // active session identity. The next lookup must still fail closed.
+    BeginEncounterObservationWorldFrame();
+    EndEncounterObservationWorldFrame(activeGroups);
+    Check(LookupCurrentEncounterObservation(
+              group, membership, 1010, 500, lookupFrame) ==
+              EncounterObservationLookupResult::ActiveButUnavailable,
+          "an active session with a missing current frame remains distinguishable from no session");
+
+    BeginEncounterObservationWorldFrame();
+    ProcessEncounterObservationGroupFrame(
+        MakeGroupObservation(group, membership, {mapA, mapB}, 1010),
+        1010, 500, 100, 500);
+    EndEncounterObservationWorldFrame(activeGroups);
+    Check(LookupCurrentEncounterObservation(
+              group, membership, 1010, 500, lookupFrame) ==
+              EncounterObservationLookupResult::Current,
+          "a later current active frame recovers an unavailable active session");
     Check(frame.completeness == ObservationCompleteness::Complete &&
           frame.subjects.size() == 2 &&
           frame.lifecycle == EncounterLifecycleState::Active,
@@ -1053,6 +1086,10 @@ void TestWorldStoreEncounterLifecycleAndMapLifetime()
           frame.lifecycle == EncounterLifecycleState::Ended &&
           frame.encounter.encounterId == firstEncounterId,
           "all-Map inactive evidence ends the same encounter after settle");
+    Check(LookupCurrentEncounterObservation(
+              group, membership, 1600, 500, lookupFrame) ==
+              EncounterObservationLookupResult::NoActiveEncounter,
+          "an ended Group-wide session is no longer an active spatial encounter");
 
     a[0] = MakeMapObservation(group, membership, mapA, 1700,
         EncounterMapActivityState::Active,
@@ -1070,6 +1107,10 @@ void TestWorldStoreEncounterLifecycleAndMapLifetime()
           frame.lifecycle == EncounterLifecycleState::Active &&
           frame.encounter.encounterId != firstEncounterId,
           "a later combat creates a new Group-scoped encounter identity");
+    Check(LookupCurrentEncounterObservation(
+              group, membership, 1700, 500, lookupFrame) ==
+              EncounterObservationLookupResult::Current,
+          "a successor Group-wide session is visible as Current");
 
     Check(RetireEncounterMapPartition(mapA),
           "the exact current Map lifetime can be retired");

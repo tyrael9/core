@@ -20,5 +20,13 @@ static_assert(std::is_same<
                   bool (GroupRaidAssignmentAuthority::*)(
                       std::uint32_t, std::vector<AuthorizedAssignment>&) const>::value,
               "the World producer receives objective rows through a bounded detached snapshot");
+static_assert(std::is_same<
+                  decltype(&GroupRaidAssignmentAuthority::SettleObservedSpellActionEvidence),
+                  AuthorityResult (GroupRaidAssignmentAuthority::*)(
+                      EncounterObjectiveCandidate const&,
+                      EncounterObservationFrame const&,
+                      GroupRaidObservedSpellActionFrame const&,
+                      std::uint32_t, std::uint32_t, std::uint8_t&, bool&)>::value,
+              "objective spell evidence settlement remains a Group Authority operation");
 static_assert(MaxGroupRaidMembers == 40 && MaxGroupRaidPartitions == 40,
               "the detached Group/Raid DTO contract must retain the 40-member/partition bounds");

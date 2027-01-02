@@ -3,6 +3,7 @@
 
 #include "GroupRaidObservationTypes.h"
 #include "GroupRaidAssignmentTypes.h"
+#include "GroupRaidObservedSpellAction.h"
 #include <algorithm>
 #include <cstdint>
 #include <limits>
@@ -18,6 +19,14 @@ namespace GroupRaid {
 
 class GroupRaidAssignmentAuthority
 {
+private:
+    struct ObjectiveEvidenceProgress
+    {
+        EncounterObjectiveCandidate definition;
+        std::map<Guid, MemberBindingGeneration> contributors;
+        bool satisfied = false;
+    };
+
 public:
     explicit GroupRaidAssignmentAuthority(GroupIdentity group) : m_group(group) {}
 
@@ -138,11 +147,14 @@ public:
                     !ObjectiveDefinitionMatchesExistingLocked(candidate.objective) ||
                     HasActiveObjectiveOwnerLocked(
                         candidate.objective.identity, candidate.ownerGuid) ||
-                    ObjectiveSeatAlreadySatisfiedLocked(candidate.slot))
+                    ObjectiveSeatAlreadySatisfiedLocked(candidate.slot) ||
+                    ObjectiveEvidenceSatisfiedLocked(candidate.objective.identity))
                     continue;
                 // All candidate, owner, slot and AssignmentId checks have passed.
-                // Only now may a newer generation retire older active work.
+                // Only now may a newer generation retire older active work/evidence.
                 RetireSupersededObjectiveAssignmentsLocked(
+                    candidate.objective.identity);
+                RetireSupersededObjectiveEvidenceLocked(
                     candidate.objective.identity);
             }
             else if (candidate.slot.hasObjective ||
@@ -232,6 +244,10 @@ public:
             return AuthorityResult::IncompleteObservation;
         if (event.membership != m_observation.membership)
             return AuthorityResult::StaleMembership;
+        // This transition is reachable only from validated World evidence
+        // inside the Authority, never through the owner/event ingress API.
+        if (event.kind == AssignmentEventKind::SatisfyByEvidence)
+            return AuthorityResult::LifecycleRejected;
         auto it = m_records.find(event.id.value);
         if (it == m_records.end())
             return AuthorityResult::MissingAssignment;
@@ -447,8 +463,237 @@ public:
         }
         return true;
     }
-    // Copy only assignments waiting for this exact Bot actor binding.
-    // The returned values are safe to hand to an owning-Map executor; no Core
+    // Consume only current, positive, Group-wide spell-action evidence.
+    // The ledger counts distinct stable actor GUIDs, not casts: repeat actions
+    // by one actor can never satisfy multiple required-actor seats.
+    AuthorityResult SettleObservedSpellActionEvidence(
+        EncounterObjectiveCandidate const& objective,
+        EncounterObservationFrame const& encounterObservation,
+        GroupRaidObservedSpellActionFrame const& frame,
+        std::uint32_t nowMs, std::uint32_t maxAgeMs,
+        std::uint8_t& distinctContributorCount,
+        bool& objectiveSatisfied)
+    {
+        distinctContributorCount = 0u;
+        objectiveSatisfied = false;
+        std::lock_guard<std::mutex> lock(m_mutex);
+        if (m_retired)
+            return AuthorityResult::Retired;
+        if (!m_hasObservation || !m_observationUsable)
+            return AuthorityResult::IncompleteObservation;
+        if (!objective.IsValid() ||
+            objective.successEvidence.kind !=
+                EncounterObjectiveEvidenceKind::ObservedSpellAction ||
+            objective.identity.encounter.group != m_group)
+            return AuthorityResult::InvalidCandidate;
+        if (objective.sourceObservationEpoch != m_observation.epoch ||
+            frame.groupObservationEpoch != m_observation.epoch)
+            return AuthorityResult::StaleObservation;
+        if (frame.group != m_group)
+            return AuthorityResult::WrongGroup;
+        if (frame.membership != m_observation.membership ||
+            encounterObservation.membership != m_observation.membership)
+            return AuthorityResult::StaleMembership;
+        if (!frame.IsValid() ||
+            frame.encounter != objective.identity.encounter ||
+            encounterObservation.group != m_group ||
+            encounterObservation.encounter != frame.encounter ||
+            encounterObservation.encounter != objective.identity.encounter ||
+            frame.encounterObservationEpoch != encounterObservation.epoch)
+            return AuthorityResult::InvalidCandidate;
+        if (maxAgeMs >= 0x80000000u ||
+            !GroupRaidObservedSpellActionSampleIsFresh(
+                nowMs, m_observation.sampledAtMs, maxAgeMs) ||
+            encounterObservation.lifecycle != EncounterLifecycleState::Active ||
+            encounterObservation.completeness != ObservationCompleteness::Complete ||
+            encounterObservation.partitions.empty() ||
+            encounterObservation.oldestSourceAgeMs > maxAgeMs ||
+            !GroupRaidObservedSpellActionSampleIsFresh(
+                nowMs, encounterObservation.sampledAtMs, maxAgeMs) ||
+            !GroupRaidObservedSpellActionSampleIsFresh(
+                nowMs, frame.sampledAtMs, maxAgeMs))
+            return AuthorityResult::IncompleteObservation;
+        if (objective.IsExpired(nowMs))
+            return AuthorityResult::Expired;
+
+        for (EncounterObservationPartition const& partition :
+             encounterObservation.partitions)
+        {
+            if (!partition.IsValid() || !partition.fresh || !partition.usable ||
+                partition.completeness != ObservationCompleteness::Complete ||
+                !GroupRaidObservedSpellActionSampleIsFresh(
+                    nowMs, partition.sampledAtMs, maxAgeMs))
+                return AuthorityResult::IncompleteObservation;
+            bool groupPartitionFound = false;
+            for (GroupRaidObservationPartition const& groupPartition :
+                 m_observation.partitions)
+                if (groupPartition.partition == partition.identity &&
+                    groupPartition.fresh && groupPartition.usable &&
+                    groupPartition.completeness == ObservationCompleteness::Complete)
+                {
+                    groupPartitionFound = true;
+                    break;
+                }
+            if (!groupPartitionFound)
+                return AuthorityResult::InvalidCandidate;
+        }
+
+        bool subjectObserved = false;
+        for (GroupRaidObservationMember const& member : m_observation.members)
+            if (member.rosterMember.guid == objective.subjectGuid &&
+                member.completeness == ObservationCompleteness::Complete &&
+                member.hasMapObservation &&
+                member.mapObservation.IsValid() &&
+                member.mapObservation.memberGuid == objective.subjectGuid)
+            {
+                subjectObserved = true;
+                break;
+            }
+        for (EncounterSubjectObservation const& subject :
+             encounterObservation.subjects)
+            if (subject.guid == objective.subjectGuid && subject.entry &&
+                subject.kind != EncounterSubjectKind::Unknown)
+            {
+                for (EncounterObservationPartition const& partition :
+                     encounterObservation.partitions)
+                    if (partition.identity == subject.sourcePartition)
+                    {
+                        subjectObserved = true;
+                        break;
+                    }
+                if (subjectObserved)
+                    break;
+            }
+        if (!subjectObserved)
+            return AuthorityResult::InvalidCandidate;
+
+        // A new active Encounter replaces old encounter evidence. Expired
+        // objectives and superseded generations are also pruned before the
+        // fixed 40-objective per-Group bound is enforced.
+        for (auto it = m_objectiveEvidence.begin();
+             it != m_objectiveEvidence.end();)
+            if (it->second.definition.IsExpired(nowMs) ||
+                it->first.encounter != objective.identity.encounter)
+                it = m_objectiveEvidence.erase(it);
+            else
+                ++it;
+        for (auto const& entry : m_objectiveEvidence)
+            if (SameLogicalObjective(entry.first, objective.identity) &&
+                entry.first.generation > objective.identity.generation)
+                return AuthorityResult::StaleEncounter;
+        RetireSupersededObjectiveEvidenceLocked(objective.identity);
+
+        auto progressIt = m_objectiveEvidence.find(objective.identity);
+        if (progressIt != m_objectiveEvidence.end() &&
+            !SameEncounterObjectiveDefinition(
+                progressIt->second.definition, objective))
+            return AuthorityResult::InvalidCandidate;
+        if (progressIt == m_objectiveEvidence.end())
+        {
+            if (m_objectiveEvidence.size() >= MaxEncounterObjectivesPerGroup)
+                return AuthorityResult::InvalidCandidate;
+            ObjectiveEvidenceProgress progress;
+            progress.definition = objective;
+            progressIt = m_objectiveEvidence.emplace(
+                objective.identity, progress).first;
+        }
+        else
+            progressIt->second.definition = objective;
+
+        ObjectiveEvidenceProgress& progress = progressIt->second;
+        bool addedContributor = false;
+        if (!progress.satisfied)
+            for (GroupRaidObservedSpellAction const& action : frame.actions)
+            {
+                if (!GroupRaidObservedSpellActionMatchesObjective(
+                        frame, action, objective) ||
+                    !GroupRaidObservedSpellActionSourceIsCurrent(
+                        m_observation, frame, action, nowMs, maxAgeMs))
+                    continue;
+                auto contributor = progress.contributors.find(action.actorGuid);
+                if (contributor == progress.contributors.end())
+                {
+                    progress.contributors.insert(std::make_pair(
+                        action.actorGuid, action.actorBindingGeneration));
+                    addedContributor = true;
+                }
+                else if (contributor->second != action.actorBindingGeneration)
+                {
+                    // A rebinding does not create a second contributor, but
+                    // the current binding must be retained for seat settlement.
+                    contributor->second = action.actorBindingGeneration;
+                }
+                if (progress.contributors.size() >= objective.requiredActorCount)
+                    break;
+            }
+
+        distinctContributorCount = static_cast<std::uint8_t>(
+            std::min<std::size_t>(
+                progress.contributors.size(), MaxEncounterObjectiveActors));
+        bool const newlySatisfied = !progress.satisfied &&
+            progress.contributors.size() >= objective.requiredActorCount;
+        if (newlySatisfied)
+        {
+            progress.satisfied = true;
+            for (auto& pair : m_records)
+            {
+                AuthorizedAssignment& assignment = pair.second;
+                AssignmentRecord& lifecycle = assignment.lifecycle;
+                if (!lifecycle.hasObjective ||
+                    lifecycle.objective != objective.identity ||
+                    !IsActiveAssignmentState(lifecycle.state))
+                    continue;
+                // Evidence cannot settle an assignment whose own lease has
+                // already elapsed, even when the objective remains active.
+                if (ExpireAssignmentLocked(assignment, nowMs))
+                    continue;
+
+                auto contributor = progress.contributors.find(
+                    lifecycle.ownerGuid);
+                bool const exactBotContributor =
+                    contributor != progress.contributors.end() &&
+                    contributor->second == assignment.ownerBinding &&
+                    !lifecycle.executionActionId;
+                if (exactBotContributor)
+                {
+                    AssignmentEvent evidence;
+                    evidence.kind = AssignmentEventKind::SatisfyByEvidence;
+                    evidence.group = lifecycle.group;
+                    evidence.membership = lifecycle.membership;
+                    evidence.hasEncounter = lifecycle.hasEncounter;
+                    evidence.encounter = lifecycle.encounter;
+                    evidence.hasObjective = lifecycle.hasObjective;
+                    evidence.objective = lifecycle.objective;
+                    evidence.id = lifecycle.id;
+                    evidence.generation = lifecycle.generation;
+                    evidence.nowMs = nowMs;
+                    AssignmentRecord next = lifecycle;
+                    if (ApplyAssignmentEvent(next, evidence) ==
+                        AssignmentApplyResult::Applied)
+                    {
+                        lifecycle = next;
+                        m_slots.erase(assignment.slot);
+                        continue;
+                    }
+                }
+
+                // A Human contribution, a non-owner Bot contribution, or a
+                // Bot with an unrelated bound Core action can complete the
+                // objective, but it must not impersonate this seat's owner
+                // terminal. Retire the remaining responsibility through the
+                // normal authority cancellation path.
+                CancelAssignmentLocked(assignment);
+                m_slots.erase(assignment.slot);
+            }
+        }
+
+        objectiveSatisfied = progress.satisfied;
+        return addedContributor || newlySatisfied
+            ? AuthorityResult::Accepted
+            : AuthorityResult::Duplicate;
+    }
+
+
     // pointers cross the World/Map boundary. InFlight and terminal work is not
     // redelivered, and the per-Bot result is bounded by the maximum Group size.
     bool CopyPendingAssignmentsForOwner(
@@ -670,12 +915,32 @@ public:
         if (m_retired)
             return false;
         CancelAllActiveLocked();
+        m_objectiveEvidence.clear();
         m_observationUsable = false;
         m_retired = true;
         return true;
     }
 
 private:
+    bool ObjectiveEvidenceSatisfiedLocked(
+        EncounterObjectiveIdentity const& identity) const
+    {
+        auto const it = m_objectiveEvidence.find(identity);
+        return it != m_objectiveEvidence.end() && it->second.satisfied;
+    }
+
+    void RetireSupersededObjectiveEvidenceLocked(
+        EncounterObjectiveIdentity const& current)
+    {
+        for (auto it = m_objectiveEvidence.begin();
+             it != m_objectiveEvidence.end();)
+            if (SameLogicalObjective(it->first, current) &&
+                it->first.generation < current.generation)
+                it = m_objectiveEvidence.erase(it);
+            else
+                ++it;
+    }
+
     bool CompleteObservationIsWellFormed(
         GroupRaidObservation const& observation) const
     {
@@ -807,6 +1072,10 @@ private:
             highestGeneration = std::max(highestGeneration,
                                          record.objective.generation);
         }
+        for (auto const& pair : m_objectiveEvidence)
+            if (SameLogicalObjective(pair.first, identity))
+                highestGeneration = std::max(
+                    highestGeneration, pair.first.generation);
         return identity.generation >= highestGeneration;
     }
 
@@ -988,6 +1257,8 @@ private:
     std::uint64_t m_nextId = 1;
     std::map<std::uint64_t, AuthorizedAssignment> m_records;
     std::map<AssignmentSlot, std::uint64_t> m_slots;
+    std::map<EncounterObjectiveIdentity, ObjectiveEvidenceProgress>
+        m_objectiveEvidence;
 };
 
 

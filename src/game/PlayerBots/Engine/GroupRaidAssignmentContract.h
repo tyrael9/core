@@ -56,7 +56,10 @@ enum class AssignmentEventKind : std::uint8_t
     CoreActionSucceeded,
     CoreActionFailed,
     CoreActionInterrupted,
-    CoreActionRejected
+    CoreActionRejected,
+    // Authority-only objective settlement driven by validated positive
+    // Group/Raid evidence. It is never accepted through owner/event ingress.
+    SatisfyByEvidence
 };
 
 enum class CoreActionOutcome : std::uint8_t
@@ -283,7 +286,7 @@ inline AssignmentApplyResult ApplyAssignmentEvent(
         event.actorGuid == record.ownerGuid;
     bool const authorityActor = event.actorGuid == 0;
     if (static_cast<std::uint8_t>(event.kind) >
-        static_cast<std::uint8_t>(AssignmentEventKind::CoreActionRejected))
+        static_cast<std::uint8_t>(AssignmentEventKind::SatisfyByEvidence))
         return AssignmentApplyResult::IllegalTransition;
 
     // Core action results are nested under the longer-lived assignment. Keep
@@ -322,7 +325,10 @@ inline AssignmentApplyResult ApplyAssignmentEvent(
         (event.kind == AssignmentEventKind::Expire &&
          record.state == AssignmentState::Expired && authorityActor) ||
         (event.kind == AssignmentEventKind::Cancel &&
-         record.state == AssignmentState::Cancelled && authorityActor))
+         record.state == AssignmentState::Cancelled && authorityActor) ||
+        (event.kind == AssignmentEventKind::SatisfyByEvidence &&
+         record.state == AssignmentState::Satisfied && authorityActor &&
+         record.hasObjective && !record.executionActionId))
         return AssignmentApplyResult::Duplicate;
 
     bool const isOwnerTerminal =
@@ -375,6 +381,19 @@ inline AssignmentApplyResult ApplyAssignmentEvent(
             if (!ownerMatches)
                 return AssignmentApplyResult::WrongOwner;
             if (record.state != AssignmentState::InFlight)
+                return AssignmentApplyResult::IllegalTransition;
+            record.state = AssignmentState::Satisfied;
+            return AssignmentApplyResult::Applied;
+
+        case AssignmentEventKind::SatisfyByEvidence:
+            if (!authorityActor)
+                return AssignmentApplyResult::WrongOwner;
+            if (!record.hasObjective)
+                return AssignmentApplyResult::StaleObjective;
+            if (record.executionActionId || event.actionId ||
+                event.actionTargetGuid || event.actionSpellId)
+                return AssignmentApplyResult::WrongAction;
+            if (!IsActiveAssignmentState(record.state))
                 return AssignmentApplyResult::IllegalTransition;
             record.state = AssignmentState::Satisfied;
             return AssignmentApplyResult::Applied;

@@ -152,7 +152,10 @@ struct EncounterObjectiveCandidate
             static_cast<std::uint8_t>(assignmentKind) >
                 static_cast<std::uint8_t>(EncounterObjectiveAssignmentKind::WorldInteraction) ||
             (!hasDeadline && deadlineAtMs != 0) ||
-            !successEvidence.IsValid())
+            !successEvidence.IsValid() ||
+            (successEvidence.kind == EncounterObjectiveEvidenceKind::ObservedSpellAction &&
+             successEvidence.actorGuid &&
+             (requiredActorCount != 1u || maximumActorCount != 1u)))
             return false;
 
         for (std::size_t i = 0; i < requiredSpellIds.size(); ++i)

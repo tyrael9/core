@@ -406,6 +406,9 @@ inline bool GroupRaidObjectiveMemberHasCapabilities(GroupRaidObservationMember c
                                                      EncounterObjectiveCandidate const& objective)
 {
     if (member.rosterMember.participantKind != GroupParticipantKind::Bot ||
+        (objective.successEvidence.kind == EncounterObjectiveEvidenceKind::ObservedSpellAction &&
+         objective.successEvidence.actorGuid &&
+         member.rosterMember.guid != objective.successEvidence.actorGuid) ||
         member.completeness != ObservationCompleteness::Complete ||
         !member.hasMapObservation || !member.partition.IsValid() ||
         !member.mapObservation.IsValid() ||

@@ -1370,6 +1370,345 @@ AssignmentCandidate MakeObjectiveAssignment(
     return candidate;
 }
 
+EncounterObservationFrame MakeObjectiveEncounterObservation(
+    GroupRaidObservation const& group,
+    EncounterObjectiveCandidate const& objective,
+    std::uint64_t encounterEpoch, std::uint32_t sampledAtMs)
+{
+    EncounterObservationFrame encounter;
+    encounter.group = group.group;
+    encounter.membership = group.membership;
+    encounter.encounter = objective.identity.encounter;
+    encounter.epoch.value = encounterEpoch;
+    encounter.sampledAtMs = sampledAtMs;
+    encounter.completeness = ObservationCompleteness::Complete;
+    encounter.lifecycle = EncounterLifecycleState::Active;
+    for (GroupRaidObservationPartition const& source : group.partitions)
+    {
+        EncounterObservationPartition partition;
+        partition.identity = source.partition;
+        partition.epoch.value = encounterEpoch;
+        partition.sampledAtMs = sampledAtMs;
+        partition.subjectCount = 1u;
+        partition.completeness = ObservationCompleteness::Complete;
+        partition.fresh = true;
+        partition.usable = true;
+        encounter.partitions.push_back(partition);
+    }
+    if (!encounter.partitions.empty())
+    {
+        EncounterSubjectObservation subject;
+        subject.guid = objective.subjectGuid;
+        subject.entry = 1u;
+        subject.kind = EncounterSubjectKind::Creature;
+        subject.sourcePartition = encounter.partitions.front().identity;
+        encounter.subjects.push_back(subject);
+    }
+    return encounter;
+}
+
+GroupRaidObservedSpellActionFrame MakeObjectiveSpellFrame(
+    GroupRaidObservation const& group,
+    EncounterObjectiveCandidate const& objective,
+    EncounterObservationFrame const& encounter,
+    std::vector<Guid> const& actors, std::uint32_t sampledAtMs)
+{
+    GroupRaidObservedSpellActionFrame frame;
+    frame.group = group.group;
+    frame.membership = group.membership;
+    frame.groupObservationEpoch = group.epoch;
+    frame.encounter = encounter.encounter;
+    frame.encounterObservationEpoch = encounter.epoch;
+    frame.sampledAtMs = sampledAtMs;
+    std::uint64_t runtimeId = sampledAtMs + 1u;
+    for (Guid guid : actors)
+    {
+        GroupRaidObservationMember const* actor = nullptr;
+        for (GroupRaidObservationMember const& member : group.members)
+            if (member.rosterMember.guid == guid)
+                actor = &member;
+        if (!actor)
+            continue;
+        GroupRaidObservedSpellAction action;
+        action.encounter = encounter.encounter;
+        action.membership = group.membership;
+        action.groupObservationEpoch = group.epoch;
+        action.encounterObservationEpoch = encounter.epoch;
+        action.actorPartition = actor->partition;
+        for (GroupRaidObservationPartition const& partition : group.partitions)
+            if (partition.partition == actor->partition)
+                action.mapPartitionEpoch = partition.epoch;
+        action.actorBindingGeneration = actor->mapObservation.bindingGeneration;
+        action.spellRuntimeId = runtimeId++;
+        action.actorGuid = guid;
+        action.targetGuid = objective.subjectGuid;
+        action.spellId = objective.successEvidence.spellId;
+        action.startedAtMs = sampledAtMs - 100u;
+        action.finishedAtMs = sampledAtMs;
+        action.castTimeMs = 100u;
+        action.actorKind = actor->rosterMember.participantKind;
+        frame.actions.push_back(action);
+    }
+    return frame;
+}
+
+void TestObjectiveObservedSpellEvidenceRequiresDistinctActors()
+{
+    GroupRaidAssignmentAuthority authority(MakeGroup());
+    GroupRaidObservation first = MakeObservation(1u);
+    Check(authority.PublishObservation(first) == AuthorityResult::Accepted,
+          "observed objective settlement begins with a Complete Group frame");
+    EncounterObjectiveCandidate objective =
+        MakeObjective(900u, 0x7b01u, 1u, 30u, 1u, 2u, 2u);
+    std::vector<AuthorizedAssignment> assigned;
+    Check(authority.Arbitrate({
+              MakeObjectiveAssignment(100u, objective, 0u, 100u),
+              MakeObjectiveAssignment(200u, objective, 1u, 90u)},
+              120u, assigned) == AuthorityResult::Accepted &&
+              assigned.size() == 2u,
+          "two distinct Bot owners receive the two required objective seats");
+    if (assigned.size() != 2u)
+        return;
+
+    EncounterObservationFrame firstEncounter =
+        MakeObjectiveEncounterObservation(first, objective, 1u, 120u);
+    GroupRaidObservedSpellActionFrame firstEvidence =
+        MakeObjectiveSpellFrame(first, objective, firstEncounter, {100u}, 120u);
+    std::uint8_t contributors = 0u;
+    bool satisfied = false;
+    Check(authority.SettleObservedSpellActionEvidence(
+              objective, firstEncounter, firstEvidence, 120u, 5000u,
+              contributors, satisfied) == AuthorityResult::Accepted &&
+              contributors == 1u && !satisfied,
+          "one positive actor contributes one of two required seats");
+    Check(authority.SettleObservedSpellActionEvidence(
+              objective, firstEncounter, firstEvidence, 120u, 5000u,
+              contributors, satisfied) == AuthorityResult::Duplicate &&
+              contributors == 1u && !satisfied,
+          "replaying the same successful cast cannot count one actor twice");
+    Check(authority.ActiveCount() == 2u,
+          "incomplete contributor cardinality keeps remaining objective work active");
+
+    GroupRaidObservation second = MakeObservation(2u);
+    Check(authority.PublishObservation(second) == AuthorityResult::Accepted,
+          "the next Complete Group epoch preserves outstanding seats");
+    objective.sourceObservationEpoch.value = 2u;
+    EncounterObservationFrame secondEncounter =
+        MakeObjectiveEncounterObservation(second, objective, 2u, 240u);
+    GroupRaidObservedSpellActionFrame secondEvidence =
+        MakeObjectiveSpellFrame(second, objective, secondEncounter, {100u, 200u}, 240u);
+    Check(authority.SettleObservedSpellActionEvidence(
+              objective, secondEncounter, secondEvidence, 240u, 5000u,
+              contributors, satisfied) == AuthorityResult::Accepted &&
+              contributors == 2u && satisfied,
+          "the second distinct actor reaches the objective's required cardinality");
+
+    AuthorizedAssignment settledFirst;
+    AuthorizedAssignment settledSecond;
+    Check(authority.CopyAssignment(
+              assigned[0].lifecycle.id, settledFirst) &&
+              settledFirst.lifecycle.state == AssignmentState::Satisfied,
+          "the exact contributing Bot seat is satisfied by the Authority evidence transition");
+    Check(authority.CopyAssignment(
+              assigned[1].lifecycle.id, settledSecond) &&
+              settledSecond.lifecycle.state == AssignmentState::Satisfied,
+          "the second contributing Bot seat is also satisfied");
+    Check(authority.ActiveCount() == 0u,
+          "successful objective settlement releases every shared assignment slot");
+
+    GroupRaidObservation third = MakeObservation(3u);
+    Check(authority.PublishObservation(third) == AuthorityResult::Accepted,
+          "a newer Complete Group epoch can continue after objective completion");
+    objective.sourceObservationEpoch.value = 3u;
+    std::vector<AuthorizedAssignment> duplicateGeneration;
+    Check(authority.Arbitrate({
+              MakeObjectiveAssignment(100u, objective, 0u, 100u),
+              MakeObjectiveAssignment(200u, objective, 1u, 90u)},
+              360u, duplicateGeneration) == AuthorityResult::Accepted &&
+              duplicateGeneration.empty(),
+          "a settled objective generation cannot be assigned again");
+}
+
+void TestObjectiveEvidenceRefreshesContributorBindingWithoutDoubleCounting()
+{
+    GroupRaidAssignmentAuthority authority(MakeGroup());
+    GroupRaidObservation first = MakeObservation(1u);
+    Check(authority.PublishObservation(first) == AuthorityResult::Accepted,
+          "binding refresh test starts from a Complete Group frame");
+    EncounterObjectiveCandidate objective =
+        MakeObjective(900u, 0x7b04u, 1u, 33u, 1u, 2u, 2u);
+    std::vector<AuthorizedAssignment> initialSeats;
+    Check(authority.Arbitrate({
+              MakeObjectiveAssignment(100u, objective, 0u, 100u),
+              MakeObjectiveAssignment(200u, objective, 1u, 90u)},
+              120u, initialSeats) == AuthorityResult::Accepted &&
+              initialSeats.size() == 2u,
+          "two Bot seats are initially reserved for the two-contributor objective");
+    if (initialSeats.size() != 2u)
+        return;
+
+    EncounterObservationFrame firstEncounter =
+        MakeObjectiveEncounterObservation(first, objective, 1u, 120u);
+    GroupRaidObservedSpellActionFrame firstEvidence =
+        MakeObjectiveSpellFrame(first, objective, firstEncounter, {100u}, 120u);
+    std::uint8_t contributors = 0u;
+    bool satisfied = false;
+    Check(authority.SettleObservedSpellActionEvidence(
+              objective, firstEncounter, firstEvidence, 120u, 5000u,
+              contributors, satisfied) == AuthorityResult::Accepted &&
+              contributors == 1u && !satisfied,
+          "the first binding of Bot 100 contributes one distinct actor");
+
+    GroupRaidObservation rebound = MakeObservation(
+        2u, 1u, ObservationCompleteness::Complete, 2u);
+    Check(authority.PublishObservation(rebound) == AuthorityResult::Accepted,
+          "new current Bot bindings supersede old assignment bindings");
+    objective.sourceObservationEpoch.value = 2u;
+    std::vector<AuthorizedAssignment> reboundSeats;
+    Check(authority.Arbitrate({
+              MakeObjectiveAssignment(100u, objective, 0u, 100u),
+              MakeObjectiveAssignment(200u, objective, 1u, 90u)},
+              240u, reboundSeats) == AuthorityResult::Accepted &&
+              reboundSeats.size() == 2u,
+          "both objective seats can be re-acquired under the new bindings");
+    if (reboundSeats.size() != 2u)
+        return;
+
+    EncounterObservationFrame secondEncounter =
+        MakeObjectiveEncounterObservation(rebound, objective, 2u, 260u);
+    GroupRaidObservedSpellActionFrame sameActorNewBinding =
+        MakeObjectiveSpellFrame(rebound, objective, secondEncounter, {100u}, 260u);
+    Check(authority.SettleObservedSpellActionEvidence(
+              objective, secondEncounter, sameActorNewBinding, 260u, 5000u,
+              contributors, satisfied) == AuthorityResult::Accepted &&
+              contributors == 1u && !satisfied,
+          "the same stable GUID under a new binding refreshes provenance but does not count twice");
+
+    EncounterObservationFrame thirdEncounter =
+        MakeObjectiveEncounterObservation(rebound, objective, 3u, 280u);
+    GroupRaidObservedSpellActionFrame secondActor =
+        MakeObjectiveSpellFrame(rebound, objective, thirdEncounter, {200u}, 280u);
+    Check(authority.SettleObservedSpellActionEvidence(
+              objective, thirdEncounter, secondActor, 280u, 5000u,
+              contributors, satisfied) == AuthorityResult::Accepted &&
+              contributors == 2u && satisfied,
+          "a second stable GUID reaches the required distinct contributor count");
+
+    AuthorizedAssignment settledFirst;
+    AuthorizedAssignment settledSecond;
+    Check(authority.CopyAssignment(
+              reboundSeats[0].lifecycle.id, settledFirst) &&
+              settledFirst.lifecycle.state == AssignmentState::Satisfied,
+          "the rebound first Bot seat settles against its refreshed binding");
+    Check(authority.CopyAssignment(
+              reboundSeats[1].lifecycle.id, settledSecond) &&
+              settledSecond.lifecycle.state == AssignmentState::Satisfied,
+          "the second Bot seat settles through the same Authority evidence frame");
+}
+
+void TestHumanObservedEvidenceCompletesWithoutBotOwnerImpersonation()
+{
+    GroupRaidAssignmentAuthority authority(MakeGroup());
+    GroupRaidObservation observation = MakeObservation(1u);
+    observation.members[1].rosterMember.participantKind = GroupParticipantKind::Human;
+    observation.members[1].rosterMember.participantProvenance =
+        GroupParticipantProvenance::LiveWorldSession;
+    Check(authority.PublishObservation(observation) == AuthorityResult::Accepted,
+          "Human contributions share the same Complete Group observation contract");
+    EncounterObjectiveCandidate objective =
+        MakeObjective(900u, 0x7b02u, 1u, 31u, 1u, 1u, 1u);
+    std::vector<AuthorizedAssignment> assigned;
+    Check(authority.Arbitrate({
+              MakeObjectiveAssignment(100u, objective, 0u, 100u)},
+              120u, assigned) == AuthorityResult::Accepted &&
+              assigned.size() == 1u,
+          "the Bot owner receives the available objective execution seat");
+    if (assigned.empty())
+        return;
+
+    AssignmentEvent forged;
+    forged.kind = AssignmentEventKind::SatisfyByEvidence;
+    forged.group = assigned[0].lifecycle.group;
+    forged.membership = assigned[0].lifecycle.membership;
+    forged.hasEncounter = assigned[0].lifecycle.hasEncounter;
+    forged.encounter = assigned[0].lifecycle.encounter;
+    forged.hasObjective = assigned[0].lifecycle.hasObjective;
+    forged.objective = assigned[0].lifecycle.objective;
+    forged.id = assigned[0].lifecycle.id;
+    forged.generation = assigned[0].lifecycle.generation;
+    forged.nowMs = 121u;
+    Check(authority.ApplyEvent(forged) == AuthorityResult::LifecycleRejected,
+          "owner/event ingress cannot forge the internal evidence terminal");
+
+    EncounterObservationFrame encounter =
+        MakeObjectiveEncounterObservation(observation, objective, 1u, 120u);
+    GroupRaidObservedSpellActionFrame evidence =
+        MakeObjectiveSpellFrame(observation, objective, encounter, {200u}, 120u);
+    std::uint8_t contributors = 0u;
+    bool satisfied = false;
+    Check(authority.SettleObservedSpellActionEvidence(
+              objective, encounter, evidence, 120u, 5000u,
+              contributors, satisfied) == AuthorityResult::Accepted &&
+              contributors == 1u && satisfied,
+          "one Human positive action can satisfy an unpinned one-actor objective");
+    AuthorizedAssignment retiredBotSeat;
+    Check(authority.CopyAssignment(assigned[0].lifecycle.id, retiredBotSeat) &&
+              retiredBotSeat.lifecycle.state == AssignmentState::Cancelled &&
+              authority.ActiveCount() == 0u,
+          "Human evidence cancels obsolete Bot work without impersonating its owner");
+}
+
+void TestObservedSpellEvidenceDoesNotSatisfyExpiredAssignment()
+{
+    GroupRaidAssignmentAuthority authority(MakeGroup());
+    GroupRaidObservation observation = MakeObservation(1u);
+    Check(authority.PublishObservation(observation) == AuthorityResult::Accepted,
+          "expired-seat evidence test begins with a Complete Group observation");
+    EncounterObjectiveCandidate objective =
+        MakeObjective(900u, 0x7b05u, 1u, 34u, 1u, 1u, 1u);
+    AssignmentCandidate candidate =
+        MakeObjectiveAssignment(100u, objective, 0u, 100u);
+    candidate.hasExpiry = true;
+    candidate.expiresAtMs = 200u;
+    std::vector<AuthorizedAssignment> assigned;
+    Check(authority.Arbitrate({candidate}, 120u, assigned) ==
+              AuthorityResult::Accepted && assigned.size() == 1u,
+          "objective execution seat is assigned with an earlier lease deadline");
+    if (assigned.empty())
+        return;
+
+    EncounterObservationFrame encounter =
+        MakeObjectiveEncounterObservation(observation, objective, 1u, 240u);
+    GroupRaidObservedSpellActionFrame evidence =
+        MakeObjectiveSpellFrame(observation, objective, encounter, {100u}, 240u);
+    std::uint8_t contributors = 0u;
+    bool satisfied = false;
+    Check(authority.SettleObservedSpellActionEvidence(
+              objective, encounter, evidence, 240u, 5000u,
+              contributors, satisfied) == AuthorityResult::Accepted &&
+              contributors == 1u && satisfied,
+          "the objective may be satisfied by positive evidence after the seat lease elapsed");
+    AuthorizedAssignment expired;
+    Check(authority.CopyAssignment(assigned[0].lifecycle.id, expired) &&
+              expired.lifecycle.state == AssignmentState::Expired,
+          "the expired seat remains Expired rather than being rewritten to Satisfied");
+    Check(authority.ActiveCount() == 0u,
+          "expired objective work releases its shared assignment slot");
+}
+
+void TestPinnedObjectiveEvidenceRequiresOneExactActor()
+{
+    EncounterObjectiveCandidate objective =
+        MakeObjective(900u, 0x7b03u, 1u, 32u, 1u, 2u, 2u);
+    objective.successEvidence.actorGuid = 200u;
+    Check(!objective.IsValid(),
+          "a pinned contributor cannot be combined with a multi-actor threshold");
+    objective.requiredActorCount = 1u;
+    objective.maximumActorCount = 1u;
+    Check(objective.IsValid(),
+          "a pinned spell-action objective has exactly one required actor");
+}
+
 void TestCopyActiveObjectiveAssignmentsIsExactAndLeaseBounded()
 {
     GroupRaidAssignmentAuthority authority(MakeGroup());
@@ -1660,6 +1999,11 @@ void TestEncounterObjectiveAssignmentLeaseCannotOutliveDeadline()
 
 }
 int main() {
+    TestObjectiveObservedSpellEvidenceRequiresDistinctActors();
+    TestObjectiveEvidenceRefreshesContributorBindingWithoutDoubleCounting();
+    TestObservedSpellEvidenceDoesNotSatisfyExpiredAssignment();
+    TestHumanObservedEvidenceCompletesWithoutBotOwnerImpersonation();
+    TestPinnedObjectiveEvidenceRequiresOneExactActor();
     TestCopyActiveObjectiveAssignmentsIsExactAndLeaseBounded();
     TestEncounterObjectiveAssignmentsUseGroupWideGenerationScopedSeats();
     TestEncounterObjectiveGenerationRolloverCancelsOldOwner();

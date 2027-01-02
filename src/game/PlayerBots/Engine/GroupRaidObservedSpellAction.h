@@ -246,6 +246,61 @@ inline bool GroupRaidObservedSpellActionSourceIsCurrent(
     return true;
 }
 
+inline bool GroupRaidObservedSpellActionSourceIsCurrent(
+    GroupRaidObservation const& groupObservation,
+    GroupRaidObservedSpellActionFrame const& frame,
+    GroupRaidObservedSpellAction const& action,
+    std::uint32_t nowMs, std::uint32_t maxAgeMs)
+{
+    if (!frame.IsValid() || frame.group != groupObservation.group ||
+        frame.membership != groupObservation.membership ||
+        frame.groupObservationEpoch != groupObservation.epoch ||
+        action.encounter != frame.encounter ||
+        action.encounterObservationEpoch != frame.encounterObservationEpoch ||
+        action.membership != frame.membership ||
+        action.groupObservationEpoch != frame.groupObservationEpoch ||
+        !action.mapPartitionEpoch.IsValid() ||
+        !GroupRaidObservedSpellActionSampleIsFresh(
+            nowMs, frame.sampledAtMs, maxAgeMs) ||
+        !GroupRaidObservedSpellActionSampleIsFresh(
+            nowMs, action.finishedAtMs, maxAgeMs))
+        return false;
+
+    GroupRaidObservationPartition const* partition = nullptr;
+    std::size_t partitionMatches = 0u;
+    for (GroupRaidObservationPartition const& source : groupObservation.partitions)
+        if (source.partition == action.actorPartition)
+        {
+            partition = &source;
+            ++partitionMatches;
+        }
+    if (partitionMatches != 1u || !partition ||
+        partition->epoch != action.mapPartitionEpoch ||
+        !partition->fresh || !partition->usable ||
+        partition->completeness != ObservationCompleteness::Complete ||
+        !GroupRaidObservedSpellActionSampleIsFresh(
+            nowMs, partition->sampledAtMs, maxAgeMs))
+        return false;
+
+    GroupRaidObservationMember const* actor = nullptr;
+    std::size_t actorMatches = 0u;
+    for (GroupRaidObservationMember const& member : groupObservation.members)
+        if (member.rosterMember.guid == action.actorGuid)
+        {
+            actor = &member;
+            ++actorMatches;
+        }
+    return actorMatches == 1u && actor &&
+        actor->rosterMember.IsValid(groupObservation.rosterType) &&
+        actor->rosterMember.participantKind == action.actorKind &&
+        actor->completeness == ObservationCompleteness::Complete &&
+        actor->hasMapObservation &&
+        actor->partition == action.actorPartition &&
+        actor->mapObservation.memberGuid == action.actorGuid &&
+        actor->mapObservation.bindingGeneration == action.actorBindingGeneration &&
+        actor->mapObservation.IsValid();
+}
+
 // A Partial global Group frame may still carry positive events from a
 // Complete actor partition. This builder never treats a missing terminal as
 // a failed action and never infers completion from roster presence.

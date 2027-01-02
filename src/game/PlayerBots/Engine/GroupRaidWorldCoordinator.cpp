@@ -185,9 +185,40 @@ void ProcessGroupRaidWorldFrame(
                     objectiveCandidates);
             if (providerResult == EncounterObjectiveProviderResult::Produced)
             {
+                GroupRaidObservedSpellActionFrame currentSpellActions;
+                if (GroupRaidObservedSpellActionStore::Instance().CopyCurrent(
+                        roster.group, roster.membership, arbitrationNowMs,
+                        GroupRaidObservedSpellActionDefaultMaxAgeMs,
+                        currentSpellActions))
+                {
+                    std::vector<EncounterObjectiveCandidate> unsettledObjectives;
+                    unsettledObjectives.reserve(objectiveCandidates.size());
+                    for (EncounterObjectiveCandidate const& objective :
+                         objectiveCandidates)
+                    {
+                        if (objective.successEvidence.kind !=
+                            EncounterObjectiveEvidenceKind::ObservedSpellAction)
+                        {
+                            unsettledObjectives.push_back(objective);
+                            continue;
+                        }
+                        std::uint8_t contributorCount = 0u;
+                        bool objectiveSatisfied = false;
+                        authority->SettleObservedSpellActionEvidence(
+                            objective, encounterObservation, currentSpellActions,
+                            arbitrationNowMs,
+                            GroupRaidObservedSpellActionDefaultMaxAgeMs,
+                            contributorCount, objectiveSatisfied);
+                        if (!objectiveSatisfied)
+                            unsettledObjectives.push_back(objective);
+                    }
+                    objectiveCandidates.swap(unsettledObjectives);
+                }
+
                 std::vector<AuthorizedAssignment> activeObjectiveAssignments;
                 if (authority->CopyActiveObjectiveAssignments(
-                        arbitrationNowMs, activeObjectiveAssignments))
+                        arbitrationNowMs, activeObjectiveAssignments) &&
+                    !objectiveCandidates.empty())
                 {
                     AppendGroupRaidObjectiveCandidates(
                         observation, objectiveCandidates, activeObjectiveAssignments,

@@ -1587,9 +1587,11 @@ void TestObjectiveOwnerDeathReleasesSeatWithoutTreatingUnknownAsDead()
     Check(deadCandidateAuthority.PublishObservation(explicitlyDead) ==
               AuthorityResult::Accepted,
           "initial-arbitration fixture has an explicit dead owner observation");
+    EncounterObjectiveCandidate deadCandidateObjective = objective;
+    deadCandidateObjective.sourceObservationEpoch.value = 1u;
     std::vector<AuthorizedAssignment> rejected;
     Check(deadCandidateAuthority.Arbitrate({
-              MakeObjectiveAssignment(100u, objective, 0u, 100u)},
+              MakeObjectiveAssignment(100u, deadCandidateObjective, 0u, 100u)},
               120u, rejected) == AuthorityResult::Accepted && rejected.empty(),
           "a Bot explicitly observed dead cannot receive a new objective assignment");
 }

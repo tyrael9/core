@@ -18,6 +18,7 @@ static std::uint32_t const MaxEncounterSpatialObservationAgeMs = 60000u;
 static float const MaxEncounterSpatialCoordinate = 100000.0f;
 static float const MaxEncounterSpatialExtentYards = 500.0f;
 static float const MaxEncounterSpatialAngleRadians = 6.28318530717958647692f;
+static float const MaxEncounterSpatialHalfAngleRadians = 3.1415927f;
 static double const EncounterSpatialGeometryEpsilon = 0.00001;
 
 enum class EncounterSpatialGeometryKind : std::uint8_t
@@ -258,8 +259,7 @@ struct EncounterSpatialGeometry
             halfWidthYards < 0.0f ||
             halfWidthYards > MaxEncounterSpatialExtentYards ||
             halfAngleRadians < 0.0f ||
-            static_cast<double>(halfAngleRadians) >
-                3.14159265358979323846)
+            halfAngleRadians > MaxEncounterSpatialHalfAngleRadians)
             return false;
 
         switch (kind)

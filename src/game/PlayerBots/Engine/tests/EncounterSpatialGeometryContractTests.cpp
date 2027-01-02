@@ -1,5 +1,6 @@
 #include "EncounterSpatialGeometryContract.h"
 
+#include <cmath>
 #include <cstdlib>
 #include <iostream>
 #include <limits>
@@ -100,8 +101,12 @@ void TestCircleAndConeGeometry()
     geometry.origin.orientation = 0.0f;
     geometry.halfAngleRadians = 0.0f;
     Check(!geometry.IsValid(), "cone rejects a zero half-angle");
-    geometry.halfAngleRadians = 3.1415927f;
-    Check(!geometry.IsValid(), "cone rejects an angle above pi");
+    geometry.halfAngleRadians = MaxEncounterSpatialHalfAngleRadians;
+    Check(geometry.IsValid(), "cone accepts its representable pi upper boundary");
+    geometry.halfAngleRadians = std::nextafter(
+        MaxEncounterSpatialHalfAngleRadians,
+        std::numeric_limits<float>::infinity());
+    Check(!geometry.IsValid(), "cone rejects an angle beyond its upper boundary");
 }
 
 void TestLineAndAreaGeometry()

@@ -12,6 +12,7 @@
 #include "Engine/GroupRaidObservationStore.h"
 #include "Engine/EncounterObservationStore.h"
 #include "Engine/GroupRaidObservedSpellAction.h"
+#include "Engine/GroupRaidObservedSpellActionStore.h"
 
 namespace
 {

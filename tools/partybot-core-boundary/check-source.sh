@@ -10267,12 +10267,13 @@ echo "[CoreBoundary] PASS: DecisionTrace public header is independent of the com
 core_combat_simulator="$ROOT/src/game/PlayerBots/Engine/CoreCombatSimulator.cpp"
 if ! grep -Fq 'hostile.creature->SetLevel(1u);' "$core_combat_simulator" ||
    ! grep -Fq 'tank->SetSkill(SKILL_UNARMED,' "$core_combat_simulator" ||
-   ! grep -Fq 'tankUnarmedSkillMax = tank->GetSkillMaxForLevel();' "$core_combat_simulator" ||
+   ! grep -Fq 'uint32 const levelSkillCap = 5u * tank->GetLevel();' "$core_combat_simulator" ||
+   ! grep -Fq 'tankUnarmedSkillMax = tankUnarmedSkillBefore > levelSkillCap' "$core_combat_simulator" ||
    ! grep -Fq 'tankUnarmedSkillAfter = tank->GetBaseWeaponSkillValue(BASE_ATTACK);' "$core_combat_simulator" ||
    ! grep -Fq 'hostileLevelPinnedAtDispatch = hostileLevelAtDispatch == 1u;' "$core_combat_simulator" ||
    ! grep -Fq 'tankUnarmedSkillPinnedAtDispatch' "$core_combat_simulator" ||
    ! grep -Fq 'tankUnarmedSkillPinned=%u' "$core_combat_simulator" ||
-   ! grep -Fq 'hostileLevelPinnedAtDispatch=%u hostileLevelAtDispatch=%u' "$core_combat_simulator" ||
+   ! grep -Fq 'hostileLevelAtDispatch=%u hostileLevelPinnedAtDispatch=%u' "$core_combat_simulator" ||
    ! grep -Fq 'permanentThreatRetained && hostileLevelPinned &&' "$core_combat_simulator"; then
     echo "::error::F62b must pin and report the target level and actual Player melee skill through Core dispatch."
     exit 1

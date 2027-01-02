@@ -41345,7 +41345,9 @@ bool RunEngineCoreWarriorTauntEngineActionSmokeTest(
         // level-pinned. Give this disposable Warrior its level-capped Unarmed
         // skill; do not patch SpellMgr/DBC or bypass Core's hit calculation.
         tankUnarmedSkillBefore = tank->GetBaseWeaponSkillValue(BASE_ATTACK);
-        tankUnarmedSkillMax = tank->GetSkillMaxForLevel();
+        uint32 const levelSkillCap = 5u * tank->GetLevel();
+        tankUnarmedSkillMax = tankUnarmedSkillBefore > levelSkillCap
+            ? tankUnarmedSkillBefore : levelSkillCap;
         tank->SetSkill(SKILL_UNARMED,
                        static_cast<uint16>(tankUnarmedSkillMax),
                        static_cast<uint16>(tankUnarmedSkillMax));
@@ -42474,9 +42476,9 @@ bool RunEngineCoreWarriorTauntEngineActionSmokeTest(
     tankShieldBlockProfileAuditPassed = shieldBlockProfileAuditPassed;
 
     sLog.Out(LOG_BASIC, passed ? LOG_LVL_MINIMAL : LOG_LVL_ERROR,
-        "[PartyBotSimulator] F62b Warrior Taunt Engine action: hostileCreated=%u hostileLevelPinned=%u hostileLevel=%u hostileLevelPinnedAtDispatch=%u hostileLevelAtDispatch=%u tankUnarmedSkillBefore=%u tankUnarmedSkill=%u tankUnarmedSkillMax=%u tankUnarmedSkillPinned=%u tankUnarmedSkillPinnedAtDispatch=%u tankUnarmedSkillAtDispatch=%u tankPlayerCreated=%u victimPlayerCreated=%u groupCreateAttempted=%u groupCreated=%u tankMemberAddAttempted=%u tankMemberAdded=%u groupMembers=%u groupReady=%u defensiveStanceAccepted=%u defensiveStanceApplied=%u snapshotValid=%u spellProfileValid=%u initialVictimSelected=%u candidateSelected=%u tauntGcdCategory=%u tauntDbcGcdMs=%u gcdInjected=%u liveGcdRejected=%u rejectedStatus=%u rejectedResult=%u rejectedReason=%s rejectionNoSideEffect=%u refreshedCandidateSelected=%u castAccepted=%u castResult=%u observationTicks=%u castStillPending=%u targetSwitched=%u threatNormalized=%u auraApplied=%u auraRemoved=%u permanentThreatRetained=%u tankThreatBefore=%.1f victimThreatBefore=%.1f tankThreatAfterCast=%.1f tankThreatAfterAuraRemoval=%.1f tempThreatAfterRemoval=%.1f cleanup=%u.",
+        "[PartyBotSimulator] F62b Warrior Taunt Engine action: hostileCreated=%u hostileLevelPinned=%u hostileLevelAtDispatch=%u hostileLevelPinnedAtDispatch=%u tankUnarmedSkillBefore=%u tankUnarmedSkill=%u tankUnarmedSkillMax=%u tankUnarmedSkillPinned=%u tankUnarmedSkillPinnedAtDispatch=%u tankUnarmedSkillAtDispatch=%u tankPlayerCreated=%u victimPlayerCreated=%u groupCreateAttempted=%u groupCreated=%u tankMemberAddAttempted=%u tankMemberAdded=%u groupMembers=%u groupReady=%u defensiveStanceAccepted=%u defensiveStanceApplied=%u snapshotValid=%u spellProfileValid=%u initialVictimSelected=%u candidateSelected=%u tauntGcdCategory=%u tauntDbcGcdMs=%u gcdInjected=%u liveGcdRejected=%u rejectedStatus=%u rejectedResult=%u rejectedReason=%s rejectionNoSideEffect=%u refreshedCandidateSelected=%u castAccepted=%u castResult=%u observationTicks=%u castStillPending=%u targetSwitched=%u threatNormalized=%u auraApplied=%u auraRemoved=%u permanentThreatRetained=%u tankThreatBefore=%.1f victimThreatBefore=%.1f tankThreatAfterCast=%.1f tankThreatAfterAuraRemoval=%.1f tempThreatAfterRemoval=%.1f cleanup=%u.",
         hostileCreated ? 1u : 0u, hostileLevelPinned ? 1u : 0u,
-        hostileLevelPinnedAtDispatch ? 1u : 0u, hostileLevelAtDispatch,
+        hostileLevelAtDispatch, hostileLevelPinnedAtDispatch ? 1u : 0u,
         tankUnarmedSkillBefore, tankUnarmedSkillAfter, tankUnarmedSkillMax,
         tankUnarmedSkillPinned ? 1u : 0u,
         tankUnarmedSkillPinnedAtDispatch ? 1u : 0u, tankUnarmedSkillAtDispatch,

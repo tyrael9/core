@@ -5,6 +5,8 @@
 #include "GroupRaidAssignmentAuthority.h"
 #include "GroupRaidCandidateProducer.h"
 #include "GroupRaidEncounterObjectiveProviderCatalog.h"
+#include "GroupRaidObservedSpellActionStore.h"
+#include "PartyBotGroupRaidSpellActionCorrelationStore.h"
 
 #include <memory>
 #include <vector>
@@ -18,6 +20,12 @@ void ProcessGroupRaidWorldFrame(
     std::uint32_t observationSampledAtMs,
     std::uint32_t arbitrationNowMs)
 {
+    // Map workers append only detached terminal values. The World thread
+    // drains them after Map fan-out and joins them to current observations below.
+    std::vector<GroupRaidSpellActionTerminalObservation> spellActionTerminals;
+    PartyBotHost::DrainGroupRaidSpellActionTerminalObservations(
+        spellActionTerminals);
+
     // The World thread is the single reduction/publication point after every
     // Map partition has finished its current observation tick.
     std::vector<GroupRosterCursor> currentGroupRosters;
@@ -112,6 +120,29 @@ void ProcessGroupRaidWorldFrame(
                 roster.group, roster.membership, arbitrationNowMs,
                 EncounterObservationDefaultMaxSourceAgeMs(), encounterObservation))
         {
+            std::vector<GroupRaidSpellActionTerminalObservation> groupSpellTerminals;
+            for (GroupRaidSpellActionTerminalObservation const& event :
+                 spellActionTerminals)
+                if (event.encounter.group == roster.group)
+                    groupSpellTerminals.push_back(event);
+
+            GroupRaidObservedSpellActionFrame spellActionFrame;
+            GroupRaidObservedSpellActionBuildResult const spellActionResult =
+                BuildGroupRaidObservedSpellActionFrame(
+                    observation, encounterObservation, groupSpellTerminals,
+                    arbitrationNowMs, GroupRaidObservedSpellActionDefaultMaxAgeMs,
+                    spellActionFrame);
+            if ((spellActionResult ==
+                     GroupRaidObservedSpellActionBuildResult::Accepted ||
+                 spellActionResult ==
+                     GroupRaidObservedSpellActionBuildResult::NoPositiveActions) &&
+                spellActionFrame.IsValid())
+                GroupRaidObservedSpellActionStore::Instance().Publish(
+                    spellActionFrame);
+            else
+                GroupRaidObservedSpellActionStore::Instance().RetireGroup(
+                    roster.group);
+
             EncounterObjectiveProviderResult const providerResult =
                 GroupRaidEncounterObjectiveProviderCatalog::Instance().BuildCandidates(
                     observation, encounterObservation, arbitrationNowMs,
@@ -128,12 +159,17 @@ void ProcessGroupRaidWorldFrame(
                 }
             }
         }
+        else
+            GroupRaidObservedSpellActionStore::Instance().RetireGroup(
+                roster.group);
 
         std::vector<AuthorizedAssignment> accepted;
         authority->Arbitrate(batch.candidates, arbitrationNowMs, accepted);
     }
 
     assignmentRegistry.RetireAbsentGroups(activeGroupIdentities);
+    GroupRaidObservedSpellActionStore::Instance().RetireAbsentGroups(
+        activeGroupIdentities);
 }
 
 } // namespace GroupRaid

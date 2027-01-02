@@ -59,6 +59,33 @@ struct GroupRaidSpellActionTerminalObservation
 };
 
 // Human and Bot participants share this accepted positive-hit value.
+
+struct GroupRaidSpellActionPendingObservation
+{
+    GroupIdentity group;
+    MembershipGeneration membership;
+    EncounterIdentity encounter;
+    MapPartitionIdentity actorPartition;
+    MemberBindingGeneration actorBindingGeneration;
+    std::uint64_t spellRuntimeId = 0;
+    Guid actorGuid = 0;
+    std::uint32_t spellId = 0;
+    std::uint32_t startedAtMs = 0;
+    GroupParticipantKind actorKind = GroupParticipantKind::Unknown;
+
+    bool IsValid() const
+    {
+        return group.IsValid() && encounter.IsValid() &&
+            encounter.group == group && membership.IsValid() &&
+            actorPartition.IsValid() && actorBindingGeneration.IsValid() &&
+            spellRuntimeId != 0 && actorGuid != 0 && spellId != 0 &&
+            (actorKind == GroupParticipantKind::Human ||
+             actorKind == GroupParticipantKind::Bot);
+    }
+};
+
+// Prepare-time identity only. The World reducer revalidates it and adds
+// current Group/Encounter epochs after the next World observation barrier.
 struct GroupRaidObservedSpellAction
 {
     EncounterIdentity encounter;

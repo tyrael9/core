@@ -1,4 +1,5 @@
 #include "GroupRaidObservedSpellAction.h"
+#include "GroupRaidObservedSpellActionStore.h"
 
 #include <cstdlib>
 #include <iostream>
@@ -315,6 +316,44 @@ void TestPositiveSpellActionMustMatchExactObjectiveIdentityAndTarget()
               frame, frame.actions[0], objective),
           "spell action evidence cannot settle a non-spell objective predicate");
 }
+
+void TestPublishedPositiveActionFrameIsCurrentGroupScopedAndBounded()
+{
+    GroupRaidObservedSpellActionStore& store =
+        GroupRaidObservedSpellActionStore::Instance();
+    store.ClearForTests();
+
+    GroupRaidObservation group = MakeGroupObservation();
+    EncounterObservationFrame encounter = MakeEncounterObservation(group);
+    std::vector<GroupRaidSpellActionTerminalObservation> events;
+    events.push_back(MakeTerminal(group, encounter, 100u,
+        GroupParticipantKind::Human, 900u, 110u, 11u));
+    GroupRaidObservedSpellActionFrame frame;
+    Check(BuildGroupRaidObservedSpellActionFrame(
+              group, encounter, events, 10100u, 5000u, frame) ==
+              GroupRaidObservedSpellActionBuildResult::Accepted,
+          "positive action frame is built before publication");
+    Check(store.Publish(frame), "valid positive action frame publishes");
+
+    GroupRaidObservedSpellActionFrame copied;
+    Check(store.CopyCurrent(group.group, group.membership, 10100u, 5000u, copied) &&
+              copied.IsValid() && copied.actions.size() == 1u,
+          "current frame is copied only for its exact Group and membership");
+
+    MembershipGeneration staleMembership = group.membership;
+    ++staleMembership.value;
+    Check(!store.CopyCurrent(group.group, staleMembership, 10100u, 5000u, copied),
+          "old membership generation cannot read the current contribution frame");
+    Check(!store.CopyCurrent(group.group, group.membership, 16001u, 5000u, copied),
+          "expired positive evidence frame is not exposed as current");
+
+    std::vector<GroupIdentity> noActiveGroups;
+    store.RetireAbsentGroups(noActiveGroups);
+    Check(!store.CopyCurrent(group.group, group.membership, 10100u, 5000u, copied),
+          "World-frame retirement removes groups no longer in the active roster");
+    store.ClearForTests();
+}
+
 }
 
 int main()
@@ -326,6 +365,7 @@ int main()
     TestStaleEventsAndDuplicateSpellTargetsAreNotPublished();
     TestRosterPresenceAloneDoesNotCreateAContribution();
     TestPositiveSpellActionMustMatchExactObjectiveIdentityAndTarget();
+    TestPublishedPositiveActionFrameIsCurrentGroupScopedAndBounded();
     if (failures) return EXIT_FAILURE;
     std::cout << "PASS: Group/Raid observed spell action evidence tests" << std::endl;
     return EXIT_SUCCESS;

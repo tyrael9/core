@@ -198,6 +198,8 @@ set (game_SRCS
     PlayerBots/PartyBotMapObjectLifecycleObserver.cpp
     PlayerBots/PartyBotItemUseObserver.cpp
     PlayerBots/PartyBotSpellActionObserver.cpp
+    PlayerBots/PartyBotGroupRaidSpellActionObserver.cpp
+    PlayerBots/PartyBotGroupRaidSpellActionCorrelationStore.cpp
     PlayerBots/PartyBotPointMovementObserver.cpp
     PlayerBots/PartyBotSpellActionCorrelationStore.cpp
     PlayerBots/PartyBotItemUseCorrelationStore.cpp

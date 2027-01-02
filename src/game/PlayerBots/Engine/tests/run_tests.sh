@@ -266,6 +266,10 @@ c++ -std=c++14 -Wall -Wextra -pedantic -fsyntax-only \
 # Positive spell contribution evidence is a detached shared Group/Map value contract.
 c++ -std=c++14 -Wall -Wextra -pedantic -fsyntax-only \
     -I "$ROOT/src/game/PlayerBots/Engine" \
+    "$ROOT/src/game/PlayerBots/Engine/tests/GroupRaidObservedSpellActionStoreHeaderBoundaryTests.cpp"
+
+c++ -std=c++14 -Wall -Wextra -pedantic -fsyntax-only \
+    -I "$ROOT/src/game/PlayerBots/Engine" \
     "$ROOT/src/game/PlayerBots/Engine/tests/GroupRaidObservedSpellActionHeaderBoundaryTests.cpp"
 
 # Assignment lifecycle rows/events and transition policy do not require the

@@ -2,6 +2,7 @@
 #include "PartyBotMapObserver.h"
 #include "PartyBotItemUseObserver.h"
 #include "PartyBotSpellActionObserver.h"
+#include "PartyBotGroupRaidSpellActionObserver.h"
 #include "PartyBotPointMovementObserver.h"
 #include "PartyBotMapSnapshotObserver.h"
 #include "PartyBotMapObjectLifecycleObserver.h"
@@ -116,10 +117,22 @@ bool RegisterPartyBotMapObserver()
         UnregisterMapRuntimeObserver(&s_partyBotMapObserver);
         return false;
     }
+
+    if (!RegisterPartyBotGroupRaidSpellActionObserver())
+    {
+        UnregisterPartyBotMapObjectLifecycleObserver();
+        UnregisterPartyBotMapSnapshotObserver();
+        UnregisterPartyBotPointMovementObserver();
+        UnregisterPartyBotSpellActionObserver();
+        UnregisterPartyBotItemUseObserver();
+        UnregisterMapRuntimeObserver(&s_partyBotMapObserver);
+        return false;
+    }
     return true;
 }
 void UnregisterPartyBotMapObserver()
 {
+    UnregisterPartyBotGroupRaidSpellActionObserver();
     UnregisterPartyBotMapObjectLifecycleObserver();
     UnregisterPartyBotMapSnapshotObserver();
     UnregisterPartyBotPointMovementObserver();

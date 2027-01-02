@@ -258,7 +258,8 @@ struct EncounterSpatialGeometry
             halfWidthYards < 0.0f ||
             halfWidthYards > MaxEncounterSpatialExtentYards ||
             halfAngleRadians < 0.0f ||
-            halfAngleRadians > 3.14159265358979323846f)
+            static_cast<double>(halfAngleRadians) >
+                3.14159265358979323846)
             return false;
 
         switch (kind)

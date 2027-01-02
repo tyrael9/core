@@ -1678,7 +1678,7 @@ void TestObjectiveSubjectDeathReleasesSeatsWithoutTreatingAbsenceAsDeath()
           "a newer Complete Group frame can arbitrate after target death");
     objective.sourceObservationEpoch.value = 2u;
     EncounterObjectiveCandidate otherObjective =
-        MakeObjective(900u, 0x7b41u, 1u, 41u, 1u, 1u, 1u);
+        MakeObjective(901u, 0x7b41u, 1u, 41u, 1u, 1u, 1u);
     otherObjective.sourceObservationEpoch.value = 2u;
     std::vector<AuthorizedAssignment> afterDeath;
     Check(authority.Arbitrate({

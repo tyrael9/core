@@ -162,8 +162,17 @@ namespace
         EncounterObservationFrame encounter;
         if (!CopyCurrentEncounterObservation(
                 snapshot.groupIdentity, group.membership, nowMs,
-                MaxEncounterSpatialFrameAgeMs, encounter) ||
-            encounter.lifecycle != EncounterLifecycleState::Active ||
+                MaxEncounterSpatialFrameAgeMs, encounter))
+            return failClosed();
+
+        // An exact current Inactive/Ended Group-wide observation is positive
+        // evidence that there is no active spatial Encounter. Do not confuse
+        // it with Unknown/missing evidence, and do not turn it into Movement
+        // Partial merely because this local PartyCoordinator has a combat ID.
+        if (IsAuthoritativelyInactiveSpatialEncounter(encounter.lifecycle))
+            return true;
+
+        if (encounter.lifecycle != EncounterLifecycleState::Active ||
             encounter.encounter.group != snapshot.groupIdentity ||
             encounter.membership != group.membership ||
             !encounter.epoch.IsValid())

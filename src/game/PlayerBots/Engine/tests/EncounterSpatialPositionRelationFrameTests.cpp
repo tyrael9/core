@@ -717,6 +717,22 @@ void TestSpatialConstraintsUseLocalShardEncounterToken()
 }
 
 
+void TestSpatialEncounterLifecycleDistinguishesInactiveFromUnknown()
+{
+    Check(IsAuthoritativelyInactiveSpatialEncounter(
+              EncounterLifecycleState::Inactive),
+          "a current Inactive Group-wide lifecycle is authoritative absence");
+    Check(IsAuthoritativelyInactiveSpatialEncounter(
+              EncounterLifecycleState::Ended),
+          "a current Ended Group-wide lifecycle is authoritative absence");
+    Check(!IsAuthoritativelyInactiveSpatialEncounter(
+              EncounterLifecycleState::Active),
+          "an Active Group-wide lifecycle still requires the spatial source chain");
+    Check(!IsAuthoritativelyInactiveSpatialEncounter(
+              EncounterLifecycleState::Unknown),
+          "Unknown is not treated as absence and must fail closed");
+}
+
 void TestHardActionConstraintSetMergeCoverageAndConflicts()
 {
     using namespace PartyBotEngine;
@@ -859,6 +875,7 @@ int main()
     TestSpatialIntentProviderPartialCoverageIsPreserved();
     TestSpatialIntentFrameStoreExactSourceFencesAndRetirement();
     TestSpatialConstraintsUseLocalShardEncounterToken();
+    TestSpatialEncounterLifecycleDistinguishesInactiveFromUnknown();
     TestHardActionConstraintSetMergeCoverageAndConflicts();
     if(failures){std::cerr<<"Spatial position relation/intent failures: "<<failures<<std::endl;return EXIT_FAILURE;}
     std::cout<<"PASS: Encounter spatial position relation/intent frame tests"<<std::endl;

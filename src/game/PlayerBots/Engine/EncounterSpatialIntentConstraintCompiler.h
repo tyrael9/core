@@ -288,6 +288,16 @@ inline EncounterSpatialIntentValidationResult ValidateEncounterSpatialIntentFram
         ? Result::AcceptedPartial : Result::AcceptedComplete;
 }
 
+// A fresh current Group-wide frame that authoritatively ended an
+// Encounter means no spatial encounter constraints should be applied.
+// Unknown/missing/stale observations are not inactive and remain fail-closed.
+inline bool IsAuthoritativelyInactiveSpatialEncounter(
+    EncounterLifecycleState lifecycle)
+{
+    return lifecycle == EncounterLifecycleState::Inactive ||
+        lifecycle == EncounterLifecycleState::Ended;
+}
+
 enum class EncounterSpatialConstraintBuildResult : std::uint8_t
 {
     BuiltNotConfigured, BuiltPartial, BuiltComplete,

@@ -277,16 +277,15 @@ void ProcessGroupRaidWorldFrame(
                 roster.group, roster.membership, arbitrationNowMs,
                 EncounterObservationDefaultMaxSourceAgeMs(), encounterObservation))
         {
-            // Only a complete current lifecycle frame can retire objective
-            // responsibility. Missing, stale or Partial frames are unknown,
-            // never evidence that an Encounter ended.
-            if (encounterObservation.group == roster.group &&
-                encounterObservation.membership == roster.membership &&
-                encounterObservation.epoch.IsValid() &&
-                encounterObservation.encounter.IsValid() &&
-                encounterObservation.completeness == ObservationCompleteness::Complete &&
-                (encounterObservation.lifecycle == EncounterLifecycleState::Active ||
-                 encounterObservation.lifecycle == EncounterLifecycleState::Ended))
+            // Lifecycle has independent authority from the subject census.
+            // The Store emits Ended only after all expected Group Map
+            // partitions provide fresh authoritative Inactive through the
+            // settle window; a Partial subject census must not suppress that
+            // signal. Unknown, stale and wrong-identity frames remain fenced.
+            if (IsCurrentEncounterLifecycleObservation(
+                    encounterObservation, roster.group, roster.membership,
+                    arbitrationNowMs,
+                    EncounterObservationDefaultMaxSourceAgeMs()))
                 authority->ReconcileEncounterLifecycle(
                     encounterObservation.encounter,
                     encounterObservation.lifecycle == EncounterLifecycleState::Active);

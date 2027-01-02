@@ -1222,6 +1222,9 @@ void TestAuthoritativeActivityIndependentFromPartialSubjectCensus()
           frame.lifecycle == EncounterLifecycleState::Active &&
           frame.completeness == ObservationCompleteness::Partial,
           "positive combat starts an encounter without a complete subject census");
+    Check(IsCurrentEncounterLifecycleObservation(
+              frame, group, membership, 2000, 500),
+          "a fresh Active lifecycle is consumable despite Partial subject census");
     std::uint64_t const encounterId = frame.encounter.encounterId;
 
     a[0] = MakeMapObservation(group, membership, mapA, 2050,
@@ -1296,6 +1299,28 @@ void TestAuthoritativeActivityIndependentFromPartialSubjectCensus()
           frame.completeness == ObservationCompleteness::Partial &&
           frame.encounter.encounterId == encounterId,
           "authoritative lifecycle can end after settle without upgrading subject completeness");
+    Check(IsCurrentEncounterLifecycleObservation(
+              frame, group, membership, 2650, 500),
+          "a fresh Ended lifecycle is consumable despite Partial subject census");
+
+    EncounterObservationFrame unknown = frame;
+    unknown.completeness = ObservationCompleteness::Unknown;
+    Check(!IsCurrentEncounterLifecycleObservation(
+              unknown, group, membership, 2650, 500),
+          "Unknown subject census never authorizes lifecycle reconciliation");
+    Check(!IsCurrentEncounterLifecycleObservation(
+              frame, group, membership, 3151, 500),
+          "stale lifecycle frame cannot retire objective work");
+    MembershipGeneration wrongMembership = membership;
+    ++wrongMembership.value;
+    Check(!IsCurrentEncounterLifecycleObservation(
+              frame, group, wrongMembership, 2650, 500),
+          "lifecycle frame from an older Group membership cannot be consumed");
+    GroupIdentity wrongGroup = group;
+    ++wrongGroup.generation;
+    Check(!IsCurrentEncounterLifecycleObservation(
+              frame, wrongGroup, membership, 2650, 500),
+          "lifecycle frame from a different Group lifetime cannot be consumed");
 
     ClearEncounterObservationStoresForTests();
 }

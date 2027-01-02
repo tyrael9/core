@@ -37,6 +37,34 @@ inline bool EncounterObservationSampleAge(
     return ageMs <= maxAgeMs;
 }
 
+// Encounter lifecycle is derived from the Group's exact expected Map set
+// and authoritative Map activity, not from the independently Partial subject
+// census. The Store emits Active from positive current activity (or preserves
+// an already-active session through Unknown); it emits Ended only after every
+// expected Map has fresh authoritative Inactive through the settle window.
+// Callers still require the current Complete Group observation/Authority gate.
+inline bool IsCurrentEncounterLifecycleObservation(
+    EncounterObservationFrame const& observation,
+    GroupIdentity const& expectedGroup,
+    MembershipGeneration expectedMembership,
+    std::uint32_t nowMs, std::uint32_t maxAgeMs)
+{
+    std::uint32_t ageMs = 0;
+    return expectedGroup.IsValid() && expectedMembership.IsValid() &&
+        observation.group == expectedGroup &&
+        observation.membership == expectedMembership &&
+        observation.encounter.IsValid() &&
+        observation.encounter.group == expectedGroup &&
+        observation.epoch.IsValid() &&
+        IsValidObservationCompleteness(observation.completeness) &&
+        observation.completeness != ObservationCompleteness::Unknown &&
+        IsValidEncounterLifecycleState(observation.lifecycle) &&
+        (observation.lifecycle == EncounterLifecycleState::Active ||
+         observation.lifecycle == EncounterLifecycleState::Ended) &&
+        EncounterObservationSampleAge(
+            nowMs, observation.sampledAtMs, maxAgeMs, ageMs);
+}
+
 inline bool EncounterObservationPartitionLess(
     EncounterObservationPartition const& left,
     EncounterObservationPartition const& right)

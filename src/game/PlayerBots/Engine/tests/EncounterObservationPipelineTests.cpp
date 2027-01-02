@@ -1238,6 +1238,106 @@ void TestEncounterMapObjectRosterLifecycleAndLifetime()
     ClearEncounterObservationStoresForTests();
 }
 
+void TestTerminalRemovalIsPublishedWithPartialSubjectCensus()
+{
+    ClearEncounterObservationStoresForTests();
+    GroupIdentity const group = MakeGroup();
+    MembershipGeneration const membership = MakeMembership();
+    MapPartitionIdentity const map = MakePartition(309, 74, 25);
+    std::vector<GroupIdentity> const activeGroups(1, group);
+
+    Check(ObserveEncounterMapObjectLifecycle(
+              map, 9901u, 14507u, EncounterSubjectKind::Creature, true),
+          "source Creature Add is retained in the exact Map roster");
+    Check(ObserveEncounterMapObjectLifecycle(
+              map, 9901u, 14507u, EncounterSubjectKind::Creature, false,
+              EncounterMapObjectRemovalKind::GridUnload),
+          "GridUnload is recorded as a residency transition");
+    std::vector<EncounterMapObjectIdentity> removals;
+    bool removalsTruncated = false;
+    Check(CopyEncounterMapObjectRemovalRoster(
+              map, removals, removalsTruncated) &&
+          removals.empty() && !removalsTruncated,
+          "GridUnload does not create a terminal-removal fact");
+
+    EncounterMapPartitionObservation observation = MakeMapObservation(
+        group, membership, map, 3000u, EncounterMapActivityState::Active, {});
+    observation.completeness = ObservationCompleteness::Partial;
+    observation.removedObjects = removals;
+    PublishEncounterMapPartitionObservationFrame(map, 3000u, {observation});
+    BeginEncounterObservationWorldFrame();
+    ProcessEncounterObservationGroupFrame(
+        MakeGroupObservation(group, membership, {map}, 3000u),
+        3000u, 500u, 100u, 500u);
+    EndEncounterObservationWorldFrame(activeGroups);
+
+    EncounterObservationFrame frame;
+    Check(CopyCurrentEncounterObservation(
+              group, membership, 3000u, 500u, frame) &&
+          frame.completeness == ObservationCompleteness::Partial &&
+          frame.removedSubjects.empty(),
+          "a missing subject in a Partial census remains absence, not Despawn evidence");
+
+    Check(ObserveEncounterMapObjectLifecycle(
+              map, 9901u, 14507u, EncounterSubjectKind::Creature, true),
+          "grid reload positively re-adds the Creature");
+    Check(ObserveEncounterMapObjectLifecycle(
+              map, 9901u, 14507u, EncounterSubjectKind::Creature, false,
+              EncounterMapObjectRemovalKind::Terminal),
+          "permanent world removal is recorded as a terminal event");
+    Check(CopyEncounterMapObjectRemovalRoster(
+              map, removals, removalsTruncated) &&
+          removals.size() == 1u && !removalsTruncated &&
+          removals.front().guid == 9901u,
+          "exact terminal removal is retained in the Map lifetime ledger");
+
+    observation = MakeMapObservation(
+        group, membership, map, 3050u, EncounterMapActivityState::Active, {});
+    observation.completeness = ObservationCompleteness::Partial;
+    observation.removedObjects = removals;
+    PublishEncounterMapPartitionObservationFrame(map, 3050u, {observation});
+    BeginEncounterObservationWorldFrame();
+    ProcessEncounterObservationGroupFrame(
+        MakeGroupObservation(group, membership, {map}, 3050u),
+        3050u, 500u, 100u, 500u);
+    EndEncounterObservationWorldFrame(activeGroups);
+
+    Check(CopyCurrentEncounterObservation(
+              group, membership, 3050u, 500u, frame) &&
+          frame.completeness == ObservationCompleteness::Partial &&
+          frame.removedSubjects.size() == 1u &&
+          frame.removedSubjects.front().guid == 9901u &&
+          frame.removedSubjects.front().kind == EncounterSubjectKind::Creature &&
+          frame.removedSubjects.front().sourcePartition == map,
+          "terminal removal crosses into the detached Encounter frame under Partial census");
+    Check(ValidateEncounterObservationFrame(
+              frame, group, membership, 3050u, 500u) ==
+              EncounterObservationValidationResult::AcceptedPartial,
+          "an exact terminal-removal fact is contract-valid in a Partial Encounter frame");
+
+    observation = MakeMapObservation(
+        group, membership, map, 3100u, EncounterMapActivityState::Active, {});
+    observation.completeness = ObservationCompleteness::Partial;
+    observation.removedObjects = removals;
+    observation.removedObjectsTruncated = true;
+    PublishEncounterMapPartitionObservationFrame(map, 3100u, {observation});
+    BeginEncounterObservationWorldFrame();
+    ProcessEncounterObservationGroupFrame(
+        MakeGroupObservation(group, membership, {map}, 3100u),
+        3100u, 500u, 100u, 500u);
+    EndEncounterObservationWorldFrame(activeGroups);
+    Check(CopyCurrentEncounterObservation(
+              group, membership, 3100u, 500u, frame) &&
+          frame.removedSubjectPartitionsTruncated.size() == 1u &&
+          frame.removedSubjectPartitionsTruncated.front() == map &&
+          ValidateEncounterObservationFrame(
+              frame, group, membership, 3100u, 500u) ==
+              EncounterObservationValidationResult::AcceptedPartial,
+          "removal-history overflow is explicit and scoped to the exact current Map lifetime");
+
+    ClearEncounterObservationStoresForTests();
+}
+
 void TestAuthoritativeActivityIndependentFromPartialSubjectCensus()
 {
     ClearEncounterObservationStoresForTests();

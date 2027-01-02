@@ -34,6 +34,14 @@ enum class EncounterObservationValidationResult : std::uint8_t
     InvalidSubject,
     DuplicateSubject,
     SubjectPartitionMissing,
+    TooManyRemovedSubjects,
+    InvalidRemovedSubject,
+    DuplicateRemovedSubject,
+    RemovedSubjectPartitionMissing,
+    RemovedSubjectAlsoPresent,
+    TooManyRemovedSubjectPartitions,
+    InvalidRemovedSubjectPartition,
+    DuplicateRemovedSubjectPartition,
     TooManyInstanceSourcePartitions,
     InvalidInstanceSourcePartition,
     DuplicateInstanceSourcePartition,
@@ -287,6 +295,63 @@ inline EncounterObservationValidationResult ValidateEncounterObservationFrame(
                 SameEncounterPartitionIdentity(
                     frame.subjects[j].sourcePartition, subject.sourcePartition))
                 return EncounterObservationValidationResult::DuplicateSubject;
+    }
+
+    if (frame.removedSubjects.size() > MaxEncounterObservationSubjects)
+        return EncounterObservationValidationResult::TooManyRemovedSubjects;
+    if (frame.removedSubjectPartitionsTruncated.size() >
+        MaxEncounterObservationPartitions)
+        return EncounterObservationValidationResult::TooManyRemovedSubjectPartitions;
+
+    for (std::size_t i = 0; i < frame.removedSubjects.size(); ++i)
+    {
+        EncounterSubjectRemovalObservation const& removed =
+            frame.removedSubjects[i];
+        if (!removed.IsValid())
+            return EncounterObservationValidationResult::InvalidRemovedSubject;
+        EncounterObservationPartition const* partition = nullptr;
+        for (EncounterObservationPartition const& candidate : frame.partitions)
+            if (SameEncounterPartitionIdentity(
+                    candidate.identity, removed.sourcePartition) &&
+                candidate.fresh && candidate.usable)
+            {
+                partition = &candidate;
+                break;
+            }
+        if (!partition)
+            return EncounterObservationValidationResult::RemovedSubjectPartitionMissing;
+        for (std::size_t j = 0; j < i; ++j)
+            if (frame.removedSubjects[j].guid == removed.guid &&
+                SameEncounterPartitionIdentity(
+                    frame.removedSubjects[j].sourcePartition,
+                    removed.sourcePartition))
+                return EncounterObservationValidationResult::DuplicateRemovedSubject;
+        for (EncounterSubjectObservation const& subject : frame.subjects)
+            if (subject.guid == removed.guid &&
+                SameEncounterPartitionIdentity(
+                    subject.sourcePartition, removed.sourcePartition))
+                return EncounterObservationValidationResult::RemovedSubjectAlsoPresent;
+    }
+
+    for (std::size_t i = 0;
+         i < frame.removedSubjectPartitionsTruncated.size(); ++i)
+    {
+        MapPartitionIdentity const& truncated =
+            frame.removedSubjectPartitionsTruncated[i];
+        bool current = false;
+        for (EncounterObservationPartition const& partition : frame.partitions)
+            if (partition.identity == truncated && partition.fresh &&
+                partition.usable)
+            {
+                current = true;
+                break;
+            }
+        if (!truncated.IsValid() || !current)
+            return EncounterObservationValidationResult::InvalidRemovedSubjectPartition;
+        for (std::size_t j = 0; j < i; ++j)
+            if (SameEncounterPartitionIdentity(
+                    frame.removedSubjectPartitionsTruncated[j], truncated))
+                return EncounterObservationValidationResult::DuplicateRemovedSubjectPartition;
     }
 
     for (EncounterObservationInstanceSourcePartition const& sourcePartition :

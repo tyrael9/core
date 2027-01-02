@@ -240,6 +240,20 @@ struct EncounterSubjectObservation
     EncounterGameObjectStateObservation gameObjectState;
 };
 
+struct EncounterSubjectRemovalObservation
+{
+    Guid guid = 0;
+    std::uint32_t entry = 0;
+    EncounterSubjectKind kind = EncounterSubjectKind::Unknown;
+    MapPartitionIdentity sourcePartition;
+
+    bool IsValid() const
+    {
+        return guid != 0 && entry != 0 &&
+            IsValidEncounterSubjectKind(kind) && sourcePartition.IsValid();
+    }
+};
+
 // One Map worker publishes one complete or explicitly incomplete value frame
 // for each Group it observed. Epochs are assigned by the Engine store, not Host.
 // Engine-owned copy of the curated instance-script roster. This contract is
@@ -487,6 +501,10 @@ struct EncounterMapPartitionObservation
     bool activityAuthoritative = false;
     EncounterInstanceSourceSnapshot instanceSources;
     std::vector<EncounterSubjectObservation> subjects;
+    // Positive terminal removals are independent of subject-census coverage.
+    // Grid unloads are intentionally excluded from this value list.
+    std::vector<EncounterMapObjectIdentity> removedObjects;
+    bool removedObjectsTruncated = false;
 };
 
 struct EncounterMapPartitionCursor
@@ -501,6 +519,8 @@ struct EncounterMapPartitionCursor
     bool activityAuthoritative = false;
     EncounterInstanceSourceSnapshot instanceSources;
     std::vector<EncounterSubjectObservation> subjects;
+    std::vector<EncounterMapObjectIdentity> removedObjects;
+    bool removedObjectsTruncated = false;
     bool initialized = false;
     bool hasCompleteObservation = false;
 };
@@ -540,7 +560,8 @@ enum class EncounterObservationIssue : std::uint32_t
     // Optional instance-script source diagnostics. These bits never upgrade
     // or downgrade the independent Creature/GameObject subject-census completeness.
     InstanceSourceSchemaConflict = 1u << 9,
-    InvalidInstanceSource = 1u << 10
+    InvalidInstanceSource = 1u << 10,
+    RemovedObjectHistoryTruncated = 1u << 11
 };
 
 inline std::uint32_t EncounterObservationIssueMask(EncounterObservationIssue issue)
@@ -585,6 +606,10 @@ struct EncounterObservationFrame
     // never flattened across separate dungeon/instance lifetimes.
     std::vector<EncounterObservationInstanceSourcePartition> instanceSourcePartitions;
     std::vector<EncounterSubjectObservation> subjects;
+    // Exact positive terminal-removal events from fresh Map partitions.
+    std::vector<EncounterSubjectRemovalObservation> removedSubjects;
+    // Bounded removal history overflow is explicit and scoped to one Map lifetime.
+    std::vector<MapPartitionIdentity> removedSubjectPartitionsTruncated;
 };
 
 } // namespace GroupRaid

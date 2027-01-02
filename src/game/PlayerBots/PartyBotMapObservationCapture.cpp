@@ -813,6 +813,12 @@ MapMemberPartitionFrame CapturePartyBotMapMemberPartitionFrame(
     }
     (void)mapObjectRosterTruncated;
 
+    std::vector<EncounterMapObjectIdentity> mapObjectRemovals;
+    bool mapObjectRemovalsTruncated = false;
+    bool const haveMapObjectRemovals = owningMap &&
+        CopyEncounterMapObjectRemovalRoster(
+            captured.partition, mapObjectRemovals, mapObjectRemovalsTruncated);
+
     captured.observations.reserve(observationsByGroup.size());
     for (auto& entry : observationsByGroup)
         captured.observations.push_back(std::move(entry.second));
@@ -836,6 +842,9 @@ MapMemberPartitionFrame CapturePartyBotMapMemberPartitionFrame(
             for (auto const& subject : subjects->second)
                 encounter.subjects.push_back(subject.second);
         }
+        if (haveMapObjectRemovals)
+            encounter.removedObjects = mapObjectRemovals;
+        encounter.removedObjectsTruncated = mapObjectRemovalsTruncated;
         captured.encounterObservations.push_back(std::move(encounter));
     }
 

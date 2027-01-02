@@ -143,8 +143,22 @@ inline EncounterMapPartitionApplyResult ApplyEncounterMapPartitionObservation(
     bool const membershipChanged = cursor.initialized &&
         observation.membership != cursor.membership;
 
-    if (observation.subjects.size() > MaxEncounterObservationSubjects)
+    if (observation.subjects.size() > MaxEncounterObservationSubjects ||
+        observation.removedObjects.size() > MaxEncounterObservationSubjects)
         return EncounterMapPartitionApplyResult::InvalidSubject;
+
+    for (std::size_t i = 0; i < observation.removedObjects.size(); ++i)
+    {
+        EncounterMapObjectIdentity const& removed = observation.removedObjects[i];
+        if (!removed.IsValid())
+            return EncounterMapPartitionApplyResult::InvalidSubject;
+        for (std::size_t j = 0; j < i; ++j)
+            if (observation.removedObjects[j].guid == removed.guid)
+                return EncounterMapPartitionApplyResult::DuplicateSubject;
+        for (EncounterSubjectObservation const& subject : observation.subjects)
+            if (subject.guid == removed.guid)
+                return EncounterMapPartitionApplyResult::InvalidSubject;
+    }
 
     std::vector<EncounterSubjectObservation> canonical = observation.subjects;
     for (EncounterSubjectObservation const& subject : canonical)
@@ -178,6 +192,8 @@ inline EncounterMapPartitionApplyResult ApplyEncounterMapPartitionObservation(
         // These are positive facts copied from this Partial frame only. Do not
         // retain any subject from an earlier complete/partial publication.
         cursor.subjects.swap(canonical);
+        cursor.removedObjects = observation.removedObjects;
+        cursor.removedObjectsTruncated = observation.removedObjectsTruncated;
         cursor.initialized = true;
         cursor.hasCompleteObservation = false;
         return EncounterMapPartitionApplyResult::AcceptedIncomplete;
@@ -206,6 +222,8 @@ inline EncounterMapPartitionApplyResult ApplyEncounterMapPartitionObservation(
         cursor.activity != EncounterMapActivityState::Unknown;
     cursor.instanceSources = observation.instanceSources;
     cursor.subjects.swap(canonical);
+    cursor.removedObjects = observation.removedObjects;
+    cursor.removedObjectsTruncated = observation.removedObjectsTruncated;
     cursor.initialized = true;
     cursor.hasCompleteObservation = true;
     return EncounterMapPartitionApplyResult::AcceptedComplete;

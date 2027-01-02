@@ -291,6 +291,8 @@ inline EncounterObservationReductionResult ReduceEncounterObservation(
             std::uint64_t, Guid> EncounterSubjectKey;
         std::map<EncounterSubjectKey, EncounterSubjectObservation> subjectsByGuid;
         std::map<EncounterSubjectKey, bool> duplicateSubjects;
+        std::map<EncounterSubjectKey, EncounterSubjectRemovalObservation>
+            removedSubjectsByKey;
         for (EncounterObservationPartition const& stamp : reduced.partitions)
         {
             if (!stamp.usable)
@@ -333,6 +335,39 @@ inline EncounterObservationReductionResult ReduceEncounterObservation(
                     conflictingSourceSchemas[sourceSetId] = true;
             }
             reduced.instanceSourcePartitions.push_back(sourceValues);
+
+            for (EncounterMapObjectIdentity const& removed : source->removedObjects)
+            {
+                if (!removed.IsValid())
+                {
+                    complete = false;
+                    reduced.issues |= EncounterObservationIssueMask(
+                        EncounterObservationIssue::InvalidSubject);
+                    continue;
+                }
+                EncounterSubjectKey const key(
+                    source->partition.mapId,
+                    source->partition.instanceId,
+                    source->partition.lifetimeGeneration, removed.guid);
+                EncounterSubjectRemovalObservation value;
+                value.guid = removed.guid;
+                value.entry = removed.entry;
+                value.kind = removed.kind;
+                value.sourcePartition = source->partition;
+                if (!removedSubjectsByKey.emplace(key, value).second)
+                {
+                    complete = false;
+                    reduced.issues |= EncounterObservationIssueMask(
+                        EncounterObservationIssue::DuplicateSubject);
+                }
+            }
+            if (source->removedObjectsTruncated)
+            {
+                reduced.removedSubjectPartitionsTruncated.push_back(
+                    source->partition);
+                reduced.issues |= EncounterObservationIssueMask(
+                    EncounterObservationIssue::RemovedObjectHistoryTruncated);
+            }
 
             for (EncounterSubjectObservation const& subject : source->subjects)
             {
@@ -391,6 +426,9 @@ inline EncounterObservationReductionResult ReduceEncounterObservation(
         reduced.subjects.reserve(subjectsByGuid.size());
         for (auto const& subject : subjectsByGuid)
             reduced.subjects.push_back(subject.second);
+        reduced.removedSubjects.reserve(removedSubjectsByKey.size());
+        for (auto const& removed : removedSubjectsByKey)
+            reduced.removedSubjects.push_back(removed.second);
 
         // Bind each curated source only to a positively observed Creature
         // with its exact entry in the same Map lifetime. A missing match is

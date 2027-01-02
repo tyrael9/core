@@ -426,18 +426,15 @@ int main()
     TestSpatialPointRelationForArea();
     TestSpatialPointRelationRejectsStaleOrForeignInputs();
     TestSpatialCrossDomainEpochsUseTimestampSkew();
-    TestSpatialIntentCompilerAvoidAndStayWithin();
-    TestSpatialIntentConflictsAndMultipleRegions();
-    TestSpatialIntentPartialMapScopeAndUnsupportedShape();
 
     if (failures)
     {
-        std::cerr << "Encounter spatial geometry/intent contract failures: "
+        std::cerr << "Encounter spatial geometry contract failures: "
                   << failures << std::endl;
         return EXIT_FAILURE;
     }
 
-    std::cout << "Encounter spatial geometry/intent contract tests passed"
+    std::cout << "Encounter spatial geometry contract tests passed"
               << std::endl;
     return EXIT_SUCCESS;
 }

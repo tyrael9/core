@@ -1530,6 +1530,98 @@ void TestObjectiveObservedSpellEvidenceRequiresDistinctActors()
           "a settled objective generation cannot be assigned again");
 }
 
+void TestEncounterLifecycleRetiresObjectiveAssignmentsAndEvidence()
+{
+    GroupRaidAssignmentAuthority authority(MakeGroup());
+    GroupRaidObservation first = MakeObservation(1u);
+    Check(authority.PublishObservation(first) == AuthorityResult::Accepted,
+          "Encounter lifecycle cleanup starts with a Complete Group observation");
+
+    EncounterObjectiveCandidate objective =
+        MakeObjective(900u, 0x7b30u, 1u, 30u, 1u, 2u, 2u);
+    Check(authority.ReconcileEncounterLifecycle(
+              objective.identity.encounter, true) == AuthorityResult::Accepted,
+          "a current Active Encounter generation is registered with the Authority");
+
+    std::vector<AuthorizedAssignment> assigned;
+    Check(authority.Arbitrate({
+              MakeObjectiveAssignment(100u, objective, 0u, 100u),
+              MakeObjectiveAssignment(200u, objective, 1u, 90u)},
+              120u, assigned) == AuthorityResult::Accepted &&
+              assigned.size() == 2u,
+          "active Encounter objectives receive two Group-wide responsibility seats");
+    if (assigned.size() != 2u)
+        return;
+
+    EncounterObservationFrame activeEncounter =
+        MakeObjectiveEncounterObservation(first, objective, 1u, 120u);
+    GroupRaidObservedSpellActionFrame firstEvidence =
+        MakeObjectiveSpellFrame(first, objective, activeEncounter, {100u}, 120u);
+    std::uint8_t contributors = 0u;
+    bool satisfied = false;
+    Check(authority.SettleObservedSpellActionEvidence(
+              objective, activeEncounter, firstEvidence, 120u, 5000u,
+              contributors, satisfied) == AuthorityResult::Accepted &&
+              contributors == 1u && !satisfied,
+          "one positive Spell contributor is retained while the objective remains incomplete");
+
+    Check(authority.ReconcileEncounterLifecycle(
+              objective.identity.encounter, false) == AuthorityResult::Accepted,
+          "a complete authoritative Ended frame closes the exact Encounter generation");
+    Check(authority.ActiveCount() == 0u,
+          "Encounter end immediately releases every outstanding objective assignment");
+    for (AuthorizedAssignment const& original : assigned)
+    {
+        AuthorizedAssignment retired;
+        Check(authority.CopyAssignment(original.lifecycle.id, retired) &&
+                  retired.lifecycle.state == AssignmentState::Cancelled,
+              "Encounter end transitions each active objective seat through Cancel");
+    }
+    std::vector<AuthorizedAssignment> active;
+    Check(authority.CopyActiveObjectiveAssignments(130u, active) &&
+              active.empty(),
+          "closed Encounter objective seats are no longer exported to Map executors");
+
+    contributors = 99u;
+    satisfied = true;
+    Check(authority.SettleObservedSpellActionEvidence(
+              objective, activeEncounter, firstEvidence, 130u, 5000u,
+              contributors, satisfied) == AuthorityResult::LifecycleRejected &&
+              contributors == 0u && !satisfied,
+          "late positive evidence cannot recreate a ledger after the Encounter is Ended");
+
+    GroupRaidObservation second = MakeObservation(2u);
+    Check(authority.PublishObservation(second) == AuthorityResult::Accepted,
+          "a later Complete Group frame can open a successor Encounter");
+    EncounterIdentity successor = objective.identity.encounter;
+    successor.encounterId = 4002u;
+    successor.generation = 31u;
+    Check(authority.ReconcileEncounterLifecycle(successor, true) ==
+              AuthorityResult::Accepted,
+          "a new Active Encounter generation replaces the closed lifecycle token");
+
+    EncounterObjectiveCandidate nextObjective =
+        MakeObjective(901u, 0x7b31u, 1u, 31u, 2u, 1u, 1u);
+    nextObjective.identity.encounter = successor;
+    std::vector<AuthorizedAssignment> nextAssigned;
+    Check(authority.Arbitrate({
+              MakeObjectiveAssignment(100u, nextObjective, 0u, 100u)},
+              240u, nextAssigned) == AuthorityResult::Accepted &&
+              nextAssigned.size() == 1u,
+          "the successor Encounter can acquire new objective work");
+
+    GroupRaidObservation third = MakeObservation(3u);
+    Check(authority.PublishObservation(third) == AuthorityResult::Accepted,
+          "another Group epoch allows stale-generation rejection coverage");
+    EncounterObjectiveCandidate staleObjective = objective;
+    staleObjective.sourceObservationEpoch.value = 3u;
+    std::vector<AuthorizedAssignment> stale;
+    Check(authority.Arbitrate({
+              MakeObjectiveAssignment(200u, staleObjective, 0u, 100u)},
+              360u, stale) == AuthorityResult::Accepted && stale.empty(),
+          "a delayed candidate from an ended Encounter cannot displace successor work");
+}
+
 void TestObjectiveEvidenceSelectionIsStableAcrossFrameOrder()
 {
     auto settle = [](std::vector<Guid> const& actorOrder,
@@ -2082,6 +2174,7 @@ void TestEncounterObjectiveAssignmentLeaseCannotOutliveDeadline()
 }
 int main() {
     TestObjectiveObservedSpellEvidenceRequiresDistinctActors();
+    TestEncounterLifecycleRetiresObjectiveAssignmentsAndEvidence();
     TestObjectiveEvidenceSelectionIsStableAcrossFrameOrder();
     TestObjectiveEvidenceRefreshesContributorBindingWithoutDoubleCounting();
     TestObservedSpellEvidenceDoesNotSatisfyExpiredAssignment();

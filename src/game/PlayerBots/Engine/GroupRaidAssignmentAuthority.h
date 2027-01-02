@@ -32,6 +32,64 @@ public:
 
     GroupIdentity GetGroupIdentity() const { return m_group; }
 
+    // Reconcile only a current, complete Group-wide Encounter lifecycle frame.
+    // An Active successor retires objective work from older Encounter
+    // generations; an authoritative Ended frame retires all outstanding
+    // objective work and its partial positive-evidence ledger immediately.
+    // Missing/Partial/Unknown Encounter frames must not call this method.
+    AuthorityResult ReconcileEncounterLifecycle(
+        EncounterIdentity const& encounter, bool active)
+    {
+        if (!encounter.IsValid() || encounter.group != m_group)
+            return AuthorityResult::InvalidCandidate;
+
+        std::lock_guard<std::mutex> lock(m_mutex);
+        if (m_retired)
+            return AuthorityResult::Retired;
+        if (!m_hasObservation || !m_observationUsable ||
+            m_observation.completeness != ObservationCompleteness::Complete)
+            return AuthorityResult::IncompleteObservation;
+
+        if (m_hasEncounterLifecycle &&
+            encounter != m_currentEncounter &&
+            encounter.generation <= m_currentEncounter.generation)
+            return AuthorityResult::StaleObservation;
+        if (active && m_hasEncounterLifecycle &&
+            encounter == m_currentEncounter && !m_currentEncounterActive)
+            return AuthorityResult::StaleObservation;
+
+        for (auto& pair : m_records)
+        {
+            AuthorizedAssignment& assignment = pair.second;
+            AssignmentRecord const& lifecycle = assignment.lifecycle;
+            if (!lifecycle.hasObjective || !lifecycle.hasEncounter ||
+                !IsActiveAssignmentState(lifecycle.state))
+                continue;
+            bool const keepForCurrentEncounter =
+                active && lifecycle.encounter == encounter;
+            if (keepForCurrentEncounter)
+                continue;
+            CancelAssignmentLocked(assignment);
+            m_slots.erase(assignment.slot);
+        }
+
+        for (auto it = m_objectiveEvidence.begin();
+             it != m_objectiveEvidence.end();)
+        {
+            bool const keepForCurrentEncounter =
+                active && it->first.encounter == encounter;
+            if (!keepForCurrentEncounter)
+                it = m_objectiveEvidence.erase(it);
+            else
+                ++it;
+        }
+
+        m_currentEncounter = encounter;
+        m_hasEncounterLifecycle = true;
+        m_currentEncounterActive = active;
+        return AuthorityResult::Accepted;
+    }
+
     // Only Complete, current Group-wide observations can authorize arbitration.
     // A Partial/Unknown update invalidates the previous decision context.
     AuthorityResult PublishObservation(GroupRaidObservation const& observation)
@@ -481,6 +539,10 @@ public:
             return AuthorityResult::Retired;
         if (!m_hasObservation || !m_observationUsable)
             return AuthorityResult::IncompleteObservation;
+        if (m_hasEncounterLifecycle &&
+            (!m_currentEncounterActive ||
+             objective.identity.encounter != m_currentEncounter))
+            return AuthorityResult::LifecycleRejected;
         if (!objective.IsValid() ||
             objective.successEvidence.kind !=
                 EncounterObjectiveEvidenceKind::ObservedSpellAction ||
@@ -1073,6 +1135,9 @@ private:
     {
         EncounterObjectiveCandidate const& objective = candidate.objective;
         EncounterObjectiveIdentity const& identity = objective.identity;
+        if (m_hasEncounterLifecycle &&
+            (!m_currentEncounterActive || identity.encounter != m_currentEncounter))
+            return false;
         if (!candidate.hasObjective || !candidate.slot.hasObjective ||
             !candidate.slot.IsValid() || !objective.IsValid() ||
             candidate.slot.objective != identity ||
@@ -1278,6 +1343,9 @@ private:
     bool m_observationUsable = false;
     bool m_arbitratedCurrentObservation = false;
     bool m_retired = false;
+    EncounterIdentity m_currentEncounter;
+    bool m_hasEncounterLifecycle = false;
+    bool m_currentEncounterActive = false;
     std::uint64_t m_nextId = 1;
     std::map<std::uint64_t, AuthorizedAssignment> m_records;
     std::map<AssignmentSlot, std::uint64_t> m_slots;

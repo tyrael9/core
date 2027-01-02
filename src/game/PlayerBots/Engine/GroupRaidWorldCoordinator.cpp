@@ -277,6 +277,20 @@ void ProcessGroupRaidWorldFrame(
                 roster.group, roster.membership, arbitrationNowMs,
                 EncounterObservationDefaultMaxSourceAgeMs(), encounterObservation))
         {
+            // Only a complete current lifecycle frame can retire objective
+            // responsibility. Missing, stale or Partial frames are unknown,
+            // never evidence that an Encounter ended.
+            if (encounterObservation.group == roster.group &&
+                encounterObservation.membership == roster.membership &&
+                encounterObservation.epoch.IsValid() &&
+                encounterObservation.encounter.IsValid() &&
+                encounterObservation.completeness == ObservationCompleteness::Complete &&
+                (encounterObservation.lifecycle == EncounterLifecycleState::Active ||
+                 encounterObservation.lifecycle == EncounterLifecycleState::Ended))
+                authority->ReconcileEncounterLifecycle(
+                    encounterObservation.encounter,
+                    encounterObservation.lifecycle == EncounterLifecycleState::Active);
+
             EncounterObjectiveProviderResult const providerResult =
                 GroupRaidEncounterObjectiveProviderCatalog::Instance().BuildCandidates(
                     observation, encounterObservation, arbitrationNowMs,

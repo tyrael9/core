@@ -12,6 +12,12 @@
 namespace PartyBotEngine {
 namespace GroupRaid {
 
+// Engine-facing value bridge. The Host owns the bounded pending/terminal queue;
+// this API transfers only detached terminal observations to the World barrier.
+std::size_t DrainQueuedGroupRaidSpellActionTerminalObservations(
+    std::vector<GroupRaidSpellActionTerminalObservation>& values);
+
+
 static std::size_t const MaxPublishedGroupRaidSpellActionFrames = 256u;
 
 class GroupRaidObservedSpellActionStore

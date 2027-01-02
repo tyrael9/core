@@ -6,7 +6,6 @@
 #include "GroupRaidCandidateProducer.h"
 #include "GroupRaidEncounterObjectiveProviderCatalog.h"
 #include "GroupRaidObservedSpellActionStore.h"
-#include "PartyBotGroupRaidSpellActionCorrelationStore.h"
 
 #include <memory>
 #include <vector>
@@ -23,7 +22,7 @@ void ProcessGroupRaidWorldFrame(
     // Map workers append only detached terminal values. The World thread
     // drains them after Map fan-out and joins them to current observations below.
     std::vector<GroupRaidSpellActionTerminalObservation> spellActionTerminals;
-    PartyBotHost::DrainGroupRaidSpellActionTerminalObservations(
+    DrainQueuedGroupRaidSpellActionTerminalObservations(
         spellActionTerminals);
 
     // The World thread is the single reduction/publication point after every

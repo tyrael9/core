@@ -148,3 +148,15 @@ void RetireGroupRaidSpellActionCorrelationsOnMapDestroying(
         s_terminals.end());
 }
 }
+
+namespace PartyBotEngine
+{
+namespace GroupRaid
+{
+std::size_t DrainQueuedGroupRaidSpellActionTerminalObservations(
+    std::vector<GroupRaidSpellActionTerminalObservation>& values)
+{
+    return PartyBotHost::DrainGroupRaidSpellActionTerminalObservations(values);
+}
+}
+}

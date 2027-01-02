@@ -1353,7 +1353,8 @@ EncounterObjectiveCandidate MakeObjective(
 
 AssignmentCandidate MakeObjectiveAssignment(
     Guid owner, EncounterObjectiveCandidate const& objective,
-    std::uint32_t seat, std::uint32_t priority)
+    std::uint32_t seat, std::uint32_t priority,
+    std::uint64_t bindingGeneration = 1u)
 {
     AssignmentCandidate candidate;
     candidate.slot.responsibility = AssignmentResponsibility::EncounterMechanic;
@@ -1362,7 +1363,7 @@ AssignmentCandidate MakeObjectiveAssignment(
     candidate.slot.hasObjective = true;
     candidate.slot.objective = objective.identity;
     candidate.ownerGuid = owner;
-    candidate.ownerBinding.value = 1u;
+    candidate.ownerBinding.value = bindingGeneration;
     candidate.priority = priority;
     candidate.hasObjective = true;
     candidate.objective = objective;
@@ -1566,8 +1567,8 @@ void TestObjectiveEvidenceRefreshesContributorBindingWithoutDoubleCounting()
     objective.sourceObservationEpoch.value = 2u;
     std::vector<AuthorizedAssignment> reboundSeats;
     Check(authority.Arbitrate({
-              MakeObjectiveAssignment(100u, objective, 0u, 100u),
-              MakeObjectiveAssignment(200u, objective, 1u, 90u)},
+              MakeObjectiveAssignment(100u, objective, 0u, 100u, 2u),
+              MakeObjectiveAssignment(200u, objective, 1u, 90u, 2u)},
               240u, reboundSeats) == AuthorityResult::Accepted &&
               reboundSeats.size() == 2u,
           "both objective seats can be re-acquired under the new bindings");

@@ -376,9 +376,11 @@ void TestSpatialIntentPartialMapScopeAndUnsupportedShape()
           "unaffected actor keeps its local constraint while another actor is Partial");
     auto unresolved=MakeIntent(pg,pe,pgeo,prel,EncounterSpatialIntentKind::AvoidCircle,
                                41u,2u,2u,101u);
+    unresolved.coverage=EncounterSpatialIntentCoverage::Partial;
+    unresolved.incompleteActorGuids.push_back(101u);
     Check(ValidateEncounterSpatialIntentFrame(unresolved,pg,pe,pgeo,prel,1200u)==
-          EncounterSpatialIntentValidationResult::AcceptedComplete,
-          "known actor-scoped Partial position is not malformed intent evidence");
+          EncounterSpatialIntentValidationResult::AcceptedPartial,
+          "known actor-scoped Partial position remains explicitly Partial");
     Check(BuildMapLocalSpatialHardActionConstraints(ps,pe,pgeo,prel,unresolved,1200u,set)==
           EncounterSpatialConstraintBuildResult::BuiltPartial && set.constraints.empty() &&
           set.incompleteActorGuids.size()==1u && set.incompleteActorGuids[0]==101u,
@@ -460,6 +462,48 @@ EncounterSpatialIntentProviderResult EmitDuplicateSpatialIntent(
     if (!rows.empty()) rows.push_back(rows.front());
     return rows.empty() ? EncounterSpatialIntentProviderResult::InvalidObservation
                         : EncounterSpatialIntentProviderResult::Produced;
+}
+
+void TestCompleteIntentCannotHidePartialSources()
+{
+    auto group = MakeGroup();
+    AddMember(group, 101u, 20.0f, 5u, false);
+    auto encounter = MakeEncounter(group);
+    auto geometry = MakeGeometryFrame(group, encounter);
+    EncounterSpatialPositionRelationFrame relations;
+    Check(BuildEncounterSpatialPositionRelationFrame(
+              group, encounter, geometry, 1200u, relations) ==
+              EncounterSpatialPositionRelationBuildResult::BuiltPartial,
+          "partial position frame exists for complete-coverage rejection test");
+
+    EncounterSpatialIntentFrame forged;
+    forged.group=group.group; forged.membership=group.membership;
+    forged.encounter=encounter.encounter; forged.groupRaidEpoch=group.epoch;
+    forged.encounterEpoch=encounter.epoch;
+    forged.geometryFrameSampledAtMs=geometry.sampledAtMs;
+    forged.positionRelationFrameSampledAtMs=relations.sampledAtMs;
+    forged.sampledAtMs=1200u;
+    forged.coverage=EncounterSpatialIntentCoverage::Complete;
+    Check(ValidateEncounterSpatialIntentFrame(
+              forged, group, encounter, geometry, relations, 1200u) ==
+              EncounterSpatialIntentValidationResult::InvalidCoverage,
+          "Complete-empty intents cannot promote Partial position evidence");
+
+    auto notConfiguredGeometry = MakeGeometryFrame(
+        group, encounter, EncounterSpatialGeometryFrameCoverage::NotConfigured);
+    EncounterSpatialPositionRelationFrame notConfiguredRelations;
+    Check(BuildEncounterSpatialPositionRelationFrame(
+              group, encounter, notConfiguredGeometry, 1200u,
+              notConfiguredRelations) ==
+              EncounterSpatialPositionRelationBuildResult::BuiltNotConfigured,
+          "NotConfigured geometry has a matching NotConfigured relation frame");
+    forged.geometryFrameSampledAtMs=notConfiguredGeometry.sampledAtMs;
+    forged.positionRelationFrameSampledAtMs=notConfiguredRelations.sampledAtMs;
+    Check(ValidateEncounterSpatialIntentFrame(
+              forged, group, encounter, notConfiguredGeometry,
+              notConfiguredRelations, 1200u) ==
+              EncounterSpatialIntentValidationResult::InvalidCoverage,
+          "Complete-empty intents cannot promote NotConfigured geometry");
 }
 
 void TestSpatialIntentProviderCatalogCoverageAndValidation()
@@ -651,6 +695,7 @@ int main()
     TestSpatialIntentCompilerAvoidAndStayWithin();
     TestSpatialIntentConflictsAndMultipleRegions();
     TestSpatialIntentPartialMapScopeAndUnsupportedShape();
+    TestCompleteIntentCannotHidePartialSources();
     TestSpatialIntentProviderCatalogCoverageAndValidation();
     TestSpatialIntentProviderPartialCoverageIsPreserved();
     TestSpatialIntentFrameStoreExactSourceFences();

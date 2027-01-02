@@ -178,7 +178,10 @@ public:
                 (candidate.hasExpiry &&
                  AssignmentDeadlineReached(nowMs, candidate.expiresAtMs)))
                 continue;
-            if (!OwnerIsCurrentBot(candidate.ownerGuid, candidate.ownerBinding))
+            if (!OwnerIsCurrentBot(candidate.ownerGuid, candidate.ownerBinding) ||
+                (candidate.hasObjective &&
+                 ObjectiveOwnerIsKnownDeadLocked(
+                     candidate.ownerGuid, candidate.ownerBinding)))
                 continue;
 
             AssignmentId id = candidate.id;
@@ -1106,6 +1109,37 @@ private:
             left.objectiveId == right.objectiveId;
     }
 
+    // Death is a recovery signal only when the exact current Bot binding has
+    // a valid Complete Map observation and explicitly publishes Combat fields.
+    // Missing Combat data is Unknown and must not cancel or reject work.
+    bool ObjectiveOwnerIsKnownDeadLocked(
+        Guid ownerGuid, MemberBindingGeneration ownerBinding) const
+    {
+        if (!ownerGuid || !ownerBinding.IsValid())
+            return false;
+
+        GroupRaidObservationMember const* owner = nullptr;
+        std::size_t matches = 0u;
+        for (GroupRaidObservationMember const& member : m_observation.members)
+            if (member.rosterMember.guid == ownerGuid)
+            {
+                owner = &member;
+                ++matches;
+            }
+
+        if (matches != 1u || !owner ||
+            owner->rosterMember.participantKind != GroupParticipantKind::Bot ||
+            owner->completeness != ObservationCompleteness::Complete ||
+            !owner->hasMapObservation ||
+            !owner->mapObservation.IsValid() ||
+            owner->mapObservation.memberGuid != ownerGuid ||
+            owner->mapObservation.bindingGeneration != ownerBinding ||
+            !(owner->mapObservation.validFields & MemberFieldCombat))
+            return false;
+
+        return !owner->mapObservation.alive;
+    }
+
     static bool ObjectiveBatchIsConsistent(
         std::vector<AssignmentCandidate> const& candidates,
         EncounterObjectiveCandidate const& objective)
@@ -1326,11 +1360,18 @@ private:
             bool const staleHealMapScope =
                 assignment.slot.responsibility == AssignmentResponsibility::Healer &&
                 !HealAssignmentMapScopeIsCurrentLocked(assignment);
-            if (!staleMembership && !staleOwnerBinding && !staleHealMapScope)
+            bool const objectiveOwnerDead =
+                record.hasObjective && assignment.hasObjective &&
+                ObjectiveOwnerIsKnownDeadLocked(
+                    record.ownerGuid, assignment.ownerBinding);
+            if (!staleMembership && !staleOwnerBinding &&
+                !staleHealMapScope && !objectiveOwnerDead)
                 continue;
             // Use the shared lifecycle contract rather than mutating state
             // behind it. A rebind requires reacquisition or transfer to a
-            // different current Bot; the old actor binding is fenced.
+            // different current Bot; the old actor binding is fenced. Explicit
+            // death is also terminal for objective ownership; absent Combat
+            // fields remain Unknown and do not reach this path.
             CancelAssignmentLocked(assignment);
             m_slots.erase(assignment.slot);
         }

@@ -1530,6 +1530,70 @@ void TestObjectiveObservedSpellEvidenceRequiresDistinctActors()
           "a settled objective generation cannot be assigned again");
 }
 
+void TestObjectiveOwnerDeathReleasesSeatWithoutTreatingUnknownAsDead()
+{
+    GroupRaidAssignmentAuthority authority(MakeGroup());
+    GroupRaidObservation initial = MakeObservation(1u);
+    Check(authority.PublishObservation(initial) == AuthorityResult::Accepted,
+          "objective owner death test starts with a Complete Group frame");
+
+    EncounterObjectiveCandidate objective =
+        MakeObjective(900u, 0x7b40u, 1u, 40u, 1u, 1u, 1u);
+    std::vector<AuthorizedAssignment> assigned;
+    Check(authority.Arbitrate({
+              MakeObjectiveAssignment(100u, objective, 0u, 100u)},
+              120u, assigned) == AuthorityResult::Accepted &&
+              assigned.size() == 1u,
+          "a current Bot can own an objective while Combat life state is unavailable");
+    if (assigned.empty())
+        return;
+
+    // The default false value is not evidence without MemberFieldCombat.
+    GroupRaidObservation unknownLife = MakeObservation(2u);
+    Check(authority.PublishObservation(unknownLife) == AuthorityResult::Accepted &&
+              authority.ActiveCount() == 1u,
+          "missing Combat fields preserve the active objective assignment");
+
+    GroupRaidObservation deadOwner = MakeObservation(3u);
+    for (GroupRaidObservationMember& member : deadOwner.members)
+    {
+        member.mapObservation.validFields |= MemberFieldCombat;
+        member.mapObservation.alive = member.rosterMember.guid != 100u;
+    }
+    Check(authority.PublishObservation(deadOwner) == AuthorityResult::Accepted &&
+              authority.ActiveCount() == 0u,
+          "explicit death on the exact current Bot binding cancels its objective assignment");
+    AuthorizedAssignment cancelled;
+    Check(authority.CopyAssignment(assigned.front().lifecycle.id, cancelled) &&
+              cancelled.lifecycle.state == AssignmentState::Cancelled,
+          "dead-owner recovery uses the shared Cancel lifecycle and releases its slot");
+
+    objective.sourceObservationEpoch.value = 3u;
+    std::vector<AuthorizedAssignment> replacement;
+    Check(authority.Arbitrate({
+              MakeObjectiveAssignment(200u, objective, 0u, 90u)},
+              360u, replacement) == AuthorityResult::Accepted &&
+              replacement.size() == 1u &&
+              replacement.front().lifecycle.ownerGuid == 200u,
+          "another current Bot reacquires the released objective seat");
+
+    GroupRaidAssignmentAuthority deadCandidateAuthority(MakeGroup());
+    GroupRaidObservation explicitlyDead = MakeObservation(1u);
+    for (GroupRaidObservationMember& member : explicitlyDead.members)
+    {
+        member.mapObservation.validFields |= MemberFieldCombat;
+        member.mapObservation.alive = member.rosterMember.guid != 100u;
+    }
+    Check(deadCandidateAuthority.PublishObservation(explicitlyDead) ==
+              AuthorityResult::Accepted,
+          "initial-arbitration fixture has an explicit dead owner observation");
+    std::vector<AuthorizedAssignment> rejected;
+    Check(deadCandidateAuthority.Arbitrate({
+              MakeObjectiveAssignment(100u, objective, 0u, 100u)},
+              120u, rejected) == AuthorityResult::Accepted && rejected.empty(),
+          "a Bot explicitly observed dead cannot receive a new objective assignment");
+}
+
 void TestEncounterLifecycleRetiresObjectiveAssignmentsAndEvidence()
 {
     GroupRaidAssignmentAuthority authority(MakeGroup());
@@ -2174,6 +2238,7 @@ void TestEncounterObjectiveAssignmentLeaseCannotOutliveDeadline()
 }
 int main() {
     TestObjectiveObservedSpellEvidenceRequiresDistinctActors();
+    TestObjectiveOwnerDeathReleasesSeatWithoutTreatingUnknownAsDead();
     TestEncounterLifecycleRetiresObjectiveAssignmentsAndEvidence();
     TestObjectiveEvidenceSelectionIsStableAcrossFrameOrder();
     TestObjectiveEvidenceRefreshesContributorBindingWithoutDoubleCounting();

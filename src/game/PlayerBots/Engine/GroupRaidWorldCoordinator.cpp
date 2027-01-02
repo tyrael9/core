@@ -291,6 +291,14 @@ void ProcessGroupRaidWorldFrame(
                     encounterObservation.encounter,
                     encounterObservation.lifecycle == EncounterLifecycleState::Active);
 
+            // Positive subject-life facts may retire target-bound Objective
+            // work even when the overall subject census is Partial. The
+            // Authority itself fences the exact Encounter, Map lifetime and
+            // freshness; missing/Unknown subjects remain non-events.
+            authority->ReconcileObjectiveSubjectLife(
+                encounterObservation, arbitrationNowMs,
+                EncounterObservationDefaultMaxSourceAgeMs());
+
             EncounterObjectiveProviderResult const providerResult =
                 GroupRaidEncounterObjectiveProviderCatalog::Instance().BuildCandidates(
                     observation, encounterObservation, arbitrationNowMs,

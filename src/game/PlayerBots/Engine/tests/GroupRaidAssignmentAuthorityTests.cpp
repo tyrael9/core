@@ -1596,6 +1596,117 @@ void TestObjectiveOwnerDeathReleasesSeatWithoutTreatingUnknownAsDead()
           "a Bot explicitly observed dead cannot receive a new objective assignment");
 }
 
+void TestObjectiveSubjectDeathReleasesSeatsWithoutTreatingAbsenceAsDeath()
+{
+    GroupRaidAssignmentAuthority authority(MakeGroup());
+    GroupRaidObservation first = MakeObservation(1u);
+    Check(authority.PublishObservation(first) == AuthorityResult::Accepted,
+          "objective subject death starts from a Complete Group frame");
+
+    EncounterObjectiveCandidate objective =
+        MakeObjective(900u, 0x7b40u, 1u, 40u, 1u, 1u, 1u);
+    Check(authority.ReconcileEncounterLifecycle(
+              objective.identity.encounter, true) == AuthorityResult::Accepted,
+          "subject death test registers the exact Active Encounter generation");
+
+    std::vector<AuthorizedAssignment> assigned;
+    Check(authority.Arbitrate({
+              MakeObjectiveAssignment(100u, objective, 0u, 100u)},
+              120u, assigned) == AuthorityResult::Accepted &&
+              assigned.size() == 1u,
+          "a current Bot receives the target-bound Objective seat");
+    if (assigned.empty())
+        return;
+
+    EncounterObservationFrame noSubject =
+        MakeObjectiveEncounterObservation(first, objective, 1u, 180u);
+    noSubject.completeness = ObservationCompleteness::Partial;
+    noSubject.partitions.front().completeness = ObservationCompleteness::Partial;
+    noSubject.subjects.clear();
+    Check(authority.ReconcileObjectiveSubjectLife(noSubject, 180u, 5000u) ==
+              AuthorityResult::Accepted && authority.ActiveCount() == 1u,
+          "a missing subject in a Partial census does not imply despawn or death");
+
+    EncounterObservationFrame unknownLife =
+        MakeObjectiveEncounterObservation(first, objective, 2u, 240u);
+    unknownLife.completeness = ObservationCompleteness::Partial;
+    unknownLife.partitions.front().completeness = ObservationCompleteness::Partial;
+    Check(authority.ReconcileObjectiveSubjectLife(
+              unknownLife, 240u, 5000u) == AuthorityResult::Accepted &&
+              authority.ActiveCount() == 1u,
+          "an Unknown Creature life fact preserves the active Objective seat");
+
+    EncounterObservationFrame staleLife =
+        MakeObjectiveEncounterObservation(first, objective, 3u, 100u);
+    staleLife.completeness = ObservationCompleteness::Partial;
+    staleLife.partitions.front().completeness = ObservationCompleteness::Partial;
+    staleLife.subjects.front().alive = EncounterFactState::False;
+    Check(authority.ReconcileObjectiveSubjectLife(
+              staleLife, 5000u, 100u) == AuthorityResult::IncompleteObservation &&
+              authority.ActiveCount() == 1u,
+          "a stale target-life frame cannot retire current work");
+
+    EncounterObservationFrame foreignLifetime =
+        MakeObjectiveEncounterObservation(first, objective, 4u, 300u);
+    foreignLifetime.completeness = ObservationCompleteness::Partial;
+    foreignLifetime.partitions.front().completeness = ObservationCompleteness::Partial;
+    foreignLifetime.subjects.front().alive = EncounterFactState::False;
+    ++foreignLifetime.subjects.front().sourcePartition.lifetimeGeneration;
+    Check(authority.ReconcileObjectiveSubjectLife(
+              foreignLifetime, 300u, 5000u) == AuthorityResult::Accepted &&
+              authority.ActiveCount() == 1u,
+          "the same GUID from a different Map lifetime cannot retire the assignment");
+
+    EncounterObservationFrame deadLife =
+        MakeObjectiveEncounterObservation(first, objective, 5u, 360u);
+    deadLife.completeness = ObservationCompleteness::Partial;
+    deadLife.partitions.front().completeness = ObservationCompleteness::Partial;
+    deadLife.subjects.front().alive = EncounterFactState::False;
+    Check(authority.ReconcileObjectiveSubjectLife(
+              deadLife, 360u, 5000u) == AuthorityResult::Accepted &&
+              authority.ActiveCount() == 0u,
+          "an explicitly dead Creature in a fresh Partial Map frame cancels its Objective");
+
+    AuthorizedAssignment cancelled;
+    Check(authority.CopyAssignment(
+              assigned.front().lifecycle.id, cancelled) &&
+              cancelled.lifecycle.state == AssignmentState::Cancelled,
+          "target death uses the shared Cancel lifecycle and releases the global slot");
+
+    GroupRaidObservation second = MakeObservation(2u);
+    Check(authority.PublishObservation(second) == AuthorityResult::Accepted,
+          "a newer Complete Group frame can arbitrate after target death");
+    objective.sourceObservationEpoch.value = 2u;
+    EncounterObjectiveCandidate otherObjective =
+        MakeObjective(900u, 0x7b41u, 1u, 41u, 1u, 1u, 1u);
+    otherObjective.sourceObservationEpoch.value = 2u;
+    std::vector<AuthorizedAssignment> afterDeath;
+    Check(authority.Arbitrate({
+              MakeObjectiveAssignment(200u, objective, 0u, 100u),
+              MakeObjectiveAssignment(200u, otherObjective, 0u, 90u)},
+              420u, afterDeath) == AuthorityResult::Accepted &&
+              afterDeath.size() == 1u &&
+              afterDeath.front().slot.subjectGuid == otherObjective.subjectGuid,
+          "the dead target is blocked while an unrelated live objective remains assignable");
+
+    GroupRaidObservation third = MakeObservation(3u);
+    Check(authority.PublishObservation(third) == AuthorityResult::Accepted,
+          "the following Group observation opens a fresh candidate batch");
+    objective.sourceObservationEpoch.value = 3u;
+    EncounterObservationFrame respawned =
+        MakeObjectiveEncounterObservation(third, objective, 6u, 480u);
+    respawned.subjects.front().alive = EncounterFactState::True;
+    Check(authority.ReconcileObjectiveSubjectLife(
+              respawned, 480u, 5000u) == AuthorityResult::Accepted,
+          "an exact current observation of the same GUID alive clears the death fence");
+    std::vector<AuthorizedAssignment> reacquired;
+    Check(authority.Arbitrate({
+              MakeObjectiveAssignment(200u, objective, 0u, 100u)},
+              540u, reacquired) == AuthorityResult::Accepted &&
+              reacquired.size() == 1u,
+          "a respawned target can receive new Objective ownership after fresh arbitration");
+}
+
 void TestEncounterLifecycleRetiresObjectiveAssignmentsAndEvidence()
 {
     GroupRaidAssignmentAuthority authority(MakeGroup());
@@ -2241,6 +2352,7 @@ void TestEncounterObjectiveAssignmentLeaseCannotOutliveDeadline()
 int main() {
     TestObjectiveObservedSpellEvidenceRequiresDistinctActors();
     TestObjectiveOwnerDeathReleasesSeatWithoutTreatingUnknownAsDead();
+    TestObjectiveSubjectDeathReleasesSeatsWithoutTreatingAbsenceAsDeath();
     TestEncounterLifecycleRetiresObjectiveAssignmentsAndEvidence();
     TestObjectiveEvidenceSelectionIsStableAcrossFrameOrder();
     TestObjectiveEvidenceRefreshesContributorBindingWithoutDoubleCounting();

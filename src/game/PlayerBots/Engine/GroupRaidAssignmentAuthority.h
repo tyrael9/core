@@ -84,9 +84,128 @@ public:
                 ++it;
         }
 
+        // A new Encounter identity owns a new subject-life ledger. Ended
+        // also releases the ledger; a later Active frame must use a successor
+        // generation and cannot reuse this one.
+        if (!m_hasEncounterLifecycle || encounter != m_currentEncounter || !active)
+            m_knownDeadObjectiveSubjects.clear();
+
         m_currentEncounter = encounter;
         m_hasEncounterLifecycle = true;
         m_currentEncounterActive = active;
+        return AuthorityResult::Accepted;
+    }
+
+    // Consume only positive Creature life facts from the exact current Map
+    // lifetime. Partial subject censuses are useful for positive facts; a
+    // missing subject, stale partition or Unknown life value proves nothing.
+    AuthorityResult ReconcileObjectiveSubjectLife(
+        EncounterObservationFrame const& frame,
+        std::uint32_t nowMs, std::uint32_t maxAgeMs)
+    {
+        if (maxAgeMs >= 0x80000000u)
+            return AuthorityResult::InvalidCandidate;
+
+        std::lock_guard<std::mutex> lock(m_mutex);
+        if (m_retired)
+            return AuthorityResult::Retired;
+        if (!m_hasObservation || !m_observationUsable)
+            return AuthorityResult::IncompleteObservation;
+        if (frame.group != m_group)
+            return AuthorityResult::WrongGroup;
+        if (frame.membership != m_observation.membership)
+            return AuthorityResult::StaleMembership;
+        if (!frame.encounter.IsValid() || frame.encounter.group != m_group ||
+            !frame.epoch.IsValid() ||
+            !IsValidObservationCompleteness(frame.completeness) ||
+            frame.completeness == ObservationCompleteness::Unknown ||
+            frame.lifecycle != EncounterLifecycleState::Active)
+            return AuthorityResult::InvalidCandidate;
+        if (!m_hasEncounterLifecycle || !m_currentEncounterActive ||
+            frame.encounter != m_currentEncounter)
+            return AuthorityResult::LifecycleRejected;
+        if (!ObservationSampleIsNotOlder(nowMs, frame.sampledAtMs) ||
+            static_cast<std::uint32_t>(nowMs - frame.sampledAtMs) > maxAgeMs)
+            return AuthorityResult::IncompleteObservation;
+        if (frame.partitions.size() > MaxEncounterObservationPartitions ||
+            frame.subjects.size() > MaxEncounterObservationSubjects)
+            return AuthorityResult::InvalidCandidate;
+
+        for (EncounterSubjectObservation const& subject : frame.subjects)
+        {
+            if (!IsValidEncounterSubjectObservation(subject))
+                return AuthorityResult::InvalidCandidate;
+            if (subject.kind != EncounterSubjectKind::Creature ||
+                (subject.alive != EncounterFactState::True &&
+                 subject.alive != EncounterFactState::False))
+                continue;
+
+            EncounterObservationPartition const* encounterPartition = nullptr;
+            std::size_t encounterPartitionMatches = 0u;
+            for (EncounterObservationPartition const& partition : frame.partitions)
+            {
+                if (partition.identity != subject.sourcePartition)
+                    continue;
+                encounterPartition = &partition;
+                ++encounterPartitionMatches;
+            }
+            if (encounterPartitionMatches != 1u || !encounterPartition ||
+                !encounterPartition->IsValid() || !encounterPartition->fresh ||
+                !encounterPartition->usable ||
+                (frame.completeness == ObservationCompleteness::Complete &&
+                 encounterPartition->completeness != ObservationCompleteness::Complete) ||
+                !ObservationSampleIsNotOlder(
+                    frame.sampledAtMs, encounterPartition->sampledAtMs) ||
+                !ObservationSampleIsNotOlder(nowMs, encounterPartition->sampledAtMs) ||
+                static_cast<std::uint32_t>(
+                    nowMs - encounterPartition->sampledAtMs) > maxAgeMs)
+                continue;
+
+            // The positive subject fact must come from a Map lifetime still
+            // present in the current Complete Group observation. MapId and
+            // InstanceId alone are insufficient because Core can recycle them.
+            std::size_t groupPartitionMatches = 0u;
+            for (GroupRaidObservationPartition const& partition :
+                 m_observation.partitions)
+                if (partition.partition == subject.sourcePartition &&
+                    partition.fresh && partition.usable &&
+                    partition.completeness == ObservationCompleteness::Complete)
+                    ++groupPartitionMatches;
+            if (groupPartitionMatches != 1u)
+                continue;
+
+            if (subject.alive == EncounterFactState::True)
+            {
+                // A real reappearance/respawn of the same stable GUID clears
+                // the previous death fence. Existing cancelled work is not
+                // revived; a new candidate must be arbitrated.
+                m_knownDeadObjectiveSubjects.erase(subject.guid);
+                continue;
+            }
+
+            if (m_knownDeadObjectiveSubjects.size() <
+                    MaxEncounterObservationSubjects ||
+                m_knownDeadObjectiveSubjects.find(subject.guid) !=
+                    m_knownDeadObjectiveSubjects.end())
+                m_knownDeadObjectiveSubjects.insert(subject.guid);
+
+            for (auto& pair : m_records)
+            {
+                AuthorizedAssignment& assignment = pair.second;
+                AssignmentRecord& lifecycle = assignment.lifecycle;
+                if (!assignment.hasObjective || !lifecycle.hasObjective ||
+                    !IsActiveAssignmentState(lifecycle.state) ||
+                    lifecycle.encounter != frame.encounter ||
+                    assignment.objective.subjectGuid != subject.guid ||
+                    assignment.slot.subjectGuid != subject.guid)
+                    continue;
+
+                // Subject death is terminal for this exact target-bound
+                // responsibility, regardless of which Bot owned the seat.
+                CancelAssignmentLocked(assignment);
+                m_slots.erase(assignment.slot);
+            }
+        }
         return AuthorityResult::Accepted;
     }
 
@@ -180,8 +299,11 @@ public:
                 continue;
             if (!OwnerIsCurrentBot(candidate.ownerGuid, candidate.ownerBinding) ||
                 (candidate.hasObjective &&
-                 ObjectiveOwnerIsKnownDeadLocked(
-                     candidate.ownerGuid, candidate.ownerBinding)))
+                 (ObjectiveOwnerIsKnownDeadLocked(
+                      candidate.ownerGuid, candidate.ownerBinding) ||
+                  ObjectiveSubjectIsKnownDeadLocked(
+                      candidate.objective.identity,
+                      candidate.objective.subjectGuid))))
                 continue;
 
             AssignmentId id = candidate.id;
@@ -1140,6 +1262,15 @@ private:
         return !owner->mapObservation.alive;
     }
 
+    bool ObjectiveSubjectIsKnownDeadLocked(
+        EncounterObjectiveIdentity const& identity, Guid subjectGuid) const
+    {
+        return subjectGuid && m_hasEncounterLifecycle &&
+            m_currentEncounterActive && identity.encounter == m_currentEncounter &&
+            m_knownDeadObjectiveSubjects.find(subjectGuid) !=
+                m_knownDeadObjectiveSubjects.end();
+    }
+
     static bool ObjectiveBatchIsConsistent(
         std::vector<AssignmentCandidate> const& candidates,
         EncounterObjectiveCandidate const& objective)
@@ -1387,6 +1518,7 @@ private:
     EncounterIdentity m_currentEncounter;
     bool m_hasEncounterLifecycle = false;
     bool m_currentEncounterActive = false;
+    std::set<Guid> m_knownDeadObjectiveSubjects;
     std::uint64_t m_nextId = 1;
     std::map<std::uint64_t, AuthorizedAssignment> m_records;
     std::map<AssignmentSlot, std::uint64_t> m_slots;

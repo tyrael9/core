@@ -72,7 +72,7 @@ bool ResolveCurrentSpellActionBinding(
             GroupRaidObservedSpellActionDefaultMaxAgeMs))
         return false;
 
-    Guid const actorGuid = player->GetObjectGuid().GetRawValue();
+    PartyBotEngine::Guid const actorGuid = player->GetObjectGuid().GetRawValue();
     GroupRaidObservationMember const* actor = nullptr;
     std::size_t actorMatches = 0;
     for (GroupRaidObservationMember const& member : observation.members)

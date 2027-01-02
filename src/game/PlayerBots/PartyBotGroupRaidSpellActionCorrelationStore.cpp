@@ -1,4 +1,5 @@
 #include "Common.h"
+#include "World.h"
 #include "PartyBotGroupRaidSpellActionCorrelationStore.h"
 
 #include <map>

@@ -27,6 +27,10 @@ EncounterSpatialGeometry MakeGeometry()
     geometry.encounter.group.generation = 9u;
     geometry.encounter.encounterId = 101u;
     geometry.encounter.generation = 3u;
+    geometry.sourcePartition.mapId = 309u;
+    geometry.sourcePartition.instanceId = 44u;
+    geometry.sourcePartition.lifetimeGeneration = 7u;
+    geometry.sourceEpoch.value = 12u;
     geometry.geometryId = 42u;
     geometry.generation = 2u;
     geometry.observedAtMs = 900u;
@@ -58,6 +62,12 @@ void TestIdentityWindowAndFreshness()
     geometry = MakeGeometry();
     geometry.encounter.generation = 0u;
     Check(!geometry.IsValid(), "geometry carries exact encounter generation");
+    geometry = MakeGeometry();
+    geometry.sourcePartition.lifetimeGeneration = 0u;
+    Check(!geometry.IsValid(), "geometry requires a live source Map partition lifetime");
+    geometry = MakeGeometry();
+    geometry.sourceEpoch.value = 0u;
+    Check(!geometry.IsValid(), "geometry requires its source observation epoch");
     geometry = MakeGeometry();
     geometry.validUntilMs = geometry.validFromMs;
     Check(!geometry.IsValid(), "zero-length active interval is invalid");
@@ -119,6 +129,9 @@ void TestLineAndAreaGeometry()
     line.end.z = 3.0f;
     line.halfWidthYards = 2.0f;
     Check(line.IsValid(), "line accepts distinct endpoints and bounded half-width");
+    line.end.z += 1.0f;
+    Check(!line.IsValid(), "line geometry must remain on one XY plane");
+    line.end.z = line.origin.z;
     line.end.x = line.origin.x;
     line.end.y = line.origin.y;
     Check(!line.IsValid(), "line rejects coincident XY endpoints");
@@ -133,6 +146,9 @@ void TestLineAndAreaGeometry()
     area.vertices[2] = {10.0f, 10.0f, 0.0f};
     area.vertices[3] = {0.0f, 10.0f, 0.0f};
     Check(area.IsValid(), "simple bounded polygon is accepted");
+    area.vertices[2].z = 1.0f;
+    Check(!area.IsValid(), "area vertices must be coplanar");
+    area.vertices[2].z = 0.0f;
 
     area.vertices[2] = {0.0f, 10.0f, 0.0f};
     area.vertices[3] = {10.0f, 10.0f, 0.0f};

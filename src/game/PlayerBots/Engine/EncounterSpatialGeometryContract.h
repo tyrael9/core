@@ -150,12 +150,15 @@ inline bool IsEncounterSpatialSimplePolygon(
         vertexCount > MaxEncounterSpatialAreaVertices)
         return false;
 
+    float const planeZ = vertices[0].z;
     double twiceArea = 0.0;
     for (std::size_t i = 0; i < vertexCount; ++i)
     {
         EncounterSpatialPoint const& current = vertices[i];
         EncounterSpatialPoint const& next = vertices[(i + 1u) % vertexCount];
-        if (!current.IsValid())
+        if (!current.IsValid() ||
+            std::fabs(static_cast<double>(current.z) - planeZ) >
+                EncounterSpatialGeometryEpsilon)
             return false;
         double const dx = static_cast<double>(next.x) - current.x;
         double const dy = static_cast<double>(next.y) - current.y;
@@ -191,6 +194,8 @@ inline bool IsEncounterSpatialSimplePolygon(
 struct EncounterSpatialGeometry
 {
     EncounterIdentity encounter;
+    MapPartitionIdentity sourcePartition;
+    ObservationEpoch sourceEpoch;
     std::uint32_t geometryId = 0;
     std::uint32_t generation = 0;
     std::uint32_t observedAtMs = 0;
@@ -213,7 +218,8 @@ struct EncounterSpatialGeometry
     {
         std::uint32_t const windowMs =
             static_cast<std::uint32_t>(validUntilMs - validFromMs);
-        return encounter.IsValid() && geometryId != 0 && generation != 0 &&
+        return encounter.IsValid() && sourcePartition.IsValid() &&
+            sourceEpoch.IsValid() && geometryId != 0 && generation != 0 &&
             windowMs != 0 &&
             windowMs <= MaxEncounterSpatialValidityWindowMs;
     }
@@ -288,6 +294,8 @@ struct EncounterSpatialGeometry
             case EncounterSpatialGeometryKind::Line:
                 return IsEncounterSpatialPointFinite(end) &&
                     (origin.x != end.x || origin.y != end.y) &&
+                    std::fabs(static_cast<double>(origin.z) - end.z) <=
+                        EncounterSpatialGeometryEpsilon &&
                     origin.orientation == 0.0f &&
                     end.orientation == 0.0f &&
                     radiusYards == 0.0f &&

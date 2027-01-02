@@ -1,7 +1,8 @@
 #ifndef MANGOS_PARTYBOT_GROUP_RAID_ENCOUNTER_OBJECTIVE_CONTRACT_H
 #define MANGOS_PARTYBOT_GROUP_RAID_ENCOUNTER_OBJECTIVE_CONTRACT_H
 
-#include "GroupRaidSourceObservationTypes.h"
+#include "GroupRaidIdentityTypes.h"
+#include "GroupRaidMapPartitionIdentity.h"
 
 #include <algorithm>
 #include <cstddef>

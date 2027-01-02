@@ -58,6 +58,7 @@ struct EncounterSpatialPositionRelationFrame
     ObservationEpoch groupRaidEpoch;
     ObservationEpoch encounterEpoch;
     std::uint32_t sampledAtMs = 0;
+    std::uint32_t geometryFrameSampledAtMs = 0;
     EncounterSpatialPositionRelationCoverage coverage =
         EncounterSpatialPositionRelationCoverage::NotConfigured;
     std::vector<EncounterSpatialPositionRelation> relations;
@@ -143,6 +144,7 @@ BuildEncounterSpatialPositionRelationFrame(
     output.groupRaidEpoch = geometryFrame.groupRaidEpoch;
     output.encounterEpoch = geometryFrame.encounterEpoch;
     output.sampledAtMs = nowMs;
+    output.geometryFrameSampledAtMs = geometryFrame.sampledAtMs;
 
     if (geometryFrame.coverage == EncounterSpatialGeometryFrameCoverage::NotConfigured)
     {
@@ -232,6 +234,65 @@ BuildEncounterSpatialPositionRelationFrame(
     return EncounterSpatialPositionRelationBuildResult::BuiltComplete;
 }
 
+
+inline bool SameEncounterSpatialPositionRelationEvidence(
+    EncounterSpatialPositionRelation const& a,
+    EncounterSpatialPositionRelation const& b)
+{
+    return a.actorGuid == b.actorGuid &&
+        a.actorBinding == b.actorBinding &&
+        a.geometryId == b.geometryId &&
+        a.geometryGeneration == b.geometryGeneration &&
+        a.sourcePartition == b.sourcePartition &&
+        a.positionSourceEpoch == b.positionSourceEpoch &&
+        a.positionSourceEpochDomain == b.positionSourceEpochDomain &&
+        a.positionSampledAtMs == b.positionSampledAtMs &&
+        a.hasPosition == b.hasPosition &&
+        a.position.x == b.position.x &&
+        a.position.y == b.position.y &&
+        a.position.z == b.position.z &&
+        a.relation == b.relation;
+}
+
+inline bool MatchesRebuiltEncounterSpatialPositionRelationFrame(
+    EncounterSpatialPositionRelationFrame const& frame,
+    GroupRaidObservation const& group,
+    EncounterObservationFrame const& encounter,
+    EncounterSpatialGeometryFrame const& geometryFrame,
+    std::uint32_t nowMs,
+    std::uint32_t maxFrameAgeMs,
+    std::uint32_t maxPositionAgeMs,
+    std::uint32_t maxCrossDomainSkewMs)
+{
+    EncounterSpatialPositionRelationFrame expected;
+    EncounterSpatialPositionRelationBuildResult const result =
+        BuildEncounterSpatialPositionRelationFrame(
+            group, encounter, geometryFrame, nowMs, expected,
+            maxFrameAgeMs, maxPositionAgeMs, maxCrossDomainSkewMs);
+    if (result != EncounterSpatialPositionRelationBuildResult::BuiltNotConfigured &&
+        result != EncounterSpatialPositionRelationBuildResult::BuiltPartial &&
+        result != EncounterSpatialPositionRelationBuildResult::BuiltComplete)
+        return false;
+
+    if (frame.group != expected.group ||
+        frame.membership != expected.membership ||
+        frame.encounter != expected.encounter ||
+        frame.groupRaidEpoch != expected.groupRaidEpoch ||
+        frame.encounterEpoch != expected.encounterEpoch ||
+        frame.sampledAtMs != expected.sampledAtMs ||
+        frame.geometryFrameSampledAtMs != expected.geometryFrameSampledAtMs ||
+        frame.coverage != expected.coverage ||
+        frame.incompleteActorGuids != expected.incompleteActorGuids ||
+        frame.relations.size() != expected.relations.size())
+        return false;
+
+    for (std::size_t i = 0; i < frame.relations.size(); ++i)
+        if (!SameEncounterSpatialPositionRelationEvidence(
+                frame.relations[i], expected.relations[i]))
+            return false;
+    return true;
+}
+
 inline bool ValidateEncounterSpatialPositionRelationFrame(
     EncounterSpatialPositionRelationFrame const& frame,
     GroupRaidObservation const& group,
@@ -256,6 +317,7 @@ inline bool ValidateEncounterSpatialPositionRelationFrame(
     if (frame.group != group.group || frame.membership != group.membership ||
         frame.encounter != encounter.encounter ||
         frame.groupRaidEpoch != group.epoch || frame.encounterEpoch != encounter.epoch ||
+        frame.geometryFrameSampledAtMs != geometryFrame.sampledAtMs ||
         frame.group != encounter.group || frame.membership != encounter.membership ||
         !ObservationSampleIsNotOlder(nowMs, frame.sampledAtMs) ||
         !ObservationSampleIsNotOlder(frame.sampledAtMs, geometryFrame.sampledAtMs) ||
@@ -266,11 +328,17 @@ inline bool ValidateEncounterSpatialPositionRelationFrame(
         geometryFrame, group, encounter, nowMs, maxFrameAgeMs);
     if (!IsAcceptedEncounterSpatialGeometryFrame(geometryValidation)) return false;
     if (geometryFrame.coverage != EncounterSpatialGeometryFrameCoverage::Complete)
-        return frame.relations.empty() && frame.incompleteActorGuids.empty() &&
-            ((geometryFrame.coverage == EncounterSpatialGeometryFrameCoverage::NotConfigured &&
-              frame.coverage == EncounterSpatialPositionRelationCoverage::NotConfigured) ||
-             (geometryFrame.coverage == EncounterSpatialGeometryFrameCoverage::Partial &&
-              frame.coverage == EncounterSpatialPositionRelationCoverage::Partial));
+    {
+        if (!frame.relations.empty() || !frame.incompleteActorGuids.empty() ||
+            !((geometryFrame.coverage == EncounterSpatialGeometryFrameCoverage::NotConfigured &&
+               frame.coverage == EncounterSpatialPositionRelationCoverage::NotConfigured) ||
+              (geometryFrame.coverage == EncounterSpatialGeometryFrameCoverage::Partial &&
+               frame.coverage == EncounterSpatialPositionRelationCoverage::Partial)))
+            return false;
+        return MatchesRebuiltEncounterSpatialPositionRelationFrame(
+            frame, group, encounter, geometryFrame, nowMs,
+            maxFrameAgeMs, maxPositionAgeMs, maxCrossDomainSkewMs);
+    }
     if (frame.coverage == EncounterSpatialPositionRelationCoverage::NotConfigured ||
         group.completeness != ObservationCompleteness::Complete ||
         encounter.completeness != ObservationCompleteness::Complete)
@@ -333,9 +401,15 @@ inline bool ValidateEncounterSpatialPositionRelationFrame(
                           frame.incompleteActorGuids.end(),row.actorGuid)==
                     frame.incompleteActorGuids.end()) return false;
     }
-    if (!unresolved && frame.incompleteActorGuids.empty())
-        return frame.coverage == EncounterSpatialPositionRelationCoverage::Complete;
-    return frame.coverage == EncounterSpatialPositionRelationCoverage::Partial;
+    if (!unresolved && frame.incompleteActorGuids.empty() &&
+        frame.coverage != EncounterSpatialPositionRelationCoverage::Complete)
+        return false;
+    if ((unresolved || !frame.incompleteActorGuids.empty()) &&
+        frame.coverage != EncounterSpatialPositionRelationCoverage::Partial)
+        return false;
+    return MatchesRebuiltEncounterSpatialPositionRelationFrame(
+        frame, group, encounter, geometryFrame, nowMs,
+        maxFrameAgeMs, maxPositionAgeMs, maxCrossDomainSkewMs);
 }
 
 } } // namespace PartyBotEngine::GroupRaid

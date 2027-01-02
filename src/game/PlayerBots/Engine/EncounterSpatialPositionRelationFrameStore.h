@@ -28,8 +28,9 @@ public:
     }
     bool CopyCurrent(GroupIdentity const& group, MembershipGeneration membership,
         EncounterIdentity const& encounter, ObservationEpoch groupEpoch,
-        ObservationEpoch encounterEpoch, std::uint32_t nowMs,
-        std::uint32_t maxAgeMs, EncounterSpatialPositionRelationFrame& output) const
+        ObservationEpoch encounterEpoch, std::uint32_t geometryFrameSampledAtMs,
+        std::uint32_t nowMs, std::uint32_t maxAgeMs,
+        EncounterSpatialPositionRelationFrame& output) const
     {
         output=EncounterSpatialPositionRelationFrame();
         if (!group.IsValid() || !membership.IsValid() || !encounter.IsValid() ||
@@ -41,7 +42,8 @@ public:
             it->second.frame.membership!=membership ||
             it->second.frame.encounter!=encounter ||
             it->second.frame.groupRaidEpoch!=groupEpoch ||
-            it->second.frame.encounterEpoch!=encounterEpoch) return false;
+            it->second.frame.encounterEpoch!=encounterEpoch ||
+            it->second.frame.geometryFrameSampledAtMs!=geometryFrameSampledAtMs) return false;
         auto age=static_cast<std::uint32_t>(nowMs-it->second.frame.sampledAtMs);
         if (!ObservationSampleIsNotOlder(nowMs,it->second.frame.sampledAtMs) ||
             age>maxAgeMs) return false;

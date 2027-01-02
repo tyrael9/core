@@ -110,6 +110,10 @@ void TestInsideOutsideBoundaryRelations()
           "Boundary classification preserved");
     Check(ValidateEncounterSpatialPositionRelationFrame(f,g,e,geo,1200u),
           "Complete relation frame revalidates");
+    EncounterSpatialPositionRelationFrame omitted=f;
+    omitted.relations.erase(omitted.relations.begin());
+    Check(!ValidateEncounterSpatialPositionRelationFrame(omitted,g,e,geo,1200u),
+          "Complete frame cannot omit an applicable actor/geometry pair");
 }
 void TestCoverageNotPromoted()
 {
@@ -144,6 +148,10 @@ void TestMissingPositionIsPartial()
           "missing position retained as InvalidPosition evidence");
     Check(ValidateEncounterSpatialPositionRelationFrame(f,g,e,geo,1200u),
           "Partial position evidence validates");
+    EncounterSpatialPositionRelationFrame invented=f;
+    invented.incompleteActorGuids.clear();
+    Check(!ValidateEncounterSpatialPositionRelationFrame(invented,g,e,geo,1200u),
+          "Partial frame cannot suppress an affected actor");
 }
 void TestMissingBindingIsPartialWithoutInventingBinding()
 {
@@ -182,8 +190,11 @@ void TestExactFrameStoreFences()
     auto& store=EncounterSpatialPositionRelationFrameStore::Instance(); store.ClearForTests();
     Check(store.Publish(f,g,e,geo,1200u),"Store publishes validated relation frame");
     EncounterSpatialPositionRelationFrame copy;
-    Check(store.CopyCurrent(g.group,g.membership,e.encounter,g.epoch,e.epoch,1200u,1000u,copy),
+    Check(store.CopyCurrent(g.group,g.membership,e.encounter,g.epoch,e.epoch,geo.sampledAtMs,1200u,1000u,copy),
           "Store returns exact current frame");
+    Check(!store.CopyCurrent(g.group,g.membership,e.encounter,g.epoch,e.epoch,
+                             geo.sampledAtMs+1u,1200u,1000u,copy),
+          "Store rejects a relation frame tied to another geometry frame");
     ObservationEpoch oldGroup=g.epoch; ++oldGroup.value;
     Check(!store.CopyCurrent(g.group,g.membership,e.encounter,oldGroup,e.epoch,1200u,1000u,copy),
           "Group/Raid epoch fences stale read");
@@ -191,7 +202,7 @@ void TestExactFrameStoreFences()
     Check(!store.CopyCurrent(g.group,g.membership,e.encounter,g.epoch,oldEncounter,1200u,1000u,copy),
           "Encounter epoch fences stale read");
     store.RetireGroup(g.group);
-    Check(!store.CopyCurrent(g.group,g.membership,e.encounter,g.epoch,e.epoch,1200u,1000u,copy),
+    Check(!store.CopyCurrent(g.group,g.membership,e.encounter,g.epoch,e.epoch,geo.sampledAtMs,1200u,1000u,copy),
           "retired Group has no relation frame");
     store.ClearForTests();
 }

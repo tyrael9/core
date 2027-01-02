@@ -10270,6 +10270,8 @@ if ! grep -Fq 'hostile.creature->SetLevel(1u);' "$core_combat_simulator" ||
    ! grep -Fq 'uint32 const levelSkillCap = 5u * tank->GetLevel();' "$core_combat_simulator" ||
    ! grep -Fq 'tankUnarmedSkillMax = tankUnarmedSkillBefore > levelSkillCap' "$core_combat_simulator" ||
    ! grep -Fq 'tankUnarmedSkillAfter = tank->GetBaseWeaponSkillValue(BASE_ATTACK);' "$core_combat_simulator" ||
+   ! grep -Fq '// this hostile at level 60. Re-pin it after that probe so the' "$core_combat_simulator" ||
+   ! grep -Fq 'hostile.creature->SetLevel(1u);' "$core_combat_simulator" ||
    ! grep -Fq 'hostileLevelPinnedAtDispatch = hostileLevelAtDispatch == 1u;' "$core_combat_simulator" ||
    ! grep -Fq 'tankUnarmedSkillPinnedAtDispatch' "$core_combat_simulator" ||
    ! grep -Fq 'tankUnarmedSkillPinned=%u' "$core_combat_simulator" ||

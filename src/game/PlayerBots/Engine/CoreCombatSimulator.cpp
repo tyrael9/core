@@ -42234,6 +42234,10 @@ bool RunEngineCoreWarriorTauntEngineActionSmokeTest(
                 // separate FaceTarget action. Establish the ordinary Core cast
                 // facing precondition so it tests Taunt effect/terminal behavior,
                 // not an omitted orientation command.
+                // The later Shield Wall attack-table probe intentionally reused
+                // this hostile at level 60. Re-pin it after that probe so the
+                // Engine Taunt fixture's actual dispatch target is level 1.
+                hostile.creature->SetLevel(1u);
                 hostileLevelAtDispatch = hostile.creature->GetLevel();
                 hostileLevelPinnedAtDispatch = hostileLevelAtDispatch == 1u;
                 tankUnarmedSkillAtDispatch =

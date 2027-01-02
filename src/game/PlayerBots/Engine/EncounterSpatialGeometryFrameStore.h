@@ -36,18 +36,16 @@ public:
     }
 
     bool CopyCurrent(GroupIdentity const& group, MembershipGeneration membership,
-        EncounterIdentity const& encounter, std::uint32_t nowMs,
-        std::uint32_t maxAgeMs, EncounterSpatialGeometryFrame& output) const
+        std::uint32_t nowMs, std::uint32_t maxAgeMs,
+        EncounterSpatialGeometryFrame& output) const
     {
         output = EncounterSpatialGeometryFrame();
-        if (!group.IsValid() || !membership.IsValid() || !encounter.IsValid() ||
-            encounter.group != group || maxAgeMs >= 0x80000000u)
+        if (!group.IsValid() || !membership.IsValid() || maxAgeMs >= 0x80000000u)
             return false;
         std::lock_guard<std::mutex> lock(m_mutex);
         auto found = m_frames.find(group.coreGroupId);
         if (found == m_frames.end() || found->second.group != group ||
-            found->second.frame.membership != membership ||
-            found->second.frame.encounter != encounter)
+            found->second.frame.membership != membership)
             return false;
         std::uint32_t const age = nowMs - found->second.frame.sampledAtMs;
         if (!ObservationSampleIsNotOlder(nowMs, found->second.frame.sampledAtMs) ||

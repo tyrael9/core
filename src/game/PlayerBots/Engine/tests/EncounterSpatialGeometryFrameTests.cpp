@@ -203,7 +203,7 @@ void TestPartialSourceCannotPublishCompleteGeometry()
     f.coverage=EncounterSpatialGeometryFrameCoverage::Complete;
     f.geometries.push_back(MakeGeometry(e,11u,EncounterSpatialEpochDomain::EncounterMapPartition));
     Check(ValidateEncounterSpatialGeometryFrame(f,g,e,1200u)==
-          EncounterSpatialGeometryFrameValidationResult::IncompleteObservation,
+          EncounterSpatialGeometryFrameValidationResult::InvalidSourcePartition,
           "Partial source cannot support Complete geometry frame");
 }
 }

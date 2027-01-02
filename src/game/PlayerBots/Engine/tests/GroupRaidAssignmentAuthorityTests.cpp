@@ -1667,11 +1667,30 @@ void TestObjectiveSubjectDeathReleasesSeatsWithoutTreatingAbsenceAsDeath()
               authority.ActiveCount() == 0u,
           "an explicitly dead Creature in a fresh Partial Map frame cancels its Objective");
 
+    EncounterObservationFrame staleAlive =
+        MakeObjectiveEncounterObservation(first, objective, 4u, 350u);
+    staleAlive.completeness = ObservationCompleteness::Partial;
+    staleAlive.partitions.front().completeness = ObservationCompleteness::Partial;
+    staleAlive.subjects.front().alive = EncounterFactState::True;
+    Check(authority.ReconcileObjectiveSubjectLife(
+              staleAlive, 370u, 5000u) == AuthorityResult::StaleObservation &&
+              authority.ActiveCount() == 0u,
+          "an older Alive frame cannot reverse the newer explicit death fact");
+
     AuthorizedAssignment cancelled;
     Check(authority.CopyAssignment(
               assigned.front().lifecycle.id, cancelled) &&
               cancelled.lifecycle.state == AssignmentState::Cancelled,
           "target death uses the shared Cancel lifecycle and releases the global slot");
+
+    GroupRaidObservedSpellActionFrame lateEvidence =
+        MakeObjectiveSpellFrame(first, objective, deadLife, {100u}, 360u);
+    std::uint8_t lateContributors = 0u;
+    bool lateSatisfied = false;
+    Check(authority.SettleObservedSpellActionEvidence(
+              objective, deadLife, lateEvidence, 360u, 5000u,
+              lateContributors, lateSatisfied) == AuthorityResult::LifecycleRejected,
+          "positive Spell evidence cannot settle work after its exact target is known dead");
 
     GroupRaidObservation second = MakeObservation(2u);
     Check(authority.PublishObservation(second) == AuthorityResult::Accepted,

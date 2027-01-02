@@ -18823,7 +18823,8 @@ void TestWorldSpatialProvidersPublishMapConsumptionAndCoordinatorConstraint()
     encounterMapFrame.activity = EncounterMapActivityState::Active;
     encounterMapFrame.activityAuthoritative = true;
     assert(PublishEncounterMapPartitionObservationFrame(
-        partition, nowMs, {encounterMapFrame}));
+        partition, nowMs, {encounterMapFrame}) ==
+        EncounterMapPartitionPublishResult::Accepted);
 
     GroupRaidSpatialGeometryProviderCatalog& geometryCatalog =
         GroupRaidSpatialGeometryProviderCatalog::Instance();

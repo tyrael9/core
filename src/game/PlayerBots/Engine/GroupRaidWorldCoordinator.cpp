@@ -22,7 +22,7 @@ void ProcessGroupRaidWorldFrame(
     // Map workers append only detached terminal values. The World thread
     // drains them after Map fan-out and joins them to current observations below.
     std::vector<GroupRaidSpellActionTerminalObservation> spellActionTerminals;
-    DrainQueuedGroupRaidSpellActionTerminalObservations(
+    GroupRaidObservedSpellActionStore::Instance().DrainTerminalObservations(
         spellActionTerminals);
 
     // The World thread is the single reduction/publication point after every

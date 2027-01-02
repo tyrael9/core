@@ -6,6 +6,7 @@
 #include <algorithm>
 #include <cstddef>
 #include <cstdint>
+#include <deque>
 #include <mutex>
 #include <vector>
 
@@ -19,6 +20,7 @@ std::size_t DrainQueuedGroupRaidSpellActionTerminalObservations(
 
 
 static std::size_t const MaxPublishedGroupRaidSpellActionFrames = 256u;
+static std::size_t const MaxQueuedGroupRaidSpellActionTerminals = 8192u;
 
 class GroupRaidObservedSpellActionStore
 {
@@ -27,6 +29,32 @@ public:
     {
         static GroupRaidObservedSpellActionStore store;
         return store;
+    }
+
+    bool AppendTerminalObservation(
+        GroupRaidSpellActionTerminalObservation const& value)
+    {
+        if (!value.IsStructurallyValid())
+            return false;
+        std::lock_guard<std::mutex> lock(m_mutex);
+        if (m_terminalQueue.size() >= MaxQueuedGroupRaidSpellActionTerminals)
+            m_terminalQueue.pop_front();
+        m_terminalQueue.push_back(value);
+        return true;
+    }
+
+    std::size_t DrainTerminalObservations(
+        std::vector<GroupRaidSpellActionTerminalObservation>& values)
+    {
+        std::lock_guard<std::mutex> lock(m_mutex);
+        values.clear();
+        values.reserve(m_terminalQueue.size());
+        while (!m_terminalQueue.empty())
+        {
+            values.push_back(m_terminalQueue.front());
+            m_terminalQueue.pop_front();
+        }
+        return values.size();
     }
 
     bool Publish(GroupRaidObservedSpellActionFrame const& frame)
@@ -112,6 +140,7 @@ private:
 
     mutable std::mutex m_mutex;
     std::vector<Entry> m_entries;
+    std::deque<GroupRaidSpellActionTerminalObservation> m_terminalQueue;
 };
 
 } // namespace GroupRaid

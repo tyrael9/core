@@ -16,10 +16,6 @@ bool RecordGroupRaidSpellActionPending(
 bool TakeGroupRaidSpellActionPending(
     CoreRuntime::SpellRuntimeId spellRuntimeId,
     PartyBotEngine::GroupRaid::GroupRaidSpellActionPendingObservation& value);
-bool AppendGroupRaidSpellActionTerminalObservation(
-    PartyBotEngine::GroupRaid::GroupRaidSpellActionTerminalObservation const& value);
-std::size_t DrainGroupRaidSpellActionTerminalObservations(
-    std::vector<PartyBotEngine::GroupRaid::GroupRaidSpellActionTerminalObservation>& values);
 void RetireGroupRaidSpellActionCorrelationsOnPlayerRemoval(
     std::uint64_t actorGuid, std::uint32_t mapId, std::uint32_t instanceId,
     std::uint64_t mapLifetimeGeneration);

@@ -195,7 +195,8 @@ public:
             terminal.targetDeleted = target.deleted;
             terminal.missCondition = target.missCondition;
             terminal.reflectResult = target.reflectResult;
-            PartyBotHost::AppendGroupRaidSpellActionTerminalObservation(terminal);
+            GroupRaidObservedSpellActionStore::Instance().AppendTerminalObservation(
+                terminal);
         }
     }
 

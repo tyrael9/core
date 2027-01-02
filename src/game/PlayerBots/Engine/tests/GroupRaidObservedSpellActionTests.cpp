@@ -354,6 +354,38 @@ void TestPublishedPositiveActionFrameIsCurrentGroupScopedAndBounded()
     store.ClearForTests();
 }
 
+
+void TestEngineStoreQueuesDetachedTerminalValuesForWorldDrain()
+{
+    GroupRaidObservedSpellActionStore& store =
+        GroupRaidObservedSpellActionStore::Instance();
+    store.ClearForTests();
+
+    GroupRaidObservation group = MakeGroupObservation();
+    EncounterObservationFrame encounter = MakeEncounterObservation(group);
+    GroupRaidSpellActionTerminalObservation first =
+        MakeTerminal(group, encounter, 100u, GroupParticipantKind::Human, 900u, 120u, 11u);
+    GroupRaidSpellActionTerminalObservation second =
+        MakeTerminal(group, encounter, 100u, GroupParticipantKind::Human, 901u, 120u, 11u);
+    Check(store.AppendTerminalObservation(first),
+          "valid first terminal is accepted by the Engine-owned queue");
+    Check(store.AppendTerminalObservation(second),
+          "multi-target spell terminal can append an independent target row");
+    GroupRaidSpellActionTerminalObservation invalid = first;
+    invalid.actorBindingGeneration.value = 0;
+    Check(!store.AppendTerminalObservation(invalid),
+          "malformed terminal identity is rejected before World drain");
+
+    std::vector<GroupRaidSpellActionTerminalObservation> drained;
+    Check(store.DrainTerminalObservations(drained) == 2u &&
+              drained.size() == 2u && drained[0].targetGuid == 900u &&
+              drained[1].targetGuid == 901u,
+          "World drain receives the exact detached per-target terminal values");
+    Check(store.DrainTerminalObservations(drained) == 0u && drained.empty(),
+          "World drain consumes each terminal value exactly once");
+    store.ClearForTests();
+}
+
 }
 
 int main()
@@ -366,6 +398,7 @@ int main()
     TestRosterPresenceAloneDoesNotCreateAContribution();
     TestPositiveSpellActionMustMatchExactObjectiveIdentityAndTarget();
     TestPublishedPositiveActionFrameIsCurrentGroupScopedAndBounded();
+    TestEngineStoreQueuesDetachedTerminalValuesForWorldDrain();
     if (failures) return EXIT_FAILURE;
     std::cout << "PASS: Group/Raid observed spell action evidence tests" << std::endl;
     return EXIT_SUCCESS;

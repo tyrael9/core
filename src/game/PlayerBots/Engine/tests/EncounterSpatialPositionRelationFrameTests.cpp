@@ -369,6 +369,8 @@ void TestSpatialIntentPartialMapScopeAndUnsupportedShape()
           "one missing actor position produces actor-scoped Partial");
     auto ps=MakeSpatialSnapshot(pg);
     auto known=MakeIntent(pg,pe,pgeo,prel,EncounterSpatialIntentKind::StayWithinCircle);
+    known.coverage=EncounterSpatialIntentCoverage::Partial;
+    known.incompleteActorGuids.push_back(101u);
     Check(BuildMapLocalSpatialHardActionConstraints(ps,pe,pgeo,prel,known,1200u,set)==
           EncounterSpatialConstraintBuildResult::BuiltPartial &&
           set.incompleteActorGuids.size()==1u && set.incompleteActorGuids[0]==101u &&

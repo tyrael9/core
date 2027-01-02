@@ -177,6 +177,7 @@ EncounterSpatialPositionSample MakePositionSample(
     sample.sourcePartition = geometry.sourcePartition;
     sample.sourceEpoch.value = epoch;
     sample.sampledAtMs = sampledAtMs;
+    sample.hasPosition = true;
     sample.position = {x, y, z};
     return sample;
 }
@@ -189,11 +190,11 @@ void TestSpatialPointRelationForPointRadiusAndCircle()
     Check(EvaluateEncounterSpatialGeometry(geometry, sample, 1100u, 500u) ==
               EncounterSpatialPointRelation::Inside,
           "point-radius classifies its center as inside");
-    sample.position.x = 13.0f;
+    sample.position.x = 15.0f;
     Check(EvaluateEncounterSpatialGeometry(geometry, sample, 1100u, 500u) ==
               EncounterSpatialPointRelation::Boundary,
           "point-radius classifies its radius edge as boundary");
-    sample.position.x = 13.1f;
+    sample.position.x = 15.1f;
     Check(EvaluateEncounterSpatialGeometry(geometry, sample, 1100u, 500u) ==
               EncounterSpatialPointRelation::Outside,
           "point-radius classifies beyond its radius as outside");
@@ -330,6 +331,11 @@ void TestSpatialPointRelationRejectsStaleOrForeignInputs()
     Check(EvaluateEncounterSpatialGeometry(geometry, sample, 1100u, 500u) ==
               EncounterSpatialPointRelation::InvalidPosition,
           "non-finite position sample is rejected");
+    sample = MakePositionSample(geometry, 0.0f, 0.0f, 0.0f);
+    sample.hasPosition = false;
+    Check(EvaluateEncounterSpatialGeometry(geometry, sample, 1100u, 500u) ==
+              EncounterSpatialPointRelation::InvalidPosition,
+          "default zero coordinates without an explicit position fact stay Unknown");
     geometry.verticalToleranceYards =
         MaxEncounterSpatialVerticalToleranceYards + 1.0f;
     Check(!geometry.IsValid(),

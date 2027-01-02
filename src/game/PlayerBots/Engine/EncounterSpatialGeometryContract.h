@@ -360,12 +360,13 @@ struct EncounterSpatialPositionSample
     MapPartitionIdentity sourcePartition;
     ObservationEpoch sourceEpoch;
     std::uint32_t sampledAtMs = 0;
+    bool hasPosition = false;
     EncounterSpatialPoint position;
 
     bool IsValid() const
     {
         return encounter.IsValid() && sourcePartition.IsValid() &&
-            sourceEpoch.IsValid() && position.IsValid();
+            sourceEpoch.IsValid() && hasPosition && position.IsValid();
     }
 
     bool IsFreshAt(std::uint32_t nowMs, std::uint32_t maxAgeMs) const

@@ -1656,14 +1656,31 @@ void TestObjectiveSubjectIdentityIncludesMapLifetime()
               otherMapAssigned.size() == 2u,
           "equal GUIDs on separate Map lifetimes can own independent objective seats");
 
-    EncounterObservationFrame overflow =
+    EncounterObservationFrame foreignRemoval =
         MakeObjectiveEncounterObservation(next, sameGuidOtherMap, 2u, 220u);
+    foreignRemoval.completeness = ObservationCompleteness::Partial;
+    for (EncounterObservationPartition& partition : foreignRemoval.partitions)
+        partition.completeness = ObservationCompleteness::Partial;
+    foreignRemoval.subjects.clear();
+    EncounterSubjectRemovalObservation otherMapRemoval;
+    otherMapRemoval.guid = 900u;
+    otherMapRemoval.entry = 14507u;
+    otherMapRemoval.kind = EncounterSubjectKind::Creature;
+    otherMapRemoval.sourcePartition = firstPartition;
+    foreignRemoval.removedSubjects.push_back(otherMapRemoval);
+    Check(authority.ReconcileObjectiveSubjectLife(
+              foreignRemoval, 220u, 5000u) == AuthorityResult::Accepted &&
+              authority.ActiveCount() == 2u,
+          "terminal removal for one Map lifetime does not cancel the same GUID on a peer Map");
+
+    EncounterObservationFrame overflow =
+        MakeObjectiveEncounterObservation(next, sameGuidOtherMap, 3u, 240u);
     overflow.completeness = ObservationCompleteness::Partial;
     for (EncounterObservationPartition& partition : overflow.partitions)
         partition.completeness = ObservationCompleteness::Partial;
     overflow.removedSubjectPartitionsTruncated.push_back(secondPartition);
     Check(authority.ReconcileObjectiveSubjectLife(
-              overflow, 220u, 5000u) == AuthorityResult::Accepted &&
+              overflow, 240u, 5000u) == AuthorityResult::Accepted &&
               authority.ActiveCount() == 1u,
           "removal-history overflow cancels only active objectives on the exact affected Map lifetime");
     AuthorizedAssignment cancelledShard;

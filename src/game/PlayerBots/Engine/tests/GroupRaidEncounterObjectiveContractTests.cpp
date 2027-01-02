@@ -84,6 +84,9 @@ void TestObjectiveIdentityIsGroupAndEncounterScoped()
 void TestObjectiveActorCapacityAndEligibilityAreBounded()
 {
     EncounterObjectiveCandidate candidate = MakeCandidate();
+    // This is the generic multi-actor case; the MakeCandidate default pins
+    // the Spell evidence to one actor and therefore must not be reused here.
+    candidate.successEvidence.actorGuid = 0;
     candidate.requiredActorCount = 3;
     candidate.maximumActorCount = 5;
     Check(candidate.IsValid(),

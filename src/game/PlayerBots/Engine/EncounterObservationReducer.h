@@ -9,6 +9,7 @@
 #include <cstdint>
 #include <limits>
 #include <map>
+#include <tuple>
 #include <vector>
 
 namespace PartyBotEngine {
@@ -286,8 +287,10 @@ inline EncounterObservationReductionResult ReduceEncounterObservation(
     {
         std::map<std::uint32_t, std::uint32_t> sourceSchemas;
         std::map<std::uint32_t, bool> conflictingSourceSchemas;
-        std::map<Guid, EncounterSubjectObservation> subjectsByGuid;
-        std::map<Guid, bool> duplicateSubjects;
+        typedef std::tuple<std::uint32_t, std::uint32_t,
+            std::uint64_t, Guid> EncounterSubjectKey;
+        std::map<EncounterSubjectKey, EncounterSubjectObservation> subjectsByGuid;
+        std::map<EncounterSubjectKey, bool> duplicateSubjects;
         for (EncounterObservationPartition const& stamp : reduced.partitions)
         {
             if (!stamp.usable)
@@ -341,15 +344,20 @@ inline EncounterObservationReductionResult ReduceEncounterObservation(
                         EncounterObservationIssue::InvalidSubject);
                     continue;
                 }
-                if (subjectsByGuid.find(subject.guid) != subjectsByGuid.end())
+                EncounterSubjectKey const key(
+                    subject.sourcePartition.mapId,
+                    subject.sourcePartition.instanceId,
+                    subject.sourcePartition.lifetimeGeneration,
+                    subject.guid);
+                if (subjectsByGuid.find(key) != subjectsByGuid.end())
                 {
-                    duplicateSubjects[subject.guid] = true;
+                    duplicateSubjects[key] = true;
                     complete = false;
                     reduced.issues |= EncounterObservationIssueMask(
                         EncounterObservationIssue::DuplicateSubject);
                     continue;
                 }
-                subjectsByGuid.emplace(subject.guid, subject);
+                subjectsByGuid.emplace(key, subject);
             }
         }
 

@@ -21,6 +21,23 @@ namespace GroupRaid {
 class GroupRaidAssignmentAuthority
 {
 private:
+    struct ObjectiveSubjectKey
+    {
+        MapPartitionIdentity partition;
+        Guid guid = 0;
+
+        bool operator<(ObjectiveSubjectKey const& other) const
+        {
+            if (partition.mapId != other.partition.mapId)
+                return partition.mapId < other.partition.mapId;
+            if (partition.instanceId != other.partition.instanceId)
+                return partition.instanceId < other.partition.instanceId;
+            if (partition.lifetimeGeneration != other.partition.lifetimeGeneration)
+                return partition.lifetimeGeneration < other.partition.lifetimeGeneration;
+            return guid < other.guid;
+        }
+    };
+
     struct ObjectiveEvidenceProgress
     {
         EncounterObjectiveCandidate definition;
@@ -140,11 +157,14 @@ public:
 
         // Validate the whole subject set before mutating the death ledger.
         // Conflicting duplicate GUIDs must never be consumed in input order.
-        std::set<Guid> uniqueSubjectGuids;
+        std::set<ObjectiveSubjectKey> uniqueSubjectKeys;
         for (EncounterSubjectObservation const& subject : frame.subjects)
+        {
+            ObjectiveSubjectKey const key = {subject.sourcePartition, subject.guid};
             if (!IsValidEncounterSubjectObservation(subject) ||
-                !uniqueSubjectGuids.insert(subject.guid).second)
+                !uniqueSubjectKeys.insert(key).second)
                 return AuthorityResult::InvalidCandidate;
+        }
 
         for (EncounterSubjectObservation const& subject : frame.subjects)
         {
@@ -192,15 +212,18 @@ public:
                 // A real reappearance/respawn of the same stable GUID clears
                 // the previous death fence. Existing cancelled work is not
                 // revived; a new candidate must be arbitrated.
-                m_knownDeadObjectiveSubjects.erase(subject.guid);
+                m_knownDeadObjectiveSubjects.erase(
+                    ObjectiveSubjectKey{subject.sourcePartition, subject.guid});
                 continue;
             }
 
+            ObjectiveSubjectKey const subjectKey = {
+                subject.sourcePartition, subject.guid };
             if (m_knownDeadObjectiveSubjects.size() <
                     MaxEncounterObservationSubjects ||
-                m_knownDeadObjectiveSubjects.find(subject.guid) !=
+                m_knownDeadObjectiveSubjects.find(subjectKey) !=
                     m_knownDeadObjectiveSubjects.end())
-                m_knownDeadObjectiveSubjects.insert(subject.guid);
+                m_knownDeadObjectiveSubjects.insert(subjectKey);
 
             // Partial positive Spell progress for a now-dead target cannot
             // carry across a possible respawn/reappearance. Keep already
@@ -210,6 +233,7 @@ public:
             {
                 if (it->first.encounter == frame.encounter &&
                     it->second.definition.subjectGuid == subject.guid &&
+                    it->second.definition.subjectPartition == subject.sourcePartition &&
                     !it->second.satisfied)
                     it = m_objectiveEvidence.erase(it);
                 else
@@ -224,6 +248,7 @@ public:
                     !IsActiveAssignmentState(lifecycle.state) ||
                     lifecycle.encounter != frame.encounter ||
                     assignment.objective.subjectGuid != subject.guid ||
+                    assignment.objective.subjectPartition != subject.sourcePartition ||
                     assignment.slot.subjectGuid != subject.guid)
                     continue;
 
@@ -331,6 +356,7 @@ public:
                       candidate.ownerGuid, candidate.ownerBinding) ||
                   ObjectiveSubjectIsKnownDeadLocked(
                       candidate.objective.identity,
+                      candidate.objective.subjectPartition,
                       candidate.objective.subjectGuid))))
                 continue;
 
@@ -702,7 +728,8 @@ public:
             objective.identity.encounter.group != m_group)
             return AuthorityResult::InvalidCandidate;
         if (ObjectiveSubjectIsKnownDeadLocked(
-                objective.identity, objective.subjectGuid))
+                objective.identity, objective.subjectPartition,
+                objective.subjectGuid))
             return AuthorityResult::LifecycleRejected;
         if (objective.sourceObservationEpoch != m_observation.epoch ||
             frame.groupObservationEpoch != m_observation.epoch)
@@ -1293,12 +1320,30 @@ private:
         return !owner->mapObservation.alive;
     }
 
-    bool ObjectiveSubjectIsKnownDeadLocked(
-        EncounterObjectiveIdentity const& identity, Guid subjectGuid) const
+    bool ObjectiveSubjectPartitionIsCurrentLocked(
+        MapPartitionIdentity const& partition) const
     {
-        return subjectGuid && m_hasEncounterLifecycle &&
-            m_currentEncounterActive && identity.encounter == m_currentEncounter &&
-            m_knownDeadObjectiveSubjects.find(subjectGuid) !=
+        if (!partition.IsValid())
+            return false;
+        std::size_t matches = 0u;
+        for (GroupRaidObservationPartition const& current :
+             m_observation.partitions)
+            if (current.partition == partition && current.fresh &&
+                current.usable &&
+                current.completeness == ObservationCompleteness::Complete)
+                ++matches;
+        return matches == 1u;
+    }
+
+    bool ObjectiveSubjectIsKnownDeadLocked(
+        EncounterObjectiveIdentity const& identity,
+        MapPartitionIdentity const& partition, Guid subjectGuid) const
+    {
+        return subjectGuid && partition.IsValid() &&
+            m_hasEncounterLifecycle && m_currentEncounterActive &&
+            identity.encounter == m_currentEncounter &&
+            m_knownDeadObjectiveSubjects.find(
+                ObjectiveSubjectKey{partition, subjectGuid}) !=
                 m_knownDeadObjectiveSubjects.end();
     }
 
@@ -1342,6 +1387,7 @@ private:
              candidate.slot.responsibility != AssignmentResponsibility::WorldInteraction) ||
             candidate.slot.discriminator >= objective.maximumActorCount ||
             identity.encounter.group != m_group ||
+            !ObjectiveSubjectPartitionIsCurrentLocked(objective.subjectPartition) ||
             objective.sourceObservationEpoch != m_observation.epoch ||
             objective.IsExpired(nowMs) ||
             !ObjectiveBatchIsConsistent(candidates, objective))
@@ -1550,7 +1596,7 @@ private:
     bool m_hasEncounterLifecycle = false;
     bool m_currentEncounterActive = false;
     ObservationEpoch m_objectiveSubjectLifeEpoch;
-    std::set<Guid> m_knownDeadObjectiveSubjects;
+    std::set<ObjectiveSubjectKey> m_knownDeadObjectiveSubjects;
     std::uint64_t m_nextId = 1;
     std::map<std::uint64_t, AuthorizedAssignment> m_records;
     std::map<AssignmentSlot, std::uint64_t> m_slots;

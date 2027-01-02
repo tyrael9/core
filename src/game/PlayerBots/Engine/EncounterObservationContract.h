@@ -283,7 +283,9 @@ inline EncounterObservationValidationResult ValidateEncounterObservationFrame(
                 frame.partitions, subject.sourcePartition))
             return EncounterObservationValidationResult::SubjectPartitionMissing;
         for (std::size_t j = 0; j < i; ++j)
-            if (frame.subjects[j].guid == subject.guid)
+            if (frame.subjects[j].guid == subject.guid &&
+                SameEncounterPartitionIdentity(
+                    frame.subjects[j].sourcePartition, subject.sourcePartition))
                 return EncounterObservationValidationResult::DuplicateSubject;
     }
 

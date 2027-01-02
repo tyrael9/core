@@ -11,6 +11,7 @@
 #include <map>
 #include <mutex>
 #include <set>
+#include <tuple>
 #include <utility>
 #include <vector>
 
@@ -129,14 +130,21 @@ public:
                 return EncounterObjectiveProviderResult::InvalidObservation;
         }
 
-        std::set<Guid> observedSubjects;
+        typedef std::tuple<std::uint32_t, std::uint32_t,
+            std::uint64_t, Guid> EncounterSubjectKey;
+        std::set<EncounterSubjectKey> observedSubjects;
         for (EncounterSubjectObservation const& subject : encounterObservation.subjects)
         {
             if (!subject.guid || !subject.entry ||
                 !IsValidEncounterSubjectKind(subject.kind) ||
                 std::find(currentPartitions.begin(), currentPartitions.end(),
-                          subject.sourcePartition) == currentPartitions.end() ||
-                !observedSubjects.insert(subject.guid).second)
+                          subject.sourcePartition) == currentPartitions.end())
+                return EncounterObjectiveProviderResult::InvalidObservation;
+            EncounterSubjectKey const key(
+                subject.sourcePartition.mapId,
+                subject.sourcePartition.instanceId,
+                subject.sourcePartition.lifetimeGeneration, subject.guid);
+            if (!observedSubjects.insert(key).second)
                 return EncounterObjectiveProviderResult::InvalidObservation;
         }
         for (EncounterObservationInstanceSourcePartition const& source :
@@ -181,10 +189,19 @@ public:
                     objective.IsExpired(nowMs))
                     return EncounterObjectiveProviderResult::InvalidObservation;
 
-                bool subjectObserved = observedSubjects.count(objective.subjectGuid) != 0;
+                if (std::find(currentPartitions.begin(), currentPartitions.end(),
+                              objective.subjectPartition) == currentPartitions.end())
+                    return EncounterObjectiveProviderResult::InvalidObservation;
+                EncounterSubjectKey const subjectKey(
+                    objective.subjectPartition.mapId,
+                    objective.subjectPartition.instanceId,
+                    objective.subjectPartition.lifetimeGeneration,
+                    objective.subjectGuid);
+                bool subjectObserved = observedSubjects.count(subjectKey) != 0;
                 if (!subjectObserved)
                     for (GroupRaidObservationMember const& member : groupObservation.members)
                         if (member.rosterMember.guid == objective.subjectGuid &&
+                            member.partition == objective.subjectPartition &&
                             member.completeness == ObservationCompleteness::Complete &&
                             member.hasMapObservation &&
                             member.mapObservation.IsValid() &&

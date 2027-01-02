@@ -1343,6 +1343,7 @@ EncounterObjectiveCandidate MakeObjective(
     objective.identity.generation = objectiveGeneration;
     objective.sourceObservationEpoch.value = sourceEpoch;
     objective.subjectGuid = subject;
+    objective.subjectPartition = {1u, 1u, 1u};
     objective.requiredActorCount = requiredActors;
     objective.maximumActorCount = maximumActors;
     objective.successEvidence.kind =
@@ -1402,7 +1403,7 @@ EncounterObservationFrame MakeObjectiveEncounterObservation(
         subject.guid = objective.subjectGuid;
         subject.entry = 1u;
         subject.kind = EncounterSubjectKind::Creature;
-        subject.sourcePartition = encounter.partitions.front().identity;
+        subject.sourcePartition = objective.subjectPartition;
         encounter.subjects.push_back(subject);
     }
     return encounter;
@@ -1594,6 +1595,63 @@ void TestObjectiveOwnerDeathReleasesSeatWithoutTreatingUnknownAsDead()
               MakeObjectiveAssignment(100u, deadCandidateObjective, 0u, 100u)},
               120u, rejected) == AuthorityResult::Accepted && rejected.empty(),
           "a Bot explicitly observed dead cannot receive a new objective assignment");
+}
+
+void TestObjectiveSubjectIdentityIncludesMapLifetime()
+{
+    GroupRaidAssignmentAuthority authority(MakeGroup());
+    GroupRaidObservation observation = MakeObservation(1u);
+    MapPartitionIdentity const firstPartition = observation.partitions.front().partition;
+    MapPartitionIdentity secondPartition = firstPartition;
+    secondPartition.mapId = 2u;
+    secondPartition.instanceId = 2u;
+    observation.partitions.front().memberCount = 1u;
+    GroupRaidObservationPartition secondMap = observation.partitions.front();
+    secondMap.partition = secondPartition;
+    secondMap.memberCount = 1u;
+    observation.partitions.push_back(secondMap);
+    observation.members[1].partition = secondPartition;
+    Check(authority.PublishObservation(observation) == AuthorityResult::Accepted,
+          "two-Map Group observation accepts a raid shard with a repeated Creature GUID");
+
+    EncounterObjectiveCandidate firstTarget =
+        MakeObjective(900u, 0x7b3fu, 1u, 39u, 1u, 1u, 1u);
+    Check(authority.ReconcileEncounterLifecycle(
+              firstTarget.identity.encounter, true) == AuthorityResult::Accepted,
+          "exact Map-lifetime target identity registers under the Active Encounter");
+    std::vector<AuthorizedAssignment> assigned;
+    Check(authority.Arbitrate({
+              MakeObjectiveAssignment(100u, firstTarget, 0u, 100u)},
+              120u, assigned) == AuthorityResult::Accepted &&
+              assigned.size() == 1u,
+          "first Map shard can reserve work for its target GUID");
+    if (assigned.empty())
+        return;
+
+    EncounterObservationFrame alive =
+        MakeObjectiveEncounterObservation(observation, firstTarget, 1u, 140u);
+    alive.subjects.front().alive = EncounterFactState::False;
+    Check(authority.ReconcileObjectiveSubjectLife(
+              alive, 140u, 5000u) == AuthorityResult::Accepted &&
+              authority.ActiveCount() == 0u,
+          "the first Map lifetime's explicit target death retires only its exact seat");
+
+    GroupRaidObservation next = observation;
+    next.epoch.value = 2u;
+    for (GroupRaidObservationPartition& partition : next.partitions)
+        partition.epoch.value = 2u;
+    Check(authority.PublishObservation(next) == AuthorityResult::Accepted,
+          "a new Group epoch retains both exact Map partitions");
+    EncounterObjectiveCandidate sameGuidOtherMap =
+        MakeObjective(900u, 0x7b3eu, 1u, 39u, 2u, 1u, 1u);
+    sameGuidOtherMap.subjectPartition = secondPartition;
+    std::vector<AuthorizedAssignment> otherMapAssigned;
+    Check(authority.Arbitrate({
+              MakeObjectiveAssignment(100u, sameGuidOtherMap, 0u, 100u)},
+              180u, otherMapAssigned) == AuthorityResult::Accepted &&
+              otherMapAssigned.size() == 1u &&
+              otherMapAssigned.front().slot.subjectGuid == 900u,
+          "the same GUID in another current Map lifetime is not blocked by the first Map's removal fence");
 }
 
 void TestObjectiveSubjectDeathReleasesSeatsWithoutTreatingAbsenceAsDeath()
@@ -2372,6 +2430,7 @@ int main() {
     TestObjectiveObservedSpellEvidenceRequiresDistinctActors();
     TestObjectiveOwnerDeathReleasesSeatWithoutTreatingUnknownAsDead();
     TestObjectiveSubjectDeathReleasesSeatsWithoutTreatingAbsenceAsDeath();
+    TestObjectiveSubjectIdentityIncludesMapLifetime();
     TestEncounterLifecycleRetiresObjectiveAssignmentsAndEvidence();
     TestObjectiveEvidenceSelectionIsStableAcrossFrameOrder();
     TestObjectiveEvidenceRefreshesContributorBindingWithoutDoubleCounting();

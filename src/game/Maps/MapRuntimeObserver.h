@@ -98,7 +98,7 @@ struct MapObjectLifecycleObservation
     bool added = false;
     // RemoveFromWorld is also used while a streamed grid is unloaded. That is
     // a residency transition, not evidence that the encounter object despawned.
-    MapRuntimeObjectRemovalKind removalKind = MapRuntimeObjectRemovalKind::Permanent;
+    MapRuntimeObjectRemovalKind removalKind = MapRuntimeObjectRemovalKind::Terminal;
 };
 
 struct PlayerRemovingFromMapObservation

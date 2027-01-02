@@ -152,7 +152,28 @@ void TestPartitionAndSubjectFences()
     Check(ValidateEncounterObservationFrame(frame, frame.group, frame.membership,
                                             1010, 100) ==
               EncounterObservationValidationResult::DuplicateSubject,
-          "duplicate subject GUID is rejected");
+          "duplicate subject in the same Map lifetime is rejected");
+
+    frame = MakeFrame();
+    MapPartitionIdentity secondIdentity = frame.partitions.front().identity;
+    secondIdentity.mapId = 310u;
+    secondIdentity.instanceId = 42u;
+    secondIdentity.lifetimeGeneration = 9u;
+    EncounterObservationPartition secondPartition;
+    secondPartition.identity = secondIdentity;
+    secondPartition.epoch.value = 2u;
+    secondPartition.sampledAtMs = 995u;
+    secondPartition.completeness = ObservationCompleteness::Partial;
+    frame.partitions.front().completeness = ObservationCompleteness::Partial;
+    frame.partitions.push_back(secondPartition);
+    EncounterSubjectObservation secondSubject = frame.subjects.front();
+    secondSubject.sourcePartition = secondIdentity;
+    frame.subjects.push_back(secondSubject);
+    frame.completeness = ObservationCompleteness::Partial;
+    Check(ValidateEncounterObservationFrame(frame, frame.group, frame.membership,
+                                            1010, 100) ==
+              EncounterObservationValidationResult::AcceptedPartial,
+          "equal Creature GUIDs in different Map lifetimes remain distinct subjects");
 
     frame = MakeFrame();
     frame.subjects.front().sourcePartition.lifetimeGeneration++;

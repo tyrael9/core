@@ -1,7 +1,7 @@
 #ifndef MANGOS_PARTYBOT_GROUP_RAID_ENCOUNTER_OBJECTIVE_CONTRACT_H
 #define MANGOS_PARTYBOT_GROUP_RAID_ENCOUNTER_OBJECTIVE_CONTRACT_H
 
-#include "GroupRaidIdentityTypes.h"
+#include "GroupRaidSourceObservationTypes.h"
 
 #include <algorithm>
 #include <cstddef>
@@ -131,6 +131,9 @@ struct EncounterObjectiveCandidate
     EncounterObjectiveAssignmentKind assignmentKind =
         EncounterObjectiveAssignmentKind::EncounterMechanic;
     Guid subjectGuid = 0;
+    // Creature/Object GUIDs are Map-local; bind the target to its exact
+    // source Map lifetime so equal GUIDs in different raid shards do not alias.
+    MapPartitionIdentity subjectPartition;
     std::uint8_t requiredActorCount = 1;
     std::uint8_t maximumActorCount = 1;
     std::uint32_t eligibleRoleMask = 0;
@@ -144,7 +147,7 @@ struct EncounterObjectiveCandidate
     bool IsValid() const
     {
         if (!identity.IsValid() || !sourceObservationEpoch.IsValid() ||
-            !subjectGuid || !requiredActorCount ||
+            !subjectGuid || !subjectPartition.IsValid() || !requiredActorCount ||
             maximumActorCount < requiredActorCount ||
             maximumActorCount > MaxEncounterObjectiveActors ||
             requiredSpellIds.size() > MaxEncounterObjectiveRequiredSpellIds ||
@@ -190,6 +193,7 @@ inline bool SameEncounterObjectiveDefinition(
     return left.identity == right.identity &&
         left.assignmentKind == right.assignmentKind &&
         left.subjectGuid == right.subjectGuid &&
+        left.subjectPartition == right.subjectPartition &&
         left.requiredActorCount == right.requiredActorCount &&
         left.maximumActorCount == right.maximumActorCount &&
         left.eligibleRoleMask == right.eligibleRoleMask &&

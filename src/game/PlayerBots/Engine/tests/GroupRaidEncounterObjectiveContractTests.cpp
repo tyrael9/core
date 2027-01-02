@@ -30,6 +30,7 @@ EncounterObjectiveCandidate MakeCandidate()
     candidate.identity.generation = 2;
     candidate.sourceObservationEpoch.value = 12;
     candidate.subjectGuid = 9001;
+    candidate.subjectPartition = {1u, 1u, 1u};
     candidate.requiredActorCount = 1;
     candidate.maximumActorCount = 1;
     candidate.eligibleRoleMask = 0x3u;
@@ -79,6 +80,10 @@ void TestObjectiveIdentityIsGroupAndEncounterScoped()
     candidate.subjectGuid = 0;
     Check(!candidate.IsValid(),
           "subject-bound objective rejects a missing subject");
+    candidate = MakeCandidate();
+    candidate.subjectPartition.lifetimeGeneration = 0;
+    Check(!candidate.IsValid(),
+          "subject-bound objective rejects a missing Map lifetime identity");
 }
 
 void TestObjectiveActorCapacityAndEligibilityAreBounded()

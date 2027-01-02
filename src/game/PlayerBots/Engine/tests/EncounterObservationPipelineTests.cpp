@@ -914,12 +914,15 @@ void TestDuplicateSubjectsAndSampleSkew()
     EncounterObservationReductionResult result = ReduceEncounterObservation(
         groupObservation, MakeSession(group), {sourceA, sourceB},
         1010, 100, 50, cursor, frame);
-    Check(result == EncounterObservationReductionResult::AcceptedPartial &&
-          frame.subjects.empty(),
-          "same GUID seen on two Maps is removed as ambiguous");
+    Check(result == EncounterObservationReductionResult::AcceptedComplete &&
+          frame.subjects.size() == 2u &&
+          frame.subjects[0].guid == 1301u &&
+          frame.subjects[1].guid == 1301u &&
+          frame.subjects[0].sourcePartition != frame.subjects[1].sourcePartition,
+          "the same Creature GUID remains distinct when observed in two exact Map lifetimes");
     Check((frame.issues & EncounterObservationIssueMask(
-              EncounterObservationIssue::DuplicateSubject)) != 0,
-          "duplicate subject collision is explicit");
+              EncounterObservationIssue::DuplicateSubject)) == 0,
+          "Map-local subject identities do not create a false cross-Map duplicate");
 
     inputA.sampledAtMs = 1000;
     inputA.epoch.value = 2;

@@ -66,6 +66,66 @@ void ProcessGroupRaidWorldFrame(
     }
     EndEncounterObservationWorldFrame(activeEncounterGroups);
 
+    // Positive spell evidence is an observation product, not an arbitration
+    // permission. Publish it for a fresh Complete actor partition even when
+    // another Group Map partition is Partial and the Authority closes its
+    // assignment/candidate gate for this World frame.
+    for (GroupRosterCursor const& roster : currentGroupRosters)
+    {
+        GroupRaidObservation observation;
+        EncounterObservationFrame encounterObservation;
+        if (!CopyCurrentGroupRaidObservation(
+                roster.group, roster.membership, arbitrationNowMs,
+                GroupRaidObservationDefaultMaxSourceAgeMs(), observation) ||
+            !CopyCurrentEncounterObservation(
+                roster.group, roster.membership, arbitrationNowMs,
+                EncounterObservationDefaultMaxSourceAgeMs(), encounterObservation))
+        {
+            GroupRaidObservedSpellActionStore::Instance().RetireGroup(
+                roster.group);
+            continue;
+        }
+
+        std::vector<GroupRaidSpellActionTerminalObservation> groupSpellTerminals;
+        for (GroupRaidSpellActionTerminalObservation const& event :
+             spellActionTerminals)
+            if (event.encounter.group == roster.group &&
+                event.encounter == encounterObservation.encounter)
+                groupSpellTerminals.push_back(event);
+
+        GroupRaidObservedSpellActionFrame spellActionFrame;
+        GroupRaidObservedSpellActionBuildResult const spellActionResult =
+            BuildGroupRaidObservedSpellActionFrame(
+                observation, encounterObservation, groupSpellTerminals,
+                arbitrationNowMs, GroupRaidObservedSpellActionDefaultMaxAgeMs,
+                spellActionFrame);
+        if ((spellActionResult ==
+                 GroupRaidObservedSpellActionBuildResult::Accepted ||
+             spellActionResult ==
+                 GroupRaidObservedSpellActionBuildResult::NoPositiveActions) &&
+            spellActionFrame.IsValid())
+            GroupRaidObservedSpellActionStore::Instance().Publish(
+                spellActionFrame);
+        else
+            GroupRaidObservedSpellActionStore::Instance().RetireGroup(
+                roster.group);
+
+        // Providers currently require Complete Group + Encounter views. Keep
+        // only positive terminals whose own actor partition and binding remain
+        // exact while unrelated Group/Encounter partitions are Partial; the
+        // next World barrier re-stamps them with the then-current epochs.
+        if (observation.completeness != ObservationCompleteness::Complete ||
+            encounterObservation.completeness != ObservationCompleteness::Complete)
+            for (GroupRaidSpellActionTerminalObservation const& event :
+                 groupSpellTerminals)
+                if (event.HasPositiveHitResult() &&
+                    GroupRaidObservedSpellActionSourceIsCurrent(
+                        observation, event, arbitrationNowMs,
+                        GroupRaidObservedSpellActionDefaultMaxAgeMs))
+                    GroupRaidObservedSpellActionStore::Instance().
+                        AppendTerminalObservation(event);
+    }
+
     // One World-thread producer builds one complete candidate batch from all
     // Map partitions and submits it once to the process-wide Group authority.
     // No Map or subgroup owns an independent planner or arbitration namespace.
@@ -119,29 +179,6 @@ void ProcessGroupRaidWorldFrame(
                 roster.group, roster.membership, arbitrationNowMs,
                 EncounterObservationDefaultMaxSourceAgeMs(), encounterObservation))
         {
-            std::vector<GroupRaidSpellActionTerminalObservation> groupSpellTerminals;
-            for (GroupRaidSpellActionTerminalObservation const& event :
-                 spellActionTerminals)
-                if (event.encounter.group == roster.group)
-                    groupSpellTerminals.push_back(event);
-
-            GroupRaidObservedSpellActionFrame spellActionFrame;
-            GroupRaidObservedSpellActionBuildResult const spellActionResult =
-                BuildGroupRaidObservedSpellActionFrame(
-                    observation, encounterObservation, groupSpellTerminals,
-                    arbitrationNowMs, GroupRaidObservedSpellActionDefaultMaxAgeMs,
-                    spellActionFrame);
-            if ((spellActionResult ==
-                     GroupRaidObservedSpellActionBuildResult::Accepted ||
-                 spellActionResult ==
-                     GroupRaidObservedSpellActionBuildResult::NoPositiveActions) &&
-                spellActionFrame.IsValid())
-                GroupRaidObservedSpellActionStore::Instance().Publish(
-                    spellActionFrame);
-            else
-                GroupRaidObservedSpellActionStore::Instance().RetireGroup(
-                    roster.group);
-
             EncounterObjectiveProviderResult const providerResult =
                 GroupRaidEncounterObjectiveProviderCatalog::Instance().BuildCandidates(
                     observation, encounterObservation, arbitrationNowMs,
@@ -158,10 +195,6 @@ void ProcessGroupRaidWorldFrame(
                 }
             }
         }
-        else
-            GroupRaidObservedSpellActionStore::Instance().RetireGroup(
-                roster.group);
-
         std::vector<AuthorizedAssignment> accepted;
         authority->Arbitrate(batch.candidates, arbitrationNowMs, accepted);
     }

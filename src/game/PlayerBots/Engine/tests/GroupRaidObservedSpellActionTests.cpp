@@ -371,6 +371,8 @@ void TestEngineStoreQueuesDetachedTerminalValuesForWorldDrain()
           "valid first terminal is accepted by the Engine-owned queue");
     Check(store.AppendTerminalObservation(second),
           "multi-target spell terminal can append an independent target row");
+    Check(!store.AppendTerminalObservation(first),
+          "the same SpellRuntimeId/target terminal cannot be queued twice");
     GroupRaidSpellActionTerminalObservation invalid = first;
     invalid.actorBindingGeneration.value = 0;
     Check(!store.AppendTerminalObservation(invalid),

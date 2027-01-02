@@ -33,6 +33,11 @@ public:
         if (!value.IsStructurallyValid())
             return false;
         std::lock_guard<std::mutex> lock(m_mutex);
+        for (GroupRaidSpellActionTerminalObservation const& queued :
+             m_terminalQueue)
+            if (queued.spellRuntimeId == value.spellRuntimeId &&
+                queued.targetGuid == value.targetGuid)
+                return false;
         if (m_terminalQueue.size() >= MaxQueuedGroupRaidSpellActionTerminals)
             m_terminalQueue.pop_front();
         m_terminalQueue.push_back(value);

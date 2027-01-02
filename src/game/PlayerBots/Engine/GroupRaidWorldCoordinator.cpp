@@ -7,6 +7,8 @@
 #include "GroupRaidEncounterObjectiveProviderCatalog.h"
 #include "GroupRaidObservedSpellActionStore.h"
 #include "GroupRaidSpatialGeometryProviderCatalog.h"
+#include "GroupRaidSpatialIntentProviderCatalog.h"
+#include "EncounterSpatialIntentFrameStore.h"
 #include "EncounterSpatialGeometryFrameStore.h"
 #include "EncounterSpatialPositionRelationFrameStore.h"
 
@@ -88,6 +90,7 @@ void ProcessGroupRaidWorldFrame(
         {
             EncounterSpatialGeometryFrameStore::Instance().RetireGroup(roster.group);
             EncounterSpatialPositionRelationFrameStore::Instance().RetireGroup(roster.group);
+            EncounterSpatialIntentFrameStore::Instance().RetireGroup(roster.group);
             continue;
         }
 
@@ -106,6 +109,7 @@ void ProcessGroupRaidWorldFrame(
             {
                 EncounterSpatialGeometryFrameStore::Instance().RetireGroup(roster.group);
                 EncounterSpatialPositionRelationFrameStore::Instance().RetireGroup(roster.group);
+                EncounterSpatialIntentFrameStore::Instance().RetireGroup(roster.group);
                 continue;
             }
 
@@ -118,22 +122,47 @@ void ProcessGroupRaidWorldFrame(
                 relationResult == EncounterSpatialPositionRelationBuildResult::BuiltNotConfigured ||
                 relationResult == EncounterSpatialPositionRelationBuildResult::BuiltPartial ||
                 relationResult == EncounterSpatialPositionRelationBuildResult::BuiltComplete;
-            if (!relationBuilt ||
-                !EncounterSpatialPositionRelationFrameStore::Instance().Publish(
+            bool const relationPublished = relationBuilt &&
+                EncounterSpatialPositionRelationFrameStore::Instance().Publish(
                     relationFrame, groupObservation, encounterObservation,
-                    spatialFrame, arbitrationNowMs))
-                EncounterSpatialPositionRelationFrameStore::Instance().RetireGroup(
-                    roster.group);
+                    spatialFrame, arbitrationNowMs);
+            if (!relationPublished)
+            {
+                EncounterSpatialGeometryFrameStore::Instance().RetireGroup(roster.group);
+                EncounterSpatialPositionRelationFrameStore::Instance().RetireGroup(roster.group);
+                EncounterSpatialIntentFrameStore::Instance().RetireGroup(roster.group);
+                continue;
+            }
+
+            // Intent Providers receive only detached Group/Encounter/geometry/
+            // relation frames. The World barrier is the sole publication point.
+            EncounterSpatialIntentFrame intentFrame;
+            EncounterSpatialIntentCatalogResult const intentResult =
+                GroupRaidSpatialIntentProviderCatalog::Instance().BuildFrame(
+                    groupObservation, encounterObservation, spatialFrame,
+                    relationFrame, arbitrationNowMs, intentFrame);
+            bool const intentBuilt =
+                intentResult == EncounterSpatialIntentCatalogResult::Produced ||
+                intentResult == EncounterSpatialIntentCatalogResult::NoIntent ||
+                intentResult == EncounterSpatialIntentCatalogResult::NotConfigured ||
+                intentResult == EncounterSpatialIntentCatalogResult::IncompleteObservation;
+            if (!intentBuilt ||
+                !EncounterSpatialIntentFrameStore::Instance().Publish(
+                    intentFrame, groupObservation, encounterObservation,
+                    spatialFrame, relationFrame, arbitrationNowMs))
+                EncounterSpatialIntentFrameStore::Instance().RetireGroup(roster.group);
         }
         else
         {
             EncounterSpatialGeometryFrameStore::Instance().RetireGroup(roster.group);
             EncounterSpatialPositionRelationFrameStore::Instance().RetireGroup(roster.group);
+            EncounterSpatialIntentFrameStore::Instance().RetireGroup(roster.group);
         }
     }
     EncounterSpatialGeometryFrameStore::Instance().RetireAbsentGroups(liveSpatialGroups);
     EncounterSpatialPositionRelationFrameStore::Instance().RetireAbsentGroups(
         liveSpatialGroups);
+    EncounterSpatialIntentFrameStore::Instance().RetireAbsentGroups(liveSpatialGroups);
 
     // Positive spell evidence is an observation product, not an arbitration
     // permission. Publish it for a fresh Complete actor partition even when

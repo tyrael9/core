@@ -25,7 +25,9 @@ enum class HardActionConstraintKind : std::uint8_t
     StayWithinRadius2D = 0,
     NoThreatIncreaseAgainst,
     NoMovement,
-    NoAutoAttackAgainst
+    NoAutoAttackAgainst,
+    // Explicitly avoid a bounded circular region; appended to preserve ordinals.
+    StayOutsideRadius2D
 };
 static_assert(static_cast<std::uint8_t>(HardActionConstraintKind::NoThreatIncreaseAgainst) == 1u,
               "existing hard-action constraint kinds must retain their ordinals");
@@ -58,6 +60,11 @@ struct HardActionConstraint
         switch (kind)
         {
             case HardActionConstraintKind::StayWithinRadius2D:
+                return !referenceGuid &&
+                    std::isfinite(anchorX) && std::isfinite(anchorY) &&
+                    std::isfinite(radiusYards) && radiusYards >= 0.0f &&
+                    radiusYards <= MaxHardActionConstraintRadiusYards;
+            case HardActionConstraintKind::StayOutsideRadius2D:
                 return !referenceGuid &&
                     std::isfinite(anchorX) && std::isfinite(anchorY) &&
                     std::isfinite(radiusYards) && radiusYards >= 0.0f &&
@@ -126,10 +133,19 @@ struct HardActionConstraintSet
             {
                 HardActionConstraint const& left = constraints[j];
                 HardActionConstraint const& right = constraints[i];
-                if (left.actorGuid == right.actorGuid &&
+                bool const sameIdentity =
+                    left.actorGuid == right.actorGuid &&
                     left.encounterId == right.encounterId &&
                     left.kind == right.kind &&
-                    left.referenceGuid == right.referenceGuid)
+                    left.referenceGuid == right.referenceGuid;
+                bool const spatial =
+                    left.kind == HardActionConstraintKind::StayWithinRadius2D ||
+                    left.kind == HardActionConstraintKind::StayOutsideRadius2D;
+                if (sameIdentity &&
+                    (!spatial ||
+                     (left.anchorX == right.anchorX &&
+                      left.anchorY == right.anchorY &&
+                      left.radiusYards == right.radiusYards)))
                     return false;
             }
         }
@@ -148,7 +164,8 @@ enum class HardActionConstraintResult : std::uint8_t
     ThreatEstimateUnknown,
     ThreatIncreaseAgainstProtectedHostile,
     MovementForbidden,
-    AutoAttackForbidden
+    AutoAttackForbidden,
+    MovementInsideForbiddenRadius
 };
 
 inline char const* HardActionConstraintResultReason(
@@ -176,6 +193,8 @@ inline char const* HardActionConstraintResultReason(
             return "hard_constraint_movement_forbidden";
         case HardActionConstraintResult::AutoAttackForbidden:
             return "hard_constraint_auto_attack_forbidden";
+        case HardActionConstraintResult::MovementInsideForbiddenRadius:
+            return "hard_constraint_movement_inside_forbidden_radius";
     }
     return "hard_constraint_result_invalid";
 }
@@ -214,7 +233,8 @@ inline HardActionConstraintResult EvaluateHardActionConstraints(
                 constraint.IsExpired(nowMs))
                 continue;
             if (constraint.kind == HardActionConstraintKind::NoMovement ||
-                constraint.kind == HardActionConstraintKind::StayWithinRadius2D)
+                constraint.kind == HardActionConstraintKind::StayWithinRadius2D ||
+                constraint.kind == HardActionConstraintKind::StayOutsideRadius2D)
             {
                 movementCancellation = true;
                 break;
@@ -279,6 +299,27 @@ inline HardActionConstraintResult EvaluateHardActionConstraints(
             double const radius = static_cast<double>(constraint.radiusYards);
             if (dx * dx + dy * dy > radius * radius)
                 return HardActionConstraintResult::MovementOutsideAllowedRadius;
+            continue;
+        }
+
+        if (constraint.kind == HardActionConstraintKind::StayOutsideRadius2D)
+        {
+            if (candidate.channel != ActionChannel::Movement ||
+                movementCancellation)
+                continue;
+            if (!candidate.hasDestination ||
+                !std::isfinite(candidate.destinationX) ||
+                !std::isfinite(candidate.destinationY))
+                return HardActionConstraintResult::MovementDestinationUnknown;
+
+            double const dx = static_cast<double>(candidate.destinationX) -
+                static_cast<double>(constraint.anchorX);
+            double const dy = static_cast<double>(candidate.destinationY) -
+                static_cast<double>(constraint.anchorY);
+            double const radius = static_cast<double>(constraint.radiusYards);
+            // Boundary is part of the forbidden region for Avoid semantics.
+            if (dx * dx + dy * dy <= radius * radius)
+                return HardActionConstraintResult::MovementInsideForbiddenRadius;
             continue;
         }
 

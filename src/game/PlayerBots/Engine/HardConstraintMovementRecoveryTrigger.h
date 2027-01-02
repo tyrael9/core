@@ -38,7 +38,8 @@ public:
                 constraint.IsExpired(context.nowMs))
                 continue;
             if (constraint.kind == HardActionConstraintKind::NoMovement ||
-                constraint.kind == HardActionConstraintKind::StayWithinRadius2D)
+                constraint.kind == HardActionConstraintKind::StayWithinRadius2D ||
+                constraint.kind == HardActionConstraintKind::StayOutsideRadius2D)
                 return true;
         }
         return false;

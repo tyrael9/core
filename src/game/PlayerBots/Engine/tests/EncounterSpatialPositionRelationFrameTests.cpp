@@ -700,7 +700,7 @@ int main()
     TestCompleteIntentCannotHidePartialSources();
     TestSpatialIntentProviderCatalogCoverageAndValidation();
     TestSpatialIntentProviderPartialCoverageIsPreserved();
-    TestSpatialIntentFrameStoreExactSourceFences();
+    TestSpatialIntentFrameStoreExactSourceFencesAndRetirement();
     if(failures){std::cerr<<"Spatial position relation/intent failures: "<<failures<<std::endl;return EXIT_FAILURE;}
     std::cout<<"PASS: Encounter spatial position relation/intent frame tests"<<std::endl;
     return EXIT_SUCCESS;

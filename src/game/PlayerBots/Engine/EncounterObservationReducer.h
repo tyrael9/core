@@ -293,6 +293,19 @@ inline EncounterObservationReductionResult ReduceEncounterObservation(
         std::map<EncounterSubjectKey, bool> duplicateSubjects;
         std::map<EncounterSubjectKey, EncounterSubjectRemovalObservation>
             removedSubjectsByKey;
+        auto markRemovalHistoryTruncated =
+            [&reduced](MapPartitionIdentity const& partition)
+        {
+            if (std::find(
+                    reduced.removedSubjectPartitionsTruncated.begin(),
+                    reduced.removedSubjectPartitionsTruncated.end(), partition) ==
+                    reduced.removedSubjectPartitionsTruncated.end() &&
+                reduced.removedSubjectPartitionsTruncated.size() <
+                    MaxEncounterObservationPartitions)
+                reduced.removedSubjectPartitionsTruncated.push_back(partition);
+            reduced.issues |= EncounterObservationIssueMask(
+                EncounterObservationIssue::RemovedObjectHistoryTruncated);
+        };
         for (EncounterObservationPartition const& stamp : reduced.partitions)
         {
             if (!stamp.usable)
@@ -354,20 +367,29 @@ inline EncounterObservationReductionResult ReduceEncounterObservation(
                 value.entry = removed.entry;
                 value.kind = removed.kind;
                 value.sourcePartition = source->partition;
-                if (!removedSubjectsByKey.emplace(key, value).second)
+                if (removedSubjectsByKey.find(key) !=
+                    removedSubjectsByKey.end())
                 {
                     complete = false;
                     reduced.issues |= EncounterObservationIssueMask(
                         EncounterObservationIssue::DuplicateSubject);
+                    continue;
                 }
+                // The Group-wide detached frame has the same 512-subject
+                // bound as positive observations. Never let many Map-local
+                // ledgers expand it beyond the contract; mark the exact
+                // overflowing partition so Assignment Authority can fail
+                // closed for targets from that Map lifetime.
+                if (removedSubjectsByKey.size() >=
+                    MaxEncounterObservationSubjects)
+                {
+                    markRemovalHistoryTruncated(source->partition);
+                    continue;
+                }
+                removedSubjectsByKey.emplace(key, value);
             }
             if (source->removedObjectsTruncated)
-            {
-                reduced.removedSubjectPartitionsTruncated.push_back(
-                    source->partition);
-                reduced.issues |= EncounterObservationIssueMask(
-                    EncounterObservationIssue::RemovedObjectHistoryTruncated);
-            }
+                markRemovalHistoryTruncated(source->partition);
 
             for (EncounterSubjectObservation const& subject : source->subjects)
             {

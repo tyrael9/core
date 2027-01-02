@@ -1338,6 +1338,66 @@ void TestTerminalRemovalIsPublishedWithPartialSubjectCensus()
     ClearEncounterObservationStoresForTests();
 }
 
+void TestTerminalRemovalAggregateCapacityIsBounded()
+{
+    ClearEncounterObservationStoresForTests();
+    GroupIdentity const group = MakeGroup();
+    MembershipGeneration const membership = MakeMembership();
+    MapPartitionIdentity const mapA = MakePartition(309, 78, 30);
+    MapPartitionIdentity const mapB = MakePartition(310, 79, 31);
+    std::vector<GroupIdentity> const activeGroups(1, group);
+
+    EncounterMapPartitionObservation sourceA = MakeMapObservation(
+        group, membership, mapA, 4000u, EncounterMapActivityState::Active, {});
+    EncounterMapPartitionObservation sourceB = MakeMapObservation(
+        group, membership, mapB, 4000u, EncounterMapActivityState::Active, {});
+    sourceA.completeness = ObservationCompleteness::Partial;
+    sourceB.completeness = ObservationCompleteness::Partial;
+    for (std::uint32_t i = 0; i < 300u; ++i)
+    {
+        EncounterMapObjectIdentity first;
+        first.guid = 20000u + i;
+        first.entry = 14507u;
+        first.kind = EncounterSubjectKind::Creature;
+        sourceA.removedObjects.push_back(first);
+
+        EncounterMapObjectIdentity second;
+        second.guid = 30000u + i;
+        second.entry = 14507u;
+        second.kind = EncounterSubjectKind::Creature;
+        sourceB.removedObjects.push_back(second);
+    }
+    Check(PublishEncounterMapPartitionObservationFrame(
+              mapA, 4000u, {sourceA}) ==
+              EncounterMapPartitionPublishResult::Accepted &&
+          PublishEncounterMapPartitionObservationFrame(
+              mapB, 4000u, {sourceB}) ==
+              EncounterMapPartitionPublishResult::Accepted,
+          "each Map partition accepts its independently bounded removal ledger");
+
+    BeginEncounterObservationWorldFrame();
+    ProcessEncounterObservationGroupFrame(
+        MakeGroupObservation(group, membership, {mapA, mapB}, 4000u),
+        4000u, 500u, 100u, 500u);
+    EndEncounterObservationWorldFrame(activeGroups);
+
+    EncounterObservationFrame frame;
+    Check(CopyCurrentEncounterObservation(
+              group, membership, 4000u, 500u, frame) &&
+          frame.completeness == ObservationCompleteness::Partial,
+          "bounded terminal-removal aggregation preserves the Partial encounter census");
+    Check(frame.removedSubjects.size() == MaxEncounterObservationSubjects &&
+          frame.removedSubjectPartitionsTruncated.size() == 1u &&
+          frame.removedSubjectPartitionsTruncated.front() == mapB,
+          "Group-wide removal values stay within 512 and identify the exact overflowing Map lifetime");
+    Check(ValidateEncounterObservationFrame(
+              frame, group, membership, 4000u, 500u) ==
+              EncounterObservationValidationResult::AcceptedPartial,
+          "bounded aggregate removal frame remains contract-valid");
+
+    ClearEncounterObservationStoresForTests();
+}
+
 void TestAuthoritativeActivityIndependentFromPartialSubjectCensus()
 {
     ClearEncounterObservationStoresForTests();
@@ -1489,6 +1549,7 @@ int main()
     TestWorldStoreEncounterLifecycleAndMapLifetime();
     TestAuthoritativeActivityIndependentFromPartialSubjectCensus();
     TestEncounterMapObjectRosterLifecycleAndLifetime();
+    TestTerminalRemovalAggregateCapacityIsBounded();
 
     if (failures)
     {

@@ -82,7 +82,8 @@ enum class EncounterSpatialIntentValidationResult : std::uint8_t
     InvalidTimeWindow, FutureFrame, StaleFrame, InvalidIntent, UnknownActor,
     StaleActorBinding, MissingGeometry, WrongMapLifetime,
     GeometryWindowMismatch, MissingPositionRelation,
-    UnresolvedPositionRelation, DuplicateIntent, TooManyIntents
+    UnresolvedPositionRelation, DuplicateIntent, TooManyIntents,
+    ConflictingIntent
 };
 
 inline EncounterSpatialPositionRelation const* FindEncounterSpatialRelation(
@@ -247,19 +248,30 @@ inline EncounterSpatialIntentValidationResult ValidateEncounterSpatialIntentFram
                 intent.geometryGeneration, intent.sourcePartition);
         if (!relation) return Result::MissingPositionRelation;
         if (!IsResolvedEncounterSpatialPointRelation(relation->relation))
-            return Result::UnresolvedPositionRelation;
+        {
+            bool const actorRelationIsExplicitlyPartial =
+                relations.coverage == EncounterSpatialPositionRelationCoverage::Partial &&
+                std::find(relations.incompleteActorGuids.begin(),
+                          relations.incompleteActorGuids.end(),
+                          intent.actorGuid) != relations.incompleteActorGuids.end();
+            if (!actorRelationIsExplicitlyPartial)
+                return Result::UnresolvedPositionRelation;
+        }
 
         for (std::size_t j = 0; j < i; ++j)
         {
             EncounterSpatialIntent const& previous = frame.intents[j];
-            if ((previous.intentId == intent.intentId &&
-                 previous.generation == intent.generation) ||
-                (previous.actorGuid == intent.actorGuid &&
-                 previous.geometryId == intent.geometryId &&
-                 previous.geometryGeneration == intent.geometryGeneration &&
-                 previous.sourcePartition == intent.sourcePartition &&
-                 previous.kind == intent.kind))
+            if (previous.intentId == intent.intentId &&
+                previous.generation == intent.generation)
                 return Result::DuplicateIntent;
+            bool const sameActorGeometry =
+                previous.actorGuid == intent.actorGuid &&
+                previous.geometryId == intent.geometryId &&
+                previous.geometryGeneration == intent.geometryGeneration &&
+                previous.sourcePartition == intent.sourcePartition;
+            if (sameActorGeometry)
+                return previous.kind == intent.kind
+                    ? Result::DuplicateIntent : Result::ConflictingIntent;
         }
     }
     return frame.coverage == EncounterSpatialIntentCoverage::Partial

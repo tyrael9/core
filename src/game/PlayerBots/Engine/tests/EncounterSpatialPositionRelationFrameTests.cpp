@@ -1,4 +1,5 @@
 #include "EncounterSpatialPositionRelationFrameStore.h"
+#include "EncounterSpatialIntentConstraintCompiler.h"
 #include <cstdlib>
 #include <iostream>
 using namespace PartyBotEngine::GroupRaid;
@@ -206,6 +207,182 @@ void TestExactFrameStoreFences()
           "retired Group has no relation frame");
     store.ClearForTests();
 }
+
+PartyBotEngine::PartySnapshot MakeSpatialSnapshot(GroupRaidObservation const& g)
+{
+    PartyBotEngine::PartySnapshot s;
+    s.groupId=g.group.coreGroupId; s.mapId=1u; s.instanceId=5u;
+    s.epoch=44u; s.capturedAtMs=1200u; s.groupIdentity=g.group;
+    s.hasGroupRaidObservation=true; s.groupRaidObservation=g;
+    return s;
+}
+EncounterSpatialIntentFrame MakeIntent(
+    GroupRaidObservation const& g, EncounterObservationFrame const& e,
+    EncounterSpatialGeometryFrame const& geo,
+    EncounterSpatialPositionRelationFrame const& rel,
+    EncounterSpatialIntentKind kind, std::uint32_t id=41u,
+    std::uint32_t gen=2u, std::uint32_t intentId=1u,
+    std::uint64_t actor=100u)
+{
+    EncounterSpatialIntentFrame f;
+    f.group=g.group; f.membership=g.membership; f.encounter=e.encounter;
+    f.groupRaidEpoch=g.epoch; f.encounterEpoch=e.epoch;
+    f.geometryFrameSampledAtMs=geo.sampledAtMs;
+    f.positionRelationFrameSampledAtMs=rel.sampledAtMs;
+    f.sampledAtMs=1200u; f.coverage=EncounterSpatialIntentCoverage::Complete;
+    auto const* m=FindSpatialRosterMember(g,actor);
+    if(!m) return f;
+    EncounterSpatialIntent row;
+    row.encounter=e.encounter; row.intentId=intentId; row.generation=1u;
+    row.actorGuid=actor; row.actorBinding=m->mapObservation.bindingGeneration;
+    row.sourcePartition=m->partition; row.geometryId=id; row.geometryGeneration=gen;
+    row.kind=kind; row.observedAtMs=1200u; row.validFromMs=900u; row.validUntilMs=2000u;
+    f.intents.push_back(row);
+    return f;
+}
+PartyBotEngine::ActionCandidate SpatialMove(float x,float y)
+{
+    PartyBotEngine::ActionCandidate c;
+    c.actionName="spatial_move"; c.channel=PartyBotEngine::ActionChannel::Movement;
+    c.hasDestination=true; c.destinationX=x; c.destinationY=y; return c;
+}
+PartyBotEngine::ThreatImpactEstimate SpatialNoThreat(
+    PartyBotEngine::PartySnapshot const& s)
+{
+    PartyBotEngine::ThreatImpactEstimate e;
+    e.completeness=PartyBotEngine::ThreatImpactCompleteness::NoThreat;
+    e.snapshotEpoch=s.epoch; return e;
+}
+void TestSpatialIntentCompilerAvoidAndStayWithin()
+{
+    auto g=MakeGroup(); auto e=MakeEncounter(g); auto geo=MakeGeometryFrame(g,e);
+    EncounterSpatialPositionRelationFrame rel;
+    Check(BuildEncounterSpatialPositionRelationFrame(g,e,geo,1200u,rel)==
+          EncounterSpatialPositionRelationBuildResult::BuiltComplete,"compiler relation evidence Complete");
+    auto s=MakeSpatialSnapshot(g); auto noThreat=SpatialNoThreat(s);
+    for(auto kind:{EncounterSpatialIntentKind::AvoidCircle,
+                   EncounterSpatialIntentKind::StayWithinCircle})
+    {
+        auto intents=MakeIntent(g,e,geo,rel,kind);
+        PartyBotEngine::HardActionConstraintSet set;
+        Check(BuildMapLocalSpatialHardActionConstraints(s,e,geo,rel,intents,1200u,set)==
+              EncounterSpatialConstraintBuildResult::BuiltComplete,"explicit circular intent compiles");
+        auto expected=kind==EncounterSpatialIntentKind::AvoidCircle
+            ? PartyBotEngine::HardActionConstraintKind::StayOutsideRadius2D
+            : PartyBotEngine::HardActionConstraintKind::StayWithinRadius2D;
+        Check(set.constraints.size()==1u && set.constraints[0].kind==expected &&
+              set.constraints[0].anchorX==10.0f && set.constraints[0].anchorY==20.0f &&
+              set.constraints[0].radiusYards==5.0f && set.constraints[0].lifetimeMs==800u,
+              "intent preserves circle and expiry-bounded lease");
+        auto inside=PartyBotEngine::EvaluateHardActionConstraints(
+            set,s.epoch,e.encounter.encounterId,100u,SpatialMove(10.0f,20.0f),noThreat,1200u);
+        auto boundary=PartyBotEngine::EvaluateHardActionConstraints(
+            set,s.epoch,e.encounter.encounterId,100u,SpatialMove(15.0f,20.0f),noThreat,1200u);
+        auto outside=PartyBotEngine::EvaluateHardActionConstraints(
+            set,s.epoch,e.encounter.encounterId,100u,SpatialMove(16.0f,20.0f),noThreat,1200u);
+        if(kind==EncounterSpatialIntentKind::AvoidCircle)
+            Check(inside==PartyBotEngine::HardActionConstraintResult::MovementInsideForbiddenRadius &&
+                  boundary==PartyBotEngine::HardActionConstraintResult::MovementInsideForbiddenRadius &&
+                  outside==PartyBotEngine::HardActionConstraintResult::Allowed,
+                  "Avoid denies interior and boundary but allows exterior");
+        else
+            Check(inside==PartyBotEngine::HardActionConstraintResult::Allowed &&
+                  boundary==PartyBotEngine::HardActionConstraintResult::Allowed &&
+                  outside==PartyBotEngine::HardActionConstraintResult::MovementOutsideAllowedRadius,
+                  "StayWithin allows boundary/interior and denies exterior");
+    }
+}
+void TestSpatialIntentConflictsAndMultipleRegions()
+{
+    auto g=MakeGroup(); auto e=MakeEncounter(g); auto geo=MakeGeometryFrame(g,e);
+    EncounterSpatialPositionRelationFrame rel;
+    BuildEncounterSpatialPositionRelationFrame(g,e,geo,1200u,rel);
+    auto s=MakeSpatialSnapshot(g);
+    auto avoid=MakeIntent(g,e,geo,rel,EncounterSpatialIntentKind::AvoidCircle);
+    auto opposite=avoid.intents[0]; opposite.intentId=2u;
+    opposite.kind=EncounterSpatialIntentKind::StayWithinCircle;
+    avoid.intents.push_back(opposite);
+    Check(ValidateEncounterSpatialIntentFrame(avoid,g,e,geo,rel,1200u)==
+          EncounterSpatialIntentValidationResult::ConflictingIntent,
+          "opposite intents for one actor/geometry are rejected");
+    PartyBotEngine::HardActionConstraintSet rejected;
+    Check(BuildMapLocalSpatialHardActionConstraints(s,e,geo,rel,avoid,1200u,rejected)==
+          EncounterSpatialConstraintBuildResult::InvalidEvidence &&
+          rejected.coverage==PartyBotEngine::HardActionConstraintCoverage::NotConfigured,
+          "conflicting intent cannot publish constraints");
+
+    auto manyGeo=geo; auto second=manyGeo.geometries[0];
+    second.geometryId=42u; second.generation=1u; second.origin.x=30.0f;
+    manyGeo.geometries.push_back(second);
+    EncounterSpatialPositionRelationFrame manyRel;
+    Check(BuildEncounterSpatialPositionRelationFrame(g,e,manyGeo,1200u,manyRel)==
+          EncounterSpatialPositionRelationBuildResult::BuiltComplete,
+          "multiple geometry rows build");
+    auto many=MakeIntent(g,e,manyGeo,manyRel,EncounterSpatialIntentKind::AvoidCircle);
+    auto row=many.intents[0]; row.intentId=2u; row.geometryId=42u; row.geometryGeneration=1u;
+    many.intents.push_back(row);
+    PartyBotEngine::HardActionConstraintSet set;
+    Check(BuildMapLocalSpatialHardActionConstraints(s,e,manyGeo,manyRel,many,1200u,set)==
+          EncounterSpatialConstraintBuildResult::BuiltComplete &&
+          set.constraints.size()==2u && set.IsValidForSnapshot(s.epoch),
+          "same actor may hold distinct circular Avoid constraints");
+}
+void TestSpatialIntentPartialMapScopeAndUnsupportedShape()
+{
+    auto g=MakeGroup(); auto e=MakeEncounter(g); auto geo=MakeGeometryFrame(g,e);
+    EncounterSpatialPositionRelationFrame rel;
+    BuildEncounterSpatialPositionRelationFrame(g,e,geo,1200u,rel);
+    auto s=MakeSpatialSnapshot(g);
+    auto notConfigured=MakeIntent(g,e,geo,rel,EncounterSpatialIntentKind::AvoidCircle);
+    notConfigured.intents.clear(); notConfigured.coverage=EncounterSpatialIntentCoverage::NotConfigured;
+    PartyBotEngine::HardActionConstraintSet set;
+    Check(BuildMapLocalSpatialHardActionConstraints(s,e,geo,rel,notConfigured,1200u,set)==
+          EncounterSpatialConstraintBuildResult::BuiltNotConfigured &&
+          set.coverage==PartyBotEngine::HardActionConstraintCoverage::NotConfigured,
+          "unregistered intent source preserves NotConfigured");
+    auto avoid=MakeIntent(g,e,geo,rel,EncounterSpatialIntentKind::AvoidCircle);
+    auto otherMap=MakeSpatialSnapshot(g); otherMap.mapId=2u;
+    Check(BuildMapLocalSpatialHardActionConstraints(otherMap,e,geo,rel,avoid,1200u,set)==
+          EncounterSpatialConstraintBuildResult::InvalidSnapshot,
+          "a Map cannot consume another partition's coordinates");
+
+    auto cone=geo; cone.geometries[0].kind=EncounterSpatialGeometryKind::Cone;
+    cone.geometries[0].origin.orientation=0.0f;
+    cone.geometries[0].radiusYards=20.0f; cone.geometries[0].halfAngleRadians=0.5f;
+    EncounterSpatialPositionRelationFrame coneRel;
+    Check(BuildEncounterSpatialPositionRelationFrame(g,e,cone,1200u,coneRel)==
+          EncounterSpatialPositionRelationBuildResult::BuiltComplete,"Cone geometry facts remain classifiable");
+    auto coneIntent=MakeIntent(g,e,cone,coneRel,EncounterSpatialIntentKind::AvoidCircle);
+    Check(BuildMapLocalSpatialHardActionConstraints(s,e,cone,coneRel,coneIntent,1200u,set)==
+          EncounterSpatialConstraintBuildResult::BuiltPartial &&
+          set.coverage==PartyBotEngine::HardActionConstraintCoverage::Partial &&
+          set.constraints.empty() && set.incompleteActorGuids.size()==1u,
+          "unsupported shape is not guessed into Circle semantics");
+
+    auto pg=MakeGroup(); AddMember(pg,101u,20.0f,5u,false);
+    auto pe=MakeEncounter(pg); auto pgeo=MakeGeometryFrame(pg,pe);
+    EncounterSpatialPositionRelationFrame prel;
+    Check(BuildEncounterSpatialPositionRelationFrame(pg,pe,pgeo,1200u,prel)==
+          EncounterSpatialPositionRelationBuildResult::BuiltPartial,
+          "one missing actor position produces actor-scoped Partial");
+    auto ps=MakeSpatialSnapshot(pg);
+    auto known=MakeIntent(pg,pe,pgeo,prel,EncounterSpatialIntentKind::StayWithinCircle);
+    Check(BuildMapLocalSpatialHardActionConstraints(ps,pe,pgeo,prel,known,1200u,set)==
+          EncounterSpatialConstraintBuildResult::BuiltPartial &&
+          set.incompleteActorGuids.size()==1u && set.incompleteActorGuids[0]==101u &&
+          set.constraints.size()==1u,
+          "unaffected actor keeps its local constraint while another actor is Partial");
+    auto unresolved=MakeIntent(pg,pe,pgeo,prel,EncounterSpatialIntentKind::AvoidCircle,
+                               41u,2u,2u,101u);
+    Check(ValidateEncounterSpatialIntentFrame(unresolved,pg,pe,pgeo,prel,1200u)==
+          EncounterSpatialIntentValidationResult::AcceptedComplete,
+          "known actor-scoped Partial position is not malformed intent evidence");
+    Check(BuildMapLocalSpatialHardActionConstraints(ps,pe,pgeo,prel,unresolved,1200u,set)==
+          EncounterSpatialConstraintBuildResult::BuiltPartial && set.constraints.empty() &&
+          set.incompleteActorGuids.size()==1u && set.incompleteActorGuids[0]==101u,
+          "intent for unresolved actor emits no rule and remains fail-closed");
+}
+
 }
 int main()
 {

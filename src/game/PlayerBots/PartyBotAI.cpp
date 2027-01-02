@@ -113,7 +113,7 @@ namespace
         PartyBotEngine::PartySnapshot const& snapshot,
         Map const* map,
         PartyBotEngine::Guid actorGuid,
-        std::uint64_t expectedEncounterId,
+        PartyBotEngine::PartyCoordinatorEncounterView const& expectedEncounter,
         std::uint32_t nowMs,
         PartyBotEngine::HardActionConstraintSet& output)
     {
@@ -121,7 +121,7 @@ namespace
         using namespace PartyBotEngine::GroupRaid;
 
         output = HardActionConstraintSet();
-        if (!expectedEncounterId)
+        if (!expectedEncounter.active && !expectedEncounter.encounterId)
             return true;
 
         auto failClosed = [&snapshot, &output]() -> bool
@@ -135,7 +135,11 @@ namespace
             !snapshot.groupIdentity.IsValid() ||
             snapshot.groupId != snapshot.groupIdentity.coreGroupId ||
             snapshot.mapId != map->GetId() ||
-            snapshot.instanceId != map->GetInstanceId())
+            snapshot.instanceId != map->GetInstanceId() ||
+            !expectedEncounter.active || !expectedEncounter.encounterId ||
+            expectedEncounter.groupId != snapshot.groupId ||
+            expectedEncounter.mapId != map->GetId() ||
+            expectedEncounter.instanceId != map->GetInstanceId())
             return failClosed();
 
         GroupRaidObservation const& group = snapshot.groupRaidObservation;
@@ -158,7 +162,6 @@ namespace
                 MaxEncounterSpatialFrameAgeMs, encounter) ||
             encounter.lifecycle != EncounterLifecycleState::Active ||
             encounter.encounter.group != snapshot.groupIdentity ||
-            encounter.encounter.encounterId != expectedEncounterId ||
             encounter.membership != group.membership ||
             !encounter.epoch.IsValid())
             return failClosed();
@@ -187,7 +190,8 @@ namespace
 
         EncounterSpatialConstraintBuildResult const built =
             BuildMapLocalSpatialHardActionConstraints(
-                snapshot, encounter, geometry, relations, intents, nowMs, output);
+                snapshot, encounter, geometry, relations, intents, nowMs,
+                output, expectedEncounter.encounterId);
         if ((built != EncounterSpatialConstraintBuildResult::BuiltNotConfigured &&
              built != EncounterSpatialConstraintBuildResult::BuiltPartial &&
              built != EncounterSpatialConstraintBuildResult::BuiltComplete) ||
@@ -6251,8 +6255,7 @@ void PartyBotAI::UpdatePartyBotEngine()
     PartyBotEngine::HardActionConstraintSet spatialConstraints;
     bool const spatialBuilt = BuildMapLocalSpatialConstraintSet(
         *snapshot, me->GetMap(), me->GetObjectGuid().GetRawValue(),
-        hasActiveEncounterView ? encounterView.encounterId : 0,
-        nowMs, spatialConstraints);
+        encounterView, nowMs, spatialConstraints);
 
     PartyBotEngine::HardActionConstraintSet hardActionConstraints;
     bool const constraintsMerged =

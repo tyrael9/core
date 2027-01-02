@@ -308,7 +308,8 @@ inline EncounterSpatialConstraintBuildResult BuildMapLocalSpatialHardActionConst
     EncounterSpatialGeometryFrame const& geometry,
     EncounterSpatialPositionRelationFrame const& relations,
     EncounterSpatialIntentFrame const& intents,
-    std::uint32_t nowMs, HardActionConstraintSet& output)
+    std::uint32_t nowMs, HardActionConstraintSet& output,
+    std::uint64_t hardActionEncounterId = 0)
 {
     output = HardActionConstraintSet();
     if (!snapshot.epoch || !snapshot.groupId || !snapshot.mapId ||
@@ -404,7 +405,11 @@ inline EncounterSpatialConstraintBuildResult BuildMapLocalSpatialHardActionConst
 
         HardActionConstraint constraint;
         constraint.actorGuid = intent.actorGuid;
-        constraint.encounterId = encounter.encounter.encounterId;
+        // Source validation uses the Group-wide EncounterIdentity. The
+        // emitted hard rule is tagged with the consuming Map shard's local
+        // PartyCoordinator encounter token so its evaluator can match it.
+        constraint.encounterId = hardActionEncounterId
+            ? hardActionEncounterId : encounter.encounter.encounterId;
         constraint.observedAtMs = nowMs;
         constraint.lifetimeMs = std::min<std::uint32_t>(
             remainingMs, MaxHardActionConstraintLifetimeMs);

@@ -687,6 +687,33 @@ void TestSpatialIntentFrameStoreExactSourceFencesAndRetirement()
 }
 
 
+void TestSpatialConstraintsUseLocalShardEncounterToken()
+{
+    auto group=MakeGroup();
+    auto encounter=MakeEncounter(group);
+    auto geometry=MakeGeometryFrame(group,encounter);
+    EncounterSpatialPositionRelationFrame relations;
+    Check(BuildEncounterSpatialPositionRelationFrame(
+              group,encounter,geometry,1200u,relations)==
+              EncounterSpatialPositionRelationBuildResult::BuiltComplete,
+          "local encounter-token test has complete position relations");
+    auto intents=MakeIntent(
+        group,encounter,geometry,relations,EncounterSpatialIntentKind::AvoidCircle);
+    auto snapshot=MakeSpatialSnapshot(group);
+    PartyBotEngine::HardActionConstraintSet constraints;
+    std::uint64_t const localShardEncounterId=9001u;
+    Check(BuildMapLocalSpatialHardActionConstraints(
+              snapshot,encounter,geometry,relations,intents,1200u,
+              constraints,localShardEncounterId)==
+              EncounterSpatialConstraintBuildResult::BuiltComplete &&
+          constraints.constraints.size()==1u &&
+          constraints.constraints[0].encounterId==localShardEncounterId &&
+          intents.encounter.encounterId==encounter.encounter.encounterId &&
+          intents.encounter.encounterId!=localShardEncounterId,
+          "Group-wide frame identity stays exact while emitted rule uses local Coordinator encounter token");
+}
+
+
 void TestHardActionConstraintSetMergeCoverageAndConflicts()
 {
     using namespace PartyBotEngine;
@@ -811,6 +838,7 @@ int main()
     TestSpatialIntentProviderCatalogCoverageAndValidation();
     TestSpatialIntentProviderPartialCoverageIsPreserved();
     TestSpatialIntentFrameStoreExactSourceFencesAndRetirement();
+    TestSpatialConstraintsUseLocalShardEncounterToken();
     TestHardActionConstraintSetMergeCoverageAndConflicts();
     if(failures){std::cerr<<"Spatial position relation/intent failures: "<<failures<<std::endl;return EXIT_FAILURE;}
     std::cout<<"PASS: Encounter spatial position relation/intent frame tests"<<std::endl;

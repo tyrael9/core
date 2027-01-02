@@ -73,6 +73,13 @@ void EndEncounterObservationWorldFrame(
 // Unlike CopyCurrentEncounterObservation(), this lookup preserves the
 // distinction between no Group-wide spatial Encounter and a known active
 // session whose current observation is missing, stale or invalid.
+// Checks only whether the Group has an active Group-wide Encounter session.
+// This overload is usable before a complete Group/Raid snapshot exists.
+EncounterObservationLookupResult LookupCurrentEncounterSession(
+    GroupIdentity const& group,
+    std::uint32_t nowMs, std::uint32_t maxAgeMs,
+    EncounterObservationFrame& observation);
+
 EncounterObservationLookupResult LookupCurrentEncounterObservation(
     GroupIdentity const& group, MembershipGeneration membership,
     std::uint32_t nowMs, std::uint32_t maxAgeMs,

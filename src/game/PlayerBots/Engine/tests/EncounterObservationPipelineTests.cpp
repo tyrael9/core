@@ -951,6 +951,10 @@ void TestWorldStoreEncounterLifecycleAndMapLifetime()
               group, membership, 1000, 500, lookupFrame) ==
               EncounterObservationLookupResult::NoActiveEncounter,
           "no Group-wide encounter session is distinct from an unavailable active session");
+    Check(LookupCurrentEncounterSession(
+              group, 1000, 500, lookupFrame) ==
+              EncounterObservationLookupResult::NoActiveEncounter,
+          "session-only lookup can establish absence before Group/Raid membership is available");
     MapPartitionIdentity const mapA = MakePartition(309, 41, 8);
     MapPartitionIdentity const mapB = MakePartition(309, 42, 9);
     std::vector<GroupIdentity> const activeGroups(1, group);
@@ -988,6 +992,11 @@ void TestWorldStoreEncounterLifecycleAndMapLifetime()
               EncounterObservationLookupResult::Current &&
           lookupFrame.lifecycle == EncounterLifecycleState::Active,
           "a current active Group-wide session has a Current lookup result");
+    Check(LookupCurrentEncounterSession(
+              group, 1000, 500, lookupFrame) ==
+              EncounterObservationLookupResult::Current &&
+          lookupFrame.membership == membership,
+          "session-only lookup returns the current active Membership generation");
     Check(LookupCurrentEncounterObservation(
               group, membership, 1501, 500, lookupFrame) ==
               EncounterObservationLookupResult::ActiveButUnavailable,
@@ -1001,6 +1010,10 @@ void TestWorldStoreEncounterLifecycleAndMapLifetime()
               group, membership, 1010, 500, lookupFrame) ==
               EncounterObservationLookupResult::ActiveButUnavailable,
           "an active session with a missing current frame remains distinguishable from no session");
+    Check(LookupCurrentEncounterSession(
+              group, 1010, 500, lookupFrame) ==
+              EncounterObservationLookupResult::ActiveButUnavailable,
+          "session-only lookup retains active identity when its current frame disappears");
 
     BeginEncounterObservationWorldFrame();
     ProcessEncounterObservationGroupFrame(

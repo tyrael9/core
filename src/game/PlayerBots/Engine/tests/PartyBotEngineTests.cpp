@@ -18974,6 +18974,7 @@ void TestWorldSpatialProvidersPublishMapConsumptionAndCoordinatorConstraint()
     // not treated as absent: spatial Movement remains fail-closed.
     BeginEncounterObservationWorldFrame();
     EndEncounterObservationWorldFrame({group});
+    snapshot.hasGroupRaidObservation = false;
     HardActionConstraintSet activeUnavailable;
     assert(!BuildCurrentMapLocalSpatialConstraintSet(
         snapshot, partition, actorGuid, localEncounter, nowMs,
@@ -18998,8 +18999,10 @@ void TestWorldSpatialProvidersPublishMapConsumptionAndCoordinatorConstraint()
     EncounterSpatialGeometryFrameStore::Instance().ClearForTests();
     ClearEncounterObservationStoresForTests();
 
-    // No active Group-wide spatial session is neutral even though the local
-    // PartyCoordinator view remains active for ordinary non-instance combat.
+    // No active Group-wide spatial session is neutral even when the
+    // ordinary open-world snapshot has no complete Group/Raid observation.
+    snapshot.hasGroupRaidObservation = false;
+    snapshot.groupRaidObservation = GroupRaidObservation();
     HardActionConstraintSet noSpatialEncounter;
     assert(BuildCurrentMapLocalSpatialConstraintSet(
         snapshot, partition, actorGuid, localEncounter, nowMs,

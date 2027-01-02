@@ -682,6 +682,37 @@ public:
     }
 
     EncounterObservationLookupResult LookupCurrent(
+        GroupIdentity const& group,
+        std::uint32_t nowMs, std::uint32_t maxAgeMs,
+        EncounterObservationFrame& observation) const
+    {
+        if (!group.IsValid() || maxAgeMs >= 0x80000000u)
+            return EncounterObservationLookupResult::ActiveButUnavailable;
+
+        std::lock_guard<std::mutex> lock(m_mutex);
+        auto itr = m_entries.find(group.coreGroupId);
+        if (itr == m_entries.end() ||
+            itr->second.session.group != group ||
+            !itr->second.session.active)
+            return EncounterObservationLookupResult::NoActiveEncounter;
+
+        Entry const& entry = itr->second;
+        EncounterSessionState const& session = entry.session;
+        if (!session.hasIdentity || session.identity.group != group ||
+            !entry.hasObservation || entry.observation.group != group ||
+            entry.observation.membership != session.membership)
+            return EncounterObservationLookupResult::ActiveButUnavailable;
+
+        std::uint32_t ageMs = 0;
+        if (!EncounterObservationSampleAge(
+                nowMs, entry.observation.sampledAtMs, maxAgeMs, ageMs))
+            return EncounterObservationLookupResult::ActiveButUnavailable;
+
+        observation = entry.observation;
+        return EncounterObservationLookupResult::Current;
+    }
+
+    EncounterObservationLookupResult LookupCurrent(
         GroupIdentity const& group, MembershipGeneration membership,
         std::uint32_t nowMs, std::uint32_t maxAgeMs,
         EncounterObservationFrame& observation) const
@@ -868,6 +899,15 @@ void EndEncounterObservationWorldFrame(
     std::vector<GroupIdentity> const& activeGroups)
 {
     EncounterObservationRegistry::Instance().EndFrame(activeGroups);
+}
+
+EncounterObservationLookupResult LookupCurrentEncounterSession(
+    GroupIdentity const& group,
+    std::uint32_t nowMs, std::uint32_t maxAgeMs,
+    EncounterObservationFrame& observation)
+{
+    return EncounterObservationRegistry::Instance().LookupCurrent(
+        group, nowMs, maxAgeMs, observation);
 }
 
 EncounterObservationLookupResult LookupCurrentEncounterObservation(

@@ -39,7 +39,6 @@ inline bool BuildCurrentMapLocalSpatialConstraintSet(
     };
 
     if (!snapshot.epoch || !localPartition.IsValid() || !actorGuid ||
-        !snapshot.hasGroupRaidObservation ||
         !snapshot.groupIdentity.IsValid() ||
         snapshot.groupId != snapshot.groupIdentity.coreGroupId ||
         snapshot.mapId != localPartition.mapId ||
@@ -50,22 +49,13 @@ inline bool BuildCurrentMapLocalSpatialConstraintSet(
         expectedEncounter.instanceId != localPartition.instanceId)
         return failClosed();
 
-    GroupRaidObservation const& group = snapshot.groupRaidObservation;
-    if (group.group != snapshot.groupIdentity ||
-        !group.membership.IsValid() || !group.epoch.IsValid())
-        return failClosed();
-
-    GroupRaidObservationPartition const* partition =
-        FindSpatialGroupPartition(group, localPartition);
-    GroupRaidObservationMember const* actor =
-        FindSpatialRosterMember(group, actorGuid);
-    if (!partition || !actor || actor->partition != localPartition)
-        return failClosed();
-
+    // Determine whether spatial encounter semantics exist before requiring
+    // a complete Group/Raid observation. Ordinary local combat can have a
+    // valid Coordinator shard without any current Group/Raid source frame.
     EncounterObservationFrame encounter;
     EncounterObservationLookupResult const encounterLookup =
-        LookupCurrentEncounterObservation(
-            snapshot.groupIdentity, group.membership, nowMs,
+        LookupCurrentEncounterSession(
+            snapshot.groupIdentity, nowMs,
             MaxEncounterSpatialFrameAgeMs, encounter);
 
     // The Group-wide registry is the authority for whether a spatial
@@ -82,12 +72,30 @@ inline bool BuildCurrentMapLocalSpatialConstraintSet(
     if (encounterLookup != EncounterObservationLookupResult::Current)
         return failClosed();
 
+    // A current active Group-wide session is known. Only now require the
+    // owning Bot snapshot to carry the matching complete Group/Raid evidence
+    // needed to validate the spatial frames and compile actor-local rules.
+    if (!snapshot.hasGroupRaidObservation)
+        return failClosed();
+
+    GroupRaidObservation const& group = snapshot.groupRaidObservation;
+    if (group.group != snapshot.groupIdentity ||
+        !group.membership.IsValid() || !group.epoch.IsValid() ||
+        encounter.membership != group.membership)
+        return failClosed();
+
+    GroupRaidObservationPartition const* partition =
+        FindSpatialGroupPartition(group, localPartition);
+    GroupRaidObservationMember const* actor =
+        FindSpatialRosterMember(group, actorGuid);
+    if (!partition || !actor || actor->partition != localPartition)
+        return failClosed();
+
     if (IsAuthoritativelyInactiveSpatialEncounter(encounter.lifecycle))
         return true;
 
     if (encounter.lifecycle != EncounterLifecycleState::Active ||
         encounter.encounter.group != snapshot.groupIdentity ||
-        encounter.membership != group.membership ||
         !encounter.epoch.IsValid())
         return failClosed();
 

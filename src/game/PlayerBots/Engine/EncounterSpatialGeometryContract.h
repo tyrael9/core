@@ -15,12 +15,28 @@ namespace GroupRaid {
 static std::size_t const MaxEncounterSpatialAreaVertices = 16u;
 static std::uint32_t const MaxEncounterSpatialValidityWindowMs = 600000u;
 static std::uint32_t const MaxEncounterSpatialObservationAgeMs = 60000u;
+static std::uint32_t const MaxEncounterSpatialCrossDomainSkewMs = 1000u;
+static std::uint32_t const DefaultEncounterSpatialCrossDomainSkewMs = 250u;
 static float const MaxEncounterSpatialCoordinate = 100000.0f;
 static float const MaxEncounterSpatialExtentYards = 500.0f;
 static float const MaxEncounterSpatialVerticalToleranceYards = 100.0f;
 static float const MaxEncounterSpatialAngleRadians = 6.28318530717958647692f;
 static float const MaxEncounterSpatialHalfAngleRadians = 3.1415927f;
 static double const EncounterSpatialGeometryEpsilon = 0.00001;
+
+enum class EncounterSpatialEpochDomain : std::uint8_t
+{
+    Unknown = 0,
+    EncounterMapPartition,
+    GroupRaidMapMemberPartition
+};
+
+inline bool IsValidEncounterSpatialEpochDomain(
+    EncounterSpatialEpochDomain domain)
+{
+    return domain == EncounterSpatialEpochDomain::EncounterMapPartition ||
+        domain == EncounterSpatialEpochDomain::GroupRaidMapMemberPartition;
+}
 
 enum class EncounterSpatialGeometryKind : std::uint8_t
 {
@@ -197,6 +213,8 @@ struct EncounterSpatialGeometry
     EncounterIdentity encounter;
     MapPartitionIdentity sourcePartition;
     ObservationEpoch sourceEpoch;
+    EncounterSpatialEpochDomain sourceEpochDomain =
+        EncounterSpatialEpochDomain::Unknown;
     std::uint32_t geometryId = 0;
     std::uint32_t generation = 0;
     std::uint32_t observedAtMs = 0;
@@ -221,7 +239,8 @@ struct EncounterSpatialGeometry
         std::uint32_t const windowMs =
             static_cast<std::uint32_t>(validUntilMs - validFromMs);
         return encounter.IsValid() && sourcePartition.IsValid() &&
-            sourceEpoch.IsValid() && geometryId != 0 && generation != 0 &&
+            sourceEpoch.IsValid() && IsValidEncounterSpatialEpochDomain(sourceEpochDomain) &&
+            geometryId != 0 && generation != 0 &&
             windowMs != 0 &&
             windowMs <= MaxEncounterSpatialValidityWindowMs;
     }
@@ -359,6 +378,8 @@ struct EncounterSpatialPositionSample
     EncounterIdentity encounter;
     MapPartitionIdentity sourcePartition;
     ObservationEpoch sourceEpoch;
+    EncounterSpatialEpochDomain sourceEpochDomain =
+        EncounterSpatialEpochDomain::Unknown;
     std::uint32_t sampledAtMs = 0;
     bool hasPosition = false;
     EncounterSpatialPoint position;
@@ -366,7 +387,8 @@ struct EncounterSpatialPositionSample
     bool IsValid() const
     {
         return encounter.IsValid() && sourcePartition.IsValid() &&
-            sourceEpoch.IsValid() && hasPosition && position.IsValid();
+            sourceEpoch.IsValid() && IsValidEncounterSpatialEpochDomain(sourceEpochDomain) &&
+            hasPosition && position.IsValid();
     }
 
     bool IsFreshAt(std::uint32_t nowMs, std::uint32_t maxAgeMs) const
@@ -389,6 +411,9 @@ enum class EncounterSpatialPointRelation : std::uint8_t
     WrongEncounter,
     DifferentMapLifetime,
     PositionEpochBeforeGeometry,
+    PositionSampleBeforeGeometry,
+    SourceObservationSkewExceeded,
+    InvalidTimeWindow,
     InactiveGeometry,
     StaleGeometry,
     StalePosition
@@ -398,8 +423,15 @@ inline EncounterSpatialPointRelation EvaluateEncounterSpatialGeometry(
     EncounterSpatialGeometry const& geometry,
     EncounterSpatialPositionSample const& sample,
     std::uint32_t nowMs,
-    std::uint32_t maxAgeMs)
+    std::uint32_t maxAgeMs,
+    std::uint32_t maxCrossDomainSkewMs =
+        DefaultEncounterSpatialCrossDomainSkewMs)
 {
+    if (maxAgeMs == 0u ||
+        maxAgeMs > MaxEncounterSpatialObservationAgeMs ||
+        maxCrossDomainSkewMs > MaxEncounterSpatialCrossDomainSkewMs ||
+        maxCrossDomainSkewMs >= 0x80000000u)
+        return EncounterSpatialPointRelation::InvalidTimeWindow;
     if (!geometry.IsValid())
         return EncounterSpatialPointRelation::InvalidGeometry;
     if (!sample.IsValid())
@@ -408,8 +440,27 @@ inline EncounterSpatialPointRelation EvaluateEncounterSpatialGeometry(
         return EncounterSpatialPointRelation::WrongEncounter;
     if (sample.sourcePartition != geometry.sourcePartition)
         return EncounterSpatialPointRelation::DifferentMapLifetime;
-    if (sample.sourceEpoch.value < geometry.sourceEpoch.value)
-        return EncounterSpatialPointRelation::PositionEpochBeforeGeometry;
+    if (sample.sourceEpochDomain == geometry.sourceEpochDomain)
+    {
+        if (sample.sourceEpoch.value < geometry.sourceEpoch.value)
+            return EncounterSpatialPointRelation::PositionEpochBeforeGeometry;
+        if (!ObservationSampleIsNotOlder(
+                sample.sampledAtMs, geometry.observedAtMs))
+            return EncounterSpatialPointRelation::PositionSampleBeforeGeometry;
+    }
+    else
+    {
+        // Epoch counters belong to separate Store namespaces. Never compare
+        // their numeric values; use their shared monotonic Core millisecond
+        // clock and a bounded cross-domain sample skew instead.
+        if (!ObservationSampleIsNotOlder(
+                sample.sampledAtMs, geometry.observedAtMs))
+            return EncounterSpatialPointRelation::PositionSampleBeforeGeometry;
+        std::uint32_t const sourceSkewMs =
+            static_cast<std::uint32_t>(sample.sampledAtMs - geometry.observedAtMs);
+        if (sourceSkewMs > maxCrossDomainSkewMs)
+            return EncounterSpatialPointRelation::SourceObservationSkewExceeded;
+    }
     if (!geometry.IsActiveAt(nowMs))
         return EncounterSpatialPointRelation::InactiveGeometry;
     if (!geometry.IsFreshAt(nowMs, maxAgeMs))

@@ -31,6 +31,7 @@ EncounterSpatialGeometry MakeGeometry()
     geometry.sourcePartition.instanceId = 44u;
     geometry.sourcePartition.lifetimeGeneration = 7u;
     geometry.sourceEpoch.value = 12u;
+    geometry.sourceEpochDomain = EncounterSpatialEpochDomain::EncounterMapPartition;
     geometry.geometryId = 42u;
     geometry.generation = 2u;
     geometry.observedAtMs = 900u;
@@ -176,6 +177,7 @@ EncounterSpatialPositionSample MakePositionSample(
     sample.encounter = geometry.encounter;
     sample.sourcePartition = geometry.sourcePartition;
     sample.sourceEpoch.value = epoch;
+    sample.sourceEpochDomain = geometry.sourceEpochDomain;
     sample.sampledAtMs = sampledAtMs;
     sample.hasPosition = true;
     sample.position = {x, y, z};
@@ -342,6 +344,56 @@ void TestSpatialPointRelationRejectsStaleOrForeignInputs()
           "vertical tolerance is bounded like other spatial extents");
 }
 
+void TestSpatialCrossDomainEpochsUseTimestampSkew()
+{
+    EncounterSpatialGeometry geometry = MakeGeometry();
+    EncounterSpatialPositionSample sample =
+        MakePositionSample(geometry, 10.0f, 20.0f, 3.0f, 1050u, 1u);
+    sample.sourceEpochDomain =
+        EncounterSpatialEpochDomain::GroupRaidMapMemberPartition;
+
+    // The Group/Raid store epoch (1) is numerically lower than the
+    // Encounter Map store epoch (12). Different domains must not compare
+    // those counters; the shared clock and exact Map lifetime are the fence.
+    Check(EvaluateEncounterSpatialGeometry(
+              geometry, sample, 1100u, 500u, 250u) ==
+              EncounterSpatialPointRelation::Inside,
+          "different epoch domains use the shared timestamp, not counter order");
+
+    sample.sampledAtMs = 899u;
+    Check(EvaluateEncounterSpatialGeometry(
+              geometry, sample, 1100u, 500u, 250u) ==
+              EncounterSpatialPointRelation::PositionSampleBeforeGeometry,
+          "cross-domain position sampled before geometry is rejected");
+
+    sample.sampledAtMs = 1151u;
+    Check(EvaluateEncounterSpatialGeometry(
+              geometry, sample, 1200u, 500u, 250u) ==
+              EncounterSpatialPointRelation::SourceObservationSkewExceeded,
+          "cross-domain sample skew above the configured bound is rejected");
+
+    sample.sourceEpochDomain = geometry.sourceEpochDomain;
+    sample.sourceEpoch.value = geometry.sourceEpoch.value - 1u;
+    sample.sampledAtMs = 1060u;
+    Check(EvaluateEncounterSpatialGeometry(
+              geometry, sample, 1100u, 500u, 250u) ==
+              EncounterSpatialPointRelation::PositionEpochBeforeGeometry,
+          "same-domain epoch order remains authoritative");
+
+    Check(EvaluateEncounterSpatialGeometry(
+              geometry, sample, 1100u, 500u,
+              MaxEncounterSpatialCrossDomainSkewMs + 1u) ==
+              EncounterSpatialPointRelation::InvalidTimeWindow,
+          "cross-domain skew configuration is bounded");
+
+    geometry.sourceEpochDomain = EncounterSpatialEpochDomain::Unknown;
+    Check(!geometry.IsValid(),
+          "geometry cannot omit its epoch domain");
+    sample.sourceEpochDomain = EncounterSpatialEpochDomain::Unknown;
+    Check(!sample.IsValid(),
+          "position sample cannot omit its epoch domain");
+}
+
 void TestMalformedCoordinatesAndShapeFields()
 {
     EncounterSpatialGeometry geometry = MakeGeometry();
@@ -373,6 +425,7 @@ int main()
     TestSpatialPointRelationForConeAndLine();
     TestSpatialPointRelationForArea();
     TestSpatialPointRelationRejectsStaleOrForeignInputs();
+    TestSpatialCrossDomainEpochsUseTimestampSkew();
 
     if (failures)
     {

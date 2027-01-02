@@ -89,7 +89,10 @@ public:
         // also releases the ledger; a later Active frame must use a successor
         // generation and cannot reuse this one.
         if (!m_hasEncounterLifecycle || encounter != m_currentEncounter || !active)
+        {
             m_knownDeadObjectiveSubjects.clear();
+            m_objectiveSubjectLifeEpoch = ObservationEpoch();
+        }
 
         m_currentEncounter = encounter;
         m_hasEncounterLifecycle = true;
@@ -128,14 +131,23 @@ public:
         if (!ObservationSampleIsNotOlder(nowMs, frame.sampledAtMs) ||
             static_cast<std::uint32_t>(nowMs - frame.sampledAtMs) > maxAgeMs)
             return AuthorityResult::IncompleteObservation;
+        if (m_objectiveSubjectLifeEpoch.IsValid() &&
+            frame.epoch.value <= m_objectiveSubjectLifeEpoch.value)
+            return AuthorityResult::StaleObservation;
         if (frame.partitions.size() > MaxEncounterObservationPartitions ||
             frame.subjects.size() > MaxEncounterObservationSubjects)
             return AuthorityResult::InvalidCandidate;
 
+        // Validate the whole subject set before mutating the death ledger.
+        // Conflicting duplicate GUIDs must never be consumed in input order.
+        std::set<Guid> uniqueSubjectGuids;
+        for (EncounterSubjectObservation const& subject : frame.subjects)
+            if (!IsValidEncounterSubjectObservation(subject) ||
+                !uniqueSubjectGuids.insert(subject.guid).second)
+                return AuthorityResult::InvalidCandidate;
+
         for (EncounterSubjectObservation const& subject : frame.subjects)
         {
-            if (!IsValidEncounterSubjectObservation(subject))
-                return AuthorityResult::InvalidCandidate;
             if (subject.kind != EncounterSubjectKind::Creature ||
                 (subject.alive != EncounterFactState::True &&
                  subject.alive != EncounterFactState::False))
@@ -190,6 +202,20 @@ public:
                     m_knownDeadObjectiveSubjects.end())
                 m_knownDeadObjectiveSubjects.insert(subject.guid);
 
+            // Partial positive Spell progress for a now-dead target cannot
+            // carry across a possible respawn/reappearance. Keep already
+            // satisfied definitions terminal; discard only incomplete work.
+            for (auto it = m_objectiveEvidence.begin();
+                 it != m_objectiveEvidence.end();)
+            {
+                if (it->first.encounter == frame.encounter &&
+                    it->second.definition.subjectGuid == subject.guid &&
+                    !it->second.satisfied)
+                    it = m_objectiveEvidence.erase(it);
+                else
+                    ++it;
+            }
+
             for (auto& pair : m_records)
             {
                 AuthorizedAssignment& assignment = pair.second;
@@ -207,6 +233,7 @@ public:
                 m_slots.erase(assignment.slot);
             }
         }
+        m_objectiveSubjectLifeEpoch = frame.epoch;
         return AuthorityResult::Accepted;
     }
 
@@ -674,6 +701,9 @@ public:
                 EncounterObjectiveEvidenceKind::ObservedSpellAction ||
             objective.identity.encounter.group != m_group)
             return AuthorityResult::InvalidCandidate;
+        if (ObjectiveSubjectIsKnownDeadLocked(
+                objective.identity, objective.subjectGuid))
+            return AuthorityResult::LifecycleRejected;
         if (objective.sourceObservationEpoch != m_observation.epoch ||
             frame.groupObservationEpoch != m_observation.epoch)
             return AuthorityResult::StaleObservation;
@@ -1519,6 +1549,7 @@ private:
     EncounterIdentity m_currentEncounter;
     bool m_hasEncounterLifecycle = false;
     bool m_currentEncounterActive = false;
+    ObservationEpoch m_objectiveSubjectLifeEpoch;
     std::set<Guid> m_knownDeadObjectiveSubjects;
     std::uint64_t m_nextId = 1;
     std::map<std::uint64_t, AuthorizedAssignment> m_records;

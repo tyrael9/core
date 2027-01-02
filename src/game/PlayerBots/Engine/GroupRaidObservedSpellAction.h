@@ -98,7 +98,10 @@ struct GroupRaidObservedSpellAction
         GroupRaidObservedSpellAction action;
         action.encounter = source.encounter;
         action.membership = source.membership;
+        action.groupObservationEpoch = acceptedGroupEpoch;
+        action.encounterObservationEpoch = acceptedEncounterEpoch;
         action.actorPartition = source.actorPartition;
+        action.mapPartitionEpoch = acceptedMapEpoch;
         action.actorBindingGeneration = source.actorBindingGeneration;
         action.spellRuntimeId = source.spellRuntimeId;
         action.actorGuid = source.actorGuid;

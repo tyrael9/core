@@ -833,7 +833,8 @@ void TestHardConstraintMovementRecoveryStopsOnlyOwnedPointMovement()
         constraint.observedAtMs = expired ? 1000u : 1100u;
         constraint.lifetimeMs = expired ? 50u : 5000u;
         constraint.kind = kind;
-        if (kind == HardActionConstraintKind::StayWithinRadius2D)
+        if (kind == HardActionConstraintKind::StayWithinRadius2D ||
+            kind == HardActionConstraintKind::StayOutsideRadius2D)
         {
             constraint.anchorX = fixture.bot.x;
             constraint.anchorY = fixture.bot.y;
@@ -899,6 +900,12 @@ void TestHardConstraintMovementRecoveryStopsOnlyOwnedPointMovement()
     // Safe stop-only recovery remains available under Partial actor coverage;
     // ordinary progress-making Movement candidates still fail closed.
     exercise(HardActionConstraintKind::StayWithinRadius2D,
+             HardActionConstraintCoverage::Partial,
+             true, true, true, true, false);
+
+    // AvoidCircle can cancel a currently owned movement generator, but it
+    // remains a stop-only recovery action under Partial actor coverage.
+    exercise(HardActionConstraintKind::StayOutsideRadius2D,
              HardActionConstraintCoverage::Partial,
              true, true, true, true, false);
 

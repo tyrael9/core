@@ -35,7 +35,7 @@ inline bool IsValidEncounterSpatialPointRelation(EncounterSpatialPointRelation r
 
 struct EncounterSpatialPositionRelation
 {
-    Guid actorGuid = 0;
+    std::uint64_t actorGuid = 0;
     MemberBindingGeneration actorBinding;
     std::uint32_t geometryId = 0;
     std::uint32_t geometryGeneration = 0;
@@ -62,7 +62,7 @@ struct EncounterSpatialPositionRelationFrame
         EncounterSpatialPositionRelationCoverage::NotConfigured;
     std::vector<EncounterSpatialPositionRelation> relations;
     // Empty + Partial means the incomplete actor scope could not be isolated.
-    std::vector<Guid> incompleteActorGuids;
+    std::vector<std::uint64_t> incompleteActorGuids;
 };
 
 enum class EncounterSpatialPositionRelationBuildResult : std::uint8_t
@@ -73,7 +73,7 @@ enum class EncounterSpatialPositionRelationBuildResult : std::uint8_t
 };
 
 inline GroupRaidObservationMember const* FindSpatialRosterMember(
-    GroupRaidObservation const& group, Guid actor)
+    GroupRaidObservation const& group, std::uint64_t actor)
 {
     for (GroupRaidObservationMember const& m : group.members)
         if (m.rosterMember.guid == actor) return &m;
@@ -89,7 +89,7 @@ inline EncounterSpatialGeometry const* FindSpatialGeometry(
     return nullptr;
 }
 inline bool AddIncompleteSpatialActor(
-    EncounterSpatialPositionRelationFrame& frame, Guid actor)
+    EncounterSpatialPositionRelationFrame& frame, std::uint64_t actor)
 {
     if (!actor) return false;
     if (std::find(frame.incompleteActorGuids.begin(),
@@ -278,7 +278,7 @@ inline bool ValidateEncounterSpatialPositionRelationFrame(
 
     for (std::size_t i=0;i<frame.incompleteActorGuids.size();++i)
     {
-        Guid actor=frame.incompleteActorGuids[i];
+        std::uint64_t actor=frame.incompleteActorGuids[i];
         if (!actor || (i && frame.incompleteActorGuids[i-1] >= actor) ||
             !FindSpatialRosterMember(group,actor)) return false;
     }
@@ -317,7 +317,7 @@ inline bool ValidateEncounterSpatialPositionRelationFrame(
         if (!IsResolvedEncounterSpatialPointRelation(row.relation)) unresolved=true;
         if (i && !SpatialRelationLess(frame.relations[i-1],row)) return false;
     }
-    for (Guid actor:frame.incompleteActorGuids)
+    for (std::uint64_t actor:frame.incompleteActorGuids)
     {
         bool hasRows=false, hasUnresolved=false;
         for (auto const& row:frame.relations) if (row.actorGuid==actor)

@@ -27,7 +27,7 @@ GroupRaidObservation MakeGroup(std::uint32_t sampledAt=1000u)
     p.fresh=true; p.usable=true; g.partitions.push_back(p);
     return g;
 }
-void AddMember(GroupRaidObservation& g,Guid guid,float x,
+void AddMember(GroupRaidObservation& g,std::uint64_t guid,float x,
     std::uint64_t binding=4u,bool hasPosition=true,bool hasMapObservation=true)
 {
     GroupRaidObservationMember m;

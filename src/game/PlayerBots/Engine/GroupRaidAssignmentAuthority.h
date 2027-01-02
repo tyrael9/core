@@ -604,6 +604,7 @@ public:
 
         ObjectiveEvidenceProgress& progress = progressIt->second;
         bool addedContributor = false;
+        bool refreshedContributorBinding = false;
         if (!progress.satisfied)
             for (GroupRaidObservedSpellAction const& action : frame.actions)
             {
@@ -624,6 +625,7 @@ public:
                     // A rebinding does not create a second contributor, but
                     // the current binding must be retained for seat settlement.
                     contributor->second = action.actorBindingGeneration;
+                    refreshedContributorBinding = true;
                 }
                 if (progress.contributors.size() >= objective.requiredActorCount)
                     break;
@@ -690,7 +692,7 @@ public:
         }
 
         objectiveSatisfied = progress.satisfied;
-        return addedContributor || newlySatisfied
+        return addedContributor || refreshedContributorBinding || newlySatisfied
             ? AuthorityResult::Accepted
             : AuthorityResult::Duplicate;
     }

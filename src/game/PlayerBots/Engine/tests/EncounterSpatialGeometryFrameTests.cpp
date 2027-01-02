@@ -181,11 +181,15 @@ void TestPartialCoverageAndStoreRetirement()
     Check(store.Publish(f,g,e,1200u)==EncounterSpatialGeometryFrameValidationResult::AcceptedPartial,
           "store accepts current Partial frame for diagnostics");
     EncounterSpatialGeometryFrame copy;
-    Check(store.CopyCurrent(g.group,g.membership,1200u,1000u,copy) &&
+    Check(store.CopyCurrent(g.group,g.membership,e.encounter,1200u,1000u,copy) &&
           copy.coverage==EncounterSpatialGeometryFrameCoverage::Partial,
           "copy does not upgrade Partial coverage");
+    EncounterIdentity replacedEncounter=e.encounter;
+    ++replacedEncounter.generation;
+    Check(!store.CopyCurrent(g.group,g.membership,replacedEncounter,1200u,1000u,copy),
+          "a prior Encounter generation cannot be read as current geometry");
     store.RetireGroup(g.group);
-    Check(!store.CopyCurrent(g.group,g.membership,1200u,1000u,copy),
+    Check(!store.CopyCurrent(g.group,g.membership,e.encounter,1200u,1000u,copy),
           "retired Group cannot keep old geometry frame");
     store.ClearForTests();
 }

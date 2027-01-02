@@ -1645,13 +1645,58 @@ void TestObjectiveSubjectIdentityIncludesMapLifetime()
     EncounterObjectiveCandidate sameGuidOtherMap =
         MakeObjective(900u, 0x7b3eu, 1u, 39u, 2u, 1u, 1u);
     sameGuidOtherMap.subjectPartition = secondPartition;
+    EncounterObjectiveCandidate firstMapOtherSubject =
+        MakeObjective(901u, 0x7b3du, 1u, 39u, 2u, 1u, 1u);
+    firstMapOtherSubject.subjectPartition = firstPartition;
     std::vector<AuthorizedAssignment> otherMapAssigned;
     Check(authority.Arbitrate({
-              MakeObjectiveAssignment(100u, sameGuidOtherMap, 0u, 100u)},
+              MakeObjectiveAssignment(100u, sameGuidOtherMap, 0u, 100u),
+              MakeObjectiveAssignment(100u, firstMapOtherSubject, 0u, 90u)},
               180u, otherMapAssigned) == AuthorityResult::Accepted &&
-              otherMapAssigned.size() == 1u &&
-              otherMapAssigned.front().slot.subjectGuid == 900u,
-          "the same GUID in another current Map lifetime is not blocked by the first Map's removal fence");
+              otherMapAssigned.size() == 2u,
+          "equal GUIDs on separate Map lifetimes can own independent objective seats");
+
+    EncounterObservationFrame overflow =
+        MakeObjectiveEncounterObservation(next, sameGuidOtherMap, 2u, 220u);
+    overflow.completeness = ObservationCompleteness::Partial;
+    for (EncounterObservationPartition& partition : overflow.partitions)
+        partition.completeness = ObservationCompleteness::Partial;
+    overflow.removedSubjectPartitionsTruncated.push_back(secondPartition);
+    Check(authority.ReconcileObjectiveSubjectLife(
+              overflow, 220u, 5000u) == AuthorityResult::Accepted &&
+              authority.ActiveCount() == 1u,
+          "removal-history overflow cancels only active objectives on the exact affected Map lifetime");
+    AuthorizedAssignment cancelledShard;
+    AuthorizedAssignment preservedShard;
+    Check(authority.CopyAssignment(
+              otherMapAssigned[0].lifecycle.id, cancelledShard) &&
+          authority.CopyAssignment(
+              otherMapAssigned[1].lifecycle.id, preservedShard) &&
+          cancelledShard.lifecycle.state == AssignmentState::Cancelled &&
+          preservedShard.lifecycle.state == AssignmentState::Active,
+          "Map-local overflow uses shared cancellation and preserves peer-Map work");
+
+    GroupRaidObservation afterOverflow = next;
+    afterOverflow.epoch.value = 3u;
+    for (GroupRaidObservationPartition& partition : afterOverflow.partitions)
+        partition.epoch.value = 3u;
+    Check(authority.PublishObservation(afterOverflow) == AuthorityResult::Accepted,
+          "new Group epoch continues with the unaffected Map partition");
+    EncounterObjectiveCandidate nextFirstMap =
+        MakeObjective(902u, 0x7b3cu, 1u, 39u, 3u, 1u, 1u);
+    nextFirstMap.subjectPartition = firstPartition;
+    EncounterObjectiveCandidate nextSecondMap =
+        MakeObjective(903u, 0x7b3bu, 1u, 39u, 3u, 1u, 1u);
+    nextSecondMap.subjectPartition = secondPartition;
+    std::vector<AuthorizedAssignment> afterOverflowAssignments;
+    Check(authority.Arbitrate({
+              MakeObjectiveAssignment(100u, nextFirstMap, 0u, 100u),
+              MakeObjectiveAssignment(100u, nextSecondMap, 0u, 90u)},
+              260u, afterOverflowAssignments) == AuthorityResult::Accepted &&
+              afterOverflowAssignments.size() == 1u &&
+              afterOverflowAssignments.front().objective.subjectPartition ==
+                  firstPartition,
+          "truncated removal history fences new objectives only on its Map lifetime");
 }
 
 void TestObjectiveTargetTerminalRemovalReleasesAndFencesExactMapSubject()

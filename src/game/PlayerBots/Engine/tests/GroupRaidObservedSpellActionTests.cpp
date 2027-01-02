@@ -92,10 +92,7 @@ GroupRaidSpellActionTerminalObservation MakeTerminal(
     GroupRaidSpellActionTerminalObservation event;
     event.encounter = encounter.encounter;
     event.membership = group.membership;
-    event.groupObservationEpoch = group.epoch;
-    event.encounterObservationEpoch = encounter.epoch;
     event.actorPartition = group.partitions[0].partition;
-    event.mapPartitionEpoch = group.partitions[0].epoch;
     event.actorBindingGeneration.value = bindingGeneration;
     event.spellRuntimeId = runtimeId;
     event.actorGuid = actorGuid;

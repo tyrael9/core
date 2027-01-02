@@ -23,10 +23,7 @@ struct GroupRaidSpellActionTerminalObservation
 {
     EncounterIdentity encounter;
     MembershipGeneration membership;
-    ObservationEpoch groupObservationEpoch;
-    ObservationEpoch encounterObservationEpoch;
     MapPartitionIdentity actorPartition;
-    ObservationEpoch mapPartitionEpoch;
     MemberBindingGeneration actorBindingGeneration;
     std::uint64_t spellRuntimeId = 0;
     Guid actorGuid = 0;
@@ -52,9 +49,7 @@ struct GroupRaidSpellActionTerminalObservation
 
     bool IsStructurallyValid() const
     {
-        return encounter.IsValid() && membership.IsValid() &&
-            groupObservationEpoch.IsValid() && encounterObservationEpoch.IsValid() &&
-            actorPartition.IsValid() && mapPartitionEpoch.IsValid() &&
+        return encounter.IsValid() && membership.IsValid() && actorPartition.IsValid() &&
             actorBindingGeneration.IsValid() && spellRuntimeId != 0 &&
             actorGuid != 0 && targetGuid != 0 && spellId != 0 &&
             (actorKind == GroupParticipantKind::Human ||
@@ -95,15 +90,15 @@ struct GroupRaidObservedSpellAction
     }
 
     static GroupRaidObservedSpellAction FromTerminal(
-        GroupRaidSpellActionTerminalObservation const& source)
+        GroupRaidSpellActionTerminalObservation const& source,
+        ObservationEpoch acceptedGroupEpoch,
+        ObservationEpoch acceptedEncounterEpoch,
+        ObservationEpoch acceptedMapEpoch)
     {
         GroupRaidObservedSpellAction action;
         action.encounter = source.encounter;
         action.membership = source.membership;
-        action.groupObservationEpoch = source.groupObservationEpoch;
-        action.encounterObservationEpoch = source.encounterObservationEpoch;
         action.actorPartition = source.actorPartition;
-        action.mapPartitionEpoch = source.mapPartitionEpoch;
         action.actorBindingGeneration = source.actorBindingGeneration;
         action.spellRuntimeId = source.spellRuntimeId;
         action.actorGuid = source.actorGuid;
@@ -179,7 +174,6 @@ inline bool GroupRaidObservedSpellActionSourceIsCurrent(
 {
     if (event.encounter.group != groupObservation.group ||
         event.membership != groupObservation.membership ||
-        event.groupObservationEpoch != groupObservation.epoch ||
         !GroupRaidObservedSpellActionSampleIsFresh(
             nowMs, event.finishedAtMs, maxAgeMs))
         return false;
@@ -193,7 +187,7 @@ inline bool GroupRaidObservedSpellActionSourceIsCurrent(
             ++partitionMatches;
         }
     if (partitionMatches != 1 || !partition || !partition->epoch.IsValid() ||
-        partition->epoch != event.mapPartitionEpoch || !partition->fresh ||
+        !partition->fresh ||
         !partition->usable ||
         partition->completeness != ObservationCompleteness::Complete ||
         !GroupRaidObservedSpellActionSampleIsFresh(
@@ -269,7 +263,6 @@ inline GroupRaidObservedSpellActionBuildResult BuildGroupRaidObservedSpellAction
     {
         if (!event.HasPositiveHitResult() || !event.IsStructurallyValid() ||
             event.encounter != encounterObservation.encounter ||
-            event.encounterObservationEpoch != encounterObservation.epoch ||
             !GroupRaidObservedSpellActionSourceIsCurrent(
                 groupObservation, event, nowMs, maxAgeMs))
         {
@@ -290,8 +283,14 @@ inline GroupRaidObservedSpellActionBuildResult BuildGroupRaidObservedSpellAction
             ++output.ignoredEventCount;
             continue;
         }
-        output.actions.push_back(
-            GroupRaidObservedSpellAction::FromTerminal(event));
+        ObservationEpoch mapEpoch;
+        for (GroupRaidObservationPartition const& source : groupObservation.partitions)
+            if (source.partition == event.actorPartition)
+                mapEpoch = source.epoch;
+        GroupRaidObservedSpellAction action =
+            GroupRaidObservedSpellAction::FromTerminal(
+                event, groupObservation.epoch, encounterObservation.epoch, mapEpoch);
+        output.actions.push_back(action);
     }
 
     if (!output.IsValid())

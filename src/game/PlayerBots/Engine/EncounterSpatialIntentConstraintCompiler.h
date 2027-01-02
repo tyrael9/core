@@ -194,6 +194,16 @@ inline EncounterSpatialIntentValidationResult ValidateEncounterSpatialIntentFram
             relations, group, encounter, geometry, nowMs, maxFrameAgeMs))
         return Result::WrongRelationFrame;
 
+    // Complete intent coverage is an authoritative statement that every
+    // configured Provider had enough source evidence to decide. A Complete
+    // empty frame must never hide Partial/NotConfigured geometry or positions.
+    if (frame.coverage == EncounterSpatialIntentCoverage::Complete &&
+        (group.completeness != ObservationCompleteness::Complete ||
+         encounter.completeness != ObservationCompleteness::Complete ||
+         geometry.coverage != EncounterSpatialGeometryFrameCoverage::Complete ||
+         relations.coverage != EncounterSpatialPositionRelationCoverage::Complete))
+        return Result::InvalidCoverage;
+
     for (std::size_t i = 0; i < frame.incompleteActorGuids.size(); ++i)
     {
         std::uint64_t const actor = frame.incompleteActorGuids[i];

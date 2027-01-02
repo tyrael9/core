@@ -8,6 +8,7 @@
 #include "GroupRaidObservedSpellActionStore.h"
 #include "GroupRaidSpatialGeometryProviderCatalog.h"
 #include "EncounterSpatialGeometryFrameStore.h"
+#include "EncounterSpatialPositionRelationFrameStore.h"
 
 #include <memory>
 #include <vector>
@@ -86,6 +87,7 @@ void ProcessGroupRaidWorldFrame(
             encounterObservation.lifecycle != EncounterLifecycleState::Active)
         {
             EncounterSpatialGeometryFrameStore::Instance().RetireGroup(roster.group);
+            EncounterSpatialPositionRelationFrameStore::Instance().RetireGroup(roster.group);
             continue;
         }
 
@@ -101,12 +103,37 @@ void ProcessGroupRaidWorldFrame(
             auto const published = EncounterSpatialGeometryFrameStore::Instance().Publish(
                 spatialFrame, groupObservation, encounterObservation, arbitrationNowMs);
             if (!IsAcceptedEncounterSpatialGeometryFrame(published))
+            {
                 EncounterSpatialGeometryFrameStore::Instance().RetireGroup(roster.group);
+                EncounterSpatialPositionRelationFrameStore::Instance().RetireGroup(roster.group);
+                continue;
+            }
+
+            EncounterSpatialPositionRelationFrame relationFrame;
+            EncounterSpatialPositionRelationBuildResult const relationResult =
+                BuildEncounterSpatialPositionRelationFrame(
+                    groupObservation, encounterObservation, spatialFrame,
+                    arbitrationNowMs, relationFrame);
+            bool const relationBuilt =
+                relationResult == EncounterSpatialPositionRelationBuildResult::BuiltNotConfigured ||
+                relationResult == EncounterSpatialPositionRelationBuildResult::BuiltPartial ||
+                relationResult == EncounterSpatialPositionRelationBuildResult::BuiltComplete;
+            if (!relationBuilt ||
+                !EncounterSpatialPositionRelationFrameStore::Instance().Publish(
+                    relationFrame, groupObservation, encounterObservation,
+                    spatialFrame, arbitrationNowMs))
+                EncounterSpatialPositionRelationFrameStore::Instance().RetireGroup(
+                    roster.group);
         }
         else
+        {
             EncounterSpatialGeometryFrameStore::Instance().RetireGroup(roster.group);
+            EncounterSpatialPositionRelationFrameStore::Instance().RetireGroup(roster.group);
+        }
     }
     EncounterSpatialGeometryFrameStore::Instance().RetireAbsentGroups(liveSpatialGroups);
+    EncounterSpatialPositionRelationFrameStore::Instance().RetireAbsentGroups(
+        liveSpatialGroups);
 
     // Positive spell evidence is an observation product, not an arbitration
     // permission. Publish it for a fresh Complete actor partition even when

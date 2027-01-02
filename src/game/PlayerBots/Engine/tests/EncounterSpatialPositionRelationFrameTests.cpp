@@ -389,7 +389,10 @@ int main()
     TestInsideOutsideBoundaryRelations(); TestCoverageNotPromoted();
     TestMissingPositionIsPartial(); TestMissingBindingIsPartialWithoutInventingBinding();
     TestCrossDomainSkewIsPartial(); TestExactFrameStoreFences();
-    if(failures){std::cerr<<"Spatial position relation failures: "<<failures<<std::endl;return EXIT_FAILURE;}
-    std::cout<<"PASS: Encounter spatial position relation frame tests"<<std::endl;
+    TestSpatialIntentCompilerAvoidAndStayWithin();
+    TestSpatialIntentConflictsAndMultipleRegions();
+    TestSpatialIntentPartialMapScopeAndUnsupportedShape();
+    if(failures){std::cerr<<"Spatial position relation/intent failures: "<<failures<<std::endl;return EXIT_FAILURE;}
+    std::cout<<"PASS: Encounter spatial position relation/intent frame tests"<<std::endl;
     return EXIT_SUCCESS;
 }
